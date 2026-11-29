@@ -61,3 +61,19 @@ These follow the coach and routes pages. All the numbers are per-trip settings i
 - **Reservations:** "Reserve now, pay later" holds seats and kennels for 48 hours, then releases them.
 - **Boarding passes:** issued once a booking is paid **and** every pet's documents are approved (Andrew's How it works wording: "mandatory before a ticket can be issued"). The required documents come from the documents module, per pet and direction of travel: into the UK, microchip, rabies vaccination, EU pet passport or AHC, a signed fit-to-travel declaration, and tapeworm treatment for dogs; from the UK to Spain or France, microchip, rabies vaccination and an AHC issued within 10 days; between Spain and France (half journeys such as Malaga to Clermont-Ferrand), an EU pet passport showing the microchip and rabies vaccination. The rules follow each booking's own joining and leaving stops, not just the trip. Trips within one country and passengers without a pet need none. Until then the booking page lists what is outstanding and links to the upload page. Admin sees the same list on the booking page, gets a warning on the check-in screen, and can still download a paid booking's passes (for example when documents were checked in person). Set `BOARDING_PASS_REQUIRES_DOCS=false` to switch the check off.
 - **Not built yet:** confirmation emails, customer self-cancellation and refunds, return trips.
+
+## Booking flow and accounts
+
+1. **Journey** (`/book`): choose where you join and leave and a date. Matching coaches are listed with the price for that leg.
+2. **Tickets and seats** (`/trips/:code`): seats, pets, and your details. Signed-in customers book under their account. Others can create an account on the same form or continue as a guest.
+3. **Payment** (`/pay/:ref`): while no payment provider is connected (`PAYMENT_PROVIDER=demo`), this is a test card page. Only the test card 4242 4242 4242 4242 is accepted (4000 0000 0000 0002 is declined), so nobody types in a real card. Card details are never stored. "Reserve now, pay later" skips this step.
+4. **Confirmation** (`/booking/:ref/confirmed`): reference, summary, what happens next, and an optional "save to an account" for guests.
+
+**My account** (`/account`) lists the customer's bookings with payment, document and boarding pass status. Each booking page shows the pet document checklist with uploads, and the boarding pass PDF once it's paid and approved.
+
+- Accounts use an email and password (stored as a scrypt hash), with a 30-day sign-in cookie.
+- Guests: the browser they booked on remembers their bookings in a signed cookie. On another device they open a booking with its reference and email.
+- A booking is never added to an account just because the email matches, because email addresses aren't verified. It needs the booking link, or the reference and email.
+- Email confirmations aren't sent yet, because no email service is connected.
+
+The old `/trips` and `/booking` pages redirect to `/book` and `/account`.

@@ -1,5 +1,6 @@
 'use strict';
 // Public booking pages and JSON API.
+//   GET  /book                          journey search: date, joining and leaving stops
 //   GET  /trips                         upcoming trips
 //   GET  /trips/:code                   seat map + booking form
 //   POST /trips/:code/book              create booking (form)
@@ -7,7 +8,8 @@
 //   POST /booking/find
 //   GET  /booking/:ref?t=TOKEN          booking confirmation / manage
 //   GET  /booking/:ref/boarding-pass.pdf?t=TOKEN
-//   GET  /pay/:ref?t=TOKEN, POST        demo checkout (only when PAYMENT_PROVIDER=demo)
+//   GET  /booking/:ref/confirmed?t=TOKEN booking confirmation (last step of the flow)
+//   GET  /pay/:ref?t=TOKEN, POST        test card checkout (only when PAYMENT_PROVIDER=demo)
 //   GET  /api/trips, GET /api/trips/:code, POST /api/bookings
 
 const express = require('express');
@@ -17,22 +19,9 @@ const { renderBoardingPasses } = require('../lib/boardingPass');
 const { documentStatus } = require('../lib/documentsGate');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 const itin = require('../lib/itinerary');
-
-/** "3 days, overnight in Peñíscola and Clermont-Ferrand" */
-function tripSummary(t) {
-  const days = itin.parse(t.itinerary);
-  if (days.length < 2) return '';
-  const nights = itin.overnights(days);
-  return `${days.length} days, overnight in ${nights.join(' and ')}`;
-}
-
-/** Date of day N of a trip, from its departure date. */
-function dayDate(t, n) {
-  const d = new Date(t.depart_at);
-  if (isNaN(d)) return '';
-  d.setDate(d.getDate() + n - 1);
-  return fmtDate(d.toISOString().slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' });
-}
+const A = require('../lib/accounts');
+const views = require('./views');
+const { statusBadge, tripSummary, dayDate, documentsCardHtml, stepsHtml } = views;
 
 function itineraryHtml(t) {
   const days = itin.parse(t.itinerary);
@@ -150,11 +139,6 @@ function formToRequest(body) {
   };
 }
 
-function statusBadge(b) {
-  const label = { reserved: 'Reserved, awaiting payment', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status];
-  return html`<span class="badge badge-${b.status}">${label}</span>`;
-}
-
 function publicTrip(t, map) {
   return {
     code: t.code, title: t.title, origin: t.origin, destination: t.destination,
@@ -182,52 +166,120 @@ function publicBooking(b) {
 
 // Document rules follow the booking's own leg (a half journey may stay within the EU).
 const direction = (b) => require('../lib/itinerary').legDirection(b.trip, b.from_stop, b.to_stop);
-const DOC_BADGE = { approved: 'Approved', pending: 'Being checked', rejected: 'Please re-upload', missing: 'Needed' };
-
-function documentsCardHtml(docs) {
-  if (!docs.enforced || !docs.pets.length) return '';
-  return html`<div class="card">
-    <h2>Pet documents</h2>
-    <p>${docs.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
-    ${docs.pets.map(({ pet, items }) => html`<h3>${pet.name}</h3><ul class="doc-list">
-      ${items.map(i => html`<li><span>${i.label}</span> <span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${DOC_BADGE[i.status]}</span></li>`)}
-    </ul>`)}
-    ${docs.ok ? '' : html`<a class="btn" href="/documents">Upload documents</a>`}
-  </div>`;
+/** Contact step: signed in, sign in, create an account, or continue as a guest. */
+function contactFieldsetHtml(customer, values, nextUrl) {
+  if (customer) {
+    return html`<fieldset class="card">
+      <legend>Your details</legend>
+      <p>Booking as <strong>${customer.name}</strong> (${customer.email}). It will appear in <a href="/account">My account</a>.</p>
+      <input type="hidden" name="customer_email" value="${customer.email}">
+      <label>Phone <small>optional</small><input type="tel" name="customer_phone" value="${values.customer_phone || customer.phone || ''}" autocomplete="tel"></label>
+    </fieldset>`;
+  }
+  const mode = values.account_mode || 'guest';
+  return html`<fieldset class="card account-pick">
+    <legend>Your details</legend>
+    <p>Already have an account? <a href="/account/signin?next=${encodeURIComponent(nextUrl)}">Sign in</a> first to keep this booking with your others.</p>
+    <div class="grid2">
+      <label>Email<input type="email" name="customer_email" value="${values.customer_email || ''}" autocomplete="email" required></label>
+      <label>Phone <small>optional</small><input type="tel" name="customer_phone" value="${values.customer_phone || ''}" autocomplete="tel"></label>
+    </div>
+    <label class="radio"><input type="radio" name="account_mode" value="guest" ${mode === 'guest' ? raw('checked') : ''}> Continue as a guest</label>
+    <label class="radio"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? raw('checked') : ''}> Create an account so I can sign in later</label>
+    <label class="account-password">Choose a password <small>at least ${A.MIN_PASSWORD} characters</small>
+      <input type="password" name="account_password" minlength="${A.MIN_PASSWORD}" autocomplete="new-password"></label>
+  </fieldset>`;
 }
 
-module.exports = function bookingRoutes({ db, baseUrl }) {
+/** Test card numbers accepted by the test checkout. Anything else is refused so nobody types a real card. */
+const TEST_CARDS = { '4242424242424242': 'ok', '4000000000000002': 'declined' };
+
+module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   const r = express.Router();
   const form = express.urlencoded({ extended: false, limit: '50kb' });
   const json = express.json({ limit: '50kb' });
   const manageUrl = (b) => `/booking/${b.reference}?t=${b.access_token}`;
+  const confirmUrl = (b) => `/booking/${b.reference}/confirmed?t=${b.access_token}`;
+  const remember = (req, res, b) => account && account.remember(req, res, b);
   const base = (req) => baseUrl || `${req.protocol}://${req.get('host')}`;
 
-  // ---------- Trips ----------
-  r.get('/trips', (req, res) => {
-    const trips = B.listOpenTrips(db).map(t => ({ t, map: B.seatMap(db, t) }));
-    res.send(layout({ title: 'Book a seat', body: html`
-      <h1>Book a seat</h1>
-      <p class="lead">Choose a trip, pick your seats on the upper deck, and add a kennel for each pet.</p>
-      ${trips.length === 0 ? html`<div class="card"><p>No trips are open for booking right now. <a href="/enquire">Ask us about the next one.</a></p></div>` : ''}
-      <div class="trip-list">${trips.map(({ t, map }) => html`
-        <a class="card trip-card" href="/trips/${t.code}">
+  // ---------- Step 1: journey search ----------
+  /** Every place you can join or leave, in route order. */
+  function allStops(trips) {
+    const seen = [];
+    for (const t of trips) for (const p of B.boardingPoints(t)) if (!seen.includes(p.location)) seen.push(p.location);
+    return seen;
+  }
+  /** Open trips that call at `from` and then `to`, departing on or after `date`. */
+  function searchTrips(trips, from, to, date) {
+    const out = [];
+    for (const t of trips) {
+      const pts = B.boardingPoints(t);
+      const i = pts.findIndex(p => p.location === from), j = pts.findIndex(p => p.location === to);
+      if (i < 0 || j <= i || i === pts.length - 1) continue;
+      const leaves = new Date(t.depart_at); leaves.setDate(leaves.getDate() + pts[i].day - 1);
+      if (date && leaves.toISOString().slice(0, 10) < date) continue;
+      const journey = i === 0 && j === pts.length - 1 ? 'full' : 'half';
+      out.push({ t, from: pts[i], to: pts[j], journey, map: B.seatMap(db, t) });
+    }
+    return out;
+  }
+
+  r.get('/book', (req, res) => {
+    const trips = B.listOpenTrips(db);
+    const stops = allStops(trips);
+    const q = { from: String(req.query.from || ''), to: String(req.query.to || ''), date: /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : '' };
+    const searched = q.from && q.to;
+    const results = searched ? searchTrips(trips, q.from, q.to, q.date) : [];
+    const firstDate = trips.length ? trips[0].depart_at.slice(0, 10) : '';
+    res.send(layout({ title: 'Book a journey', body: html`
+      ${stepsHtml(1)}
+      <h1>Book a journey</h1>
+      <p class="lead">Choose where you're joining and leaving the coach, and when you'd like to travel.</p>
+      <form method="get" action="/book" class="card search-form">
+        <div class="grid3">
+          <label>From<select name="from" required>
+            <option value="">Choose</option>
+            ${stops.map(s => html`<option ${q.from === s ? raw('selected') : ''}>${s}</option>`)}
+          </select></label>
+          <label>To<select name="to" required>
+            <option value="">Choose</option>
+            ${stops.map(s => html`<option ${q.to === s ? raw('selected') : ''}>${s}</option>`)}
+          </select></label>
+          <label>Travelling on or after<input type="date" name="date" value="${q.date}" min="${new Date().toISOString().slice(0, 10)}" placeholder="${firstDate}"></label>
+        </div>
+        <button class="btn" type="submit">Find journeys</button>
+      </form>
+      ${searched ? html`<h2>${results.length ? `${results.length} journey${results.length === 1 ? '' : 's'} from ${q.from} to ${q.to}` : 'No journeys found'}</h2>
+        ${results.length ? html`<div class="trip-list">${results.map(({ t, from, to, journey, map }) => html`
+          <div class="card trip-card">
+            <div class="trip-route">${from.location} <span>→</span> ${to.location}</div>
+            <div class="trip-title">${journey === 'full' ? 'Full journey' : 'Half journey'} on the ${t.origin} to ${t.destination} coach</div>
+            <div class="trip-meta">Departs ${dayDate(t, from.day)} at ${from.time} · arrives ${dayDate(t, to.day)} around ${to.time}</div>
+            <div class="trip-meta">From ${B.formatMoney(B.fares(t, journey).single)} per passenger, ${B.formatMoney(B.fares(t, journey).petSmall)} with a pet</div>
+            <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} kennels left`}</div>
+            ${map.available ? html`<a class="btn" href="/trips/${t.code}?from=${encodeURIComponent(from.location)}&to=${encodeURIComponent(to.location)}">Select</a>` : ''}
+          </div>`)}</div>`
+        : html`<div class="card"><p>No coach runs from ${q.from} to ${q.to}${q.date ? ` on or after ${fmtDate(q.date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction, or <a href="/book">see all journeys</a>. <a href="/enquire?topic=booking">Ask us</a> if you need another date.</p></div>`}`
+      : html`<h2>Upcoming coaches</h2>
+        <div class="trip-list">${trips.map(t => html`<a class="card trip-card" href="/book?from=${encodeURIComponent(t.origin)}&to=${encodeURIComponent(t.destination)}">
           <div class="trip-route">${t.origin} <span>→</span> ${t.destination}</div>
-          <div class="trip-title">${t.title}</div>
-          <div class="trip-meta">${fmtDate(t.depart_at)} · departs ${fmtTime(t.depart_at)}${t.arrive_at ? ` · arrives ${fmtDate(t.arrive_at)}` : ''}</div>
-          ${tripSummary(t) ? html`<div class="trip-meta">${tripSummary(t)}</div>` : ''}
-          <div class="trip-meta">From ${money(B.fares(t, 'full').single)} per passenger, ${money(B.fares(t, 'full').petSmall)} with a pet</div>
-          <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} kennels left`}</div>
-        </a>`)}
-      </div>` }));
+          <div class="trip-meta">${fmtDate(t.depart_at)} · departs ${fmtTime(t.depart_at)}${tripSummary(t) ? ` · ${tripSummary(t)}` : ''}</div>
+        </a>`)}</div>`}
+    ` }));
   });
 
-  function tripPage(res, trip, { values = {}, error = null, status = 200 } = {}) {
+  // ---------- Trips ----------
+  // The old trip list now lives on the journey search page.
+  r.get('/trips', (req, res) => res.redirect(301, '/book'));
+
+  function tripPage(req, res, trip, { values = {}, error = null, status = 200 } = {}) {
     const map = B.seatMap(db, trip);
     const points = B.boardingPoints(trip);
     const pay = values.payment_mode || 'pay_now';
     res.status(status).send(layout({ title: trip.title, body: html`
-      <p><a href="/trips">← All trips</a></p>
+      ${stepsHtml(2)}
+      <p><a href="/book?from=${encodeURIComponent(values.from_stop || trip.origin)}&to=${encodeURIComponent(values.to_stop || trip.destination)}">← Change journey</a></p>
       <h1>${trip.origin} → ${trip.destination}</h1>
       <p class="lead">Departs ${fmtDate(trip.depart_at)} at ${fmtTime(trip.depart_at)}${trip.pickup_point ? ` from ${trip.pickup_point}` : ''}${trip.arrive_at ? `. Arrives ${fmtDate(trip.arrive_at)} around ${fmtTime(trip.arrive_at)}` : ''}.</p>
       ${trip.notes ? html`<p>${trip.notes}</p>` : ''}
@@ -265,19 +317,13 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
             <summary>Add more passengers (up to ${B.MAX_PASSENGERS})</summary>
             ${Array.from({ length: B.MAX_PASSENGERS - 2 }, (_, k) => passengerFieldset(k + 2, map, values))}
           </details>
-          <fieldset class="card">
-            <legend>Contact details</legend>
-            <div class="grid2">
-              <label>Email<input type="email" name="customer_email" value="${values.customer_email || ''}" autocomplete="email" required></label>
-              <label>Phone <small>optional</small><input type="tel" name="customer_phone" value="${values.customer_phone || ''}" autocomplete="tel"></label>
-            </div>
-          </fieldset>
+          ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}
           <fieldset class="card">
             <legend>Payment</legend>
-            <label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay === 'pay_now' ? raw('checked') : ''}> Pay now and get your boarding passes straight away</label>
+            <label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay === 'pay_now' ? raw('checked') : ''}> Pay now by card</label>
             <label class="radio"><input type="radio" name="payment_mode" value="reserve" ${pay === 'reserve' ? raw('checked') : ''}> Reserve now, pay within ${B.RESERVE_HOLD_HOURS} hours</label>
             <p class="total">Total: <strong id="total">${money(0)}</strong> <span class="hint">One way, per passenger. The fare with a pet covers one animal, priced by its weight: large animals are over 20 kg, small animals 20 kg or under. Each extra pet is charged separately.</span></p>
-            <button class="btn" type="submit">Continue</button>
+            <button class="btn" type="submit">Continue to payment</button>
           </fieldset>
         </div>
         </div>
@@ -289,19 +335,37 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
   r.get('/trips/:code', (req, res) => {
     const trip = B.getTripByCode(db, req.params.code);
     if (!trip || trip.status === 'cancelled') return res.status(404).send(layout({ title: 'Trip not found', body: html`<h1>Trip not found</h1><p><a href="/trips">See all trips</a></p>` }));
-    tripPage(res, trip);
+    tripPage(req, res, trip, { values: { from_stop: req.query.from, to_stop: req.query.to } });
   });
 
   r.post('/trips/:code/book', form, (req, res) => {
     const trip = B.getTripByCode(db, req.params.code);
     if (!trip) return res.status(404).send('Trip not found');
+    const body = { ...req.body };
+    if (req.customer) body.customer_email = req.customer.email;
+    const input = formToRequest(body);
+    if (req.customer && !input.customer.name) input.customer.name = req.customer.name;
     try {
-      const b = B.createBooking(db, trip.code, formToRequest(req.body));
+      // Check the account details first, so a bad password doesn't leave a half-made booking.
+      const creating = !req.customer && body.account_mode === 'create';
+      if (creating) {
+        if (String(body.account_password || '').length < A.MIN_PASSWORD) throw new B.BookingError(`Please choose a password of at least ${A.MIN_PASSWORD} characters, or continue as a guest.`);
+        if (db.prepare('SELECT 1 FROM customers WHERE email = ?').get(A.cleanEmail(body.customer_email))) {
+          throw new B.BookingError('An account already uses this email. Please sign in first, or continue as a guest.', 409);
+        }
+      }
+      const b = B.createBooking(db, trip.code, input);
+      if (creating && account) {
+        const c = A.createCustomer(db, { email: b.customer_email, name: b.customer_name, phone: b.customer_phone, password: body.account_password });
+        account.signIn(req, res, c);
+      }
+      remember(req, res, b);
       const pay = b.payment_mode === 'pay_now' && payments.checkoutUrl(b);
-      res.redirect(303, pay || manageUrl(b));
+      res.redirect(303, pay || confirmUrl(b));
     } catch (err) {
-      if (!(err instanceof B.BookingError)) throw err;
-      tripPage(res, trip, { values: req.body, error: err.message, status: err.status });
+      if (!(err instanceof B.BookingError) && !(err instanceof A.AccountError)) throw err;
+      delete body.account_password;
+      tripPage(req, res, trip, { values: body, error: err.message, status: err.status });
     }
   });
 
@@ -316,7 +380,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
         <button class="btn" type="submit">Find booking</button>
       </form>` }));
   }
-  r.get('/booking', (req, res) => findPage(res));
+  r.get('/booking', (req, res) => res.redirect(302, '/account'));
   r.post('/booking/find', form, (req, res) => {
     const b = B.findBookingForCustomer(db, req.body.reference, req.body.email);
     if (!b) return findPage(res, { error: 'We couldn\'t find a booking with that reference and email.', values: req.body, status: 404 });
@@ -330,8 +394,45 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
     next();
   };
 
+  // ---------- Step 4: confirmation ----------
+  r.get('/booking/:ref/confirmed', withBooking, (req, res) => {
+    const b = req.booking;
+    remember(req, res, b);
+    const docs = documentStatus(db, b, direction(b));
+    const needsDocs = docs.enforced && docs.pets.length && !docs.ok;
+    const pay = b.status === 'reserved' ? payments.checkoutUrl(b) : null;
+    res.send(layout({ title: `Booking ${b.reference} confirmed`, body: html`
+      ${stepsHtml(4)}
+      <div class="card confirm-hero">
+        <h1>${b.status === 'paid' ? 'Booking confirmed' : 'Seats reserved'}</h1>
+        <p class="lead">Your booking reference is <strong class="ref">${b.reference}</strong>. Keep it safe: you'll need it with ${b.customer_email} to find your booking.</p>
+        <p>${statusBadge(b)}</p>
+      </div>
+      ${views.bookingSummaryHtml(b)}
+      <div class="card">
+        <h2>What happens next</h2>
+        <ol class="next-steps">
+          ${b.status === 'reserved' ? html`<li><strong>Pay by ${fmtDateTime(b.hold_expires_at)}</strong> to keep your seats. ${pay ? html`<a href="${pay}">Pay now</a>` : 'We\'ll be in touch to take payment.'}</li>` : ''}
+          ${needsDocs ? html`<li><strong>Upload your pet's documents.</strong> This is required before we can issue your boarding passes, and we check every document.</li>` : ''}
+          <li><strong>Print your boarding passes</strong> from My account once ${b.status !== 'paid' ? 'you have paid and ' : ''}${needsDocs ? 'your documents are approved' : 'everything is confirmed'}.</li>
+          <li><strong>Arrive 30 minutes before departure</strong> so we can check your pet in.</li>
+        </ol>
+        <a class="btn" href="/account/bookings/${b.reference}">Go to My account</a>
+      </div>
+      ${!req.customer && account ? html`<form method="post" action="/account/register" class="card narrow">
+        <h2>Save this booking to an account</h2>
+        <p class="hint">Optional. Sign in from any device to upload documents and print your passes.</p>
+        <input type="hidden" name="next" value="/account/bookings/${b.reference}">
+        <input type="hidden" name="email" value="${b.customer_email}"><input type="hidden" name="name" value="${b.customer_name}">
+        <label>Choose a password <small>at least ${A.MIN_PASSWORD} characters</small><input type="password" name="password" minlength="${A.MIN_PASSWORD}" autocomplete="new-password" required></label>
+        <button class="btn btn-light" type="submit">Create account</button>
+      </form>` : ''}
+    ` }));
+  });
+
   r.get('/booking/:ref', withBooking, (req, res) => {
     const b = req.booking, t = b.trip;
+    remember(req, res, b);
     const pay = b.status === 'reserved' ? payments.checkoutUrl(b) : null;
     const docs = documentStatus(db, b, direction(b));
     res.send(layout({ title: `Booking ${b.reference}`, body: html`
@@ -348,11 +449,11 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
         </tbody></table>
         <p class="total">Total ${money(b.total_cents)}</p>
       </div>
-      ${b.status !== 'cancelled' ? documentsCardHtml(docs) : ''}
+      ${b.status !== 'cancelled' ? documentsCardHtml(docs, views.uploadButtonHtml(b)) : ''}
       ${b.status === 'paid' && docs.ok ? html`
         <div class="card actions">
           <a class="btn" href="/booking/${b.reference}/boarding-pass.pdf?t=${b.access_token}" target="_blank" rel="noopener">Print boarding passes (PDF)</a>
-          <a class="btn btn-light" href="/documents">Upload your pet's travel documents</a>
+          <a class="btn btn-light" href="/account/bookings/${b.reference}">My account</a>
         </div>` : ''}
       ${b.status === 'reserved' ? html`
         <div class="card">
@@ -380,26 +481,57 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
 
   // ---------- Demo checkout (stand-in for a real payment provider) ----------
   if (payments.PROVIDER === 'demo') {
+    function payPage(res, b, { error = null, status = 200, values = {} } = {}) {
+      res.status(status).send(layout({ title: 'Payment', body: html`
+        ${stepsHtml(3)}
+        <h1>Payment</h1>
+        <div class="pay-grid">
+          <form method="post" action="/pay/${b.reference}?t=${b.access_token}" class="card pay-card" autocomplete="off">
+            <div class="alert alert-info"><strong>Test payment page.</strong> No money is taken. Use card number <strong>4242 4242 4242 4242</strong>, any future expiry date and any 3-digit security code. <span class="hint">4000 0000 0000 0002 shows a declined card.</span></div>
+            ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
+            <label>Name on card<input name="card_name" value="${values.card_name || b.customer_name}" required></label>
+            <label>Card number<input name="card_number" inputmode="numeric" placeholder="4242 4242 4242 4242" maxlength="23" required></label>
+            <div class="grid2">
+              <label>Expiry (MM/YY)<input name="card_expiry" placeholder="12/28" maxlength="5" required></label>
+              <label>Security code<input name="card_cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label>
+            </div>
+            <button class="btn btn-big" type="submit">Pay ${money(b.total_cents)}</button>
+            <p class="hint">Or <a href="${confirmUrl(b)}">pay later</a>: your seats are held until ${fmtDateTime(b.hold_expires_at)}.</p>
+          </form>
+          <div class="card">
+            <h2>Order summary</h2>
+            <p>${b.from_stop} → ${b.to_stop}<br>${(() => { const l = views.legTimes(b); return l.from ? `Departs ${dayDate(b.trip, l.from.day)} at ${l.from.time}` : fmtDate(b.trip.depart_at); })()} · ${b.journey === 'half' ? 'Half journey' : 'Full journey'}</p>
+            <ul class="plain">${b.passengers.map(p => html`<li>${p.name}, seat ${p.seat_label}${p.dogs.length ? ` with ${p.dogs.map(d => d.name).join(' and ')}` : ''}</li>`)}</ul>
+            <p class="total">Total ${money(b.total_cents)}</p>
+            <p class="hint">Booking ${b.reference}</p>
+          </div>
+        </div>` }));
+    }
     r.get('/pay/:ref', withBooking, (req, res) => {
       const b = req.booking;
-      if (b.status !== 'reserved') return res.redirect(303, manageUrl(b));
-      res.send(layout({ title: 'Payment', body: html`
-        <h1>Payment</h1>
-        <div class="card narrow">
-          <div class="alert alert-info"><strong>Test checkout.</strong> No payment provider is connected yet, so no money is taken. This page stands in for Stripe or similar.</div>
-          <p>Booking ${b.reference}: ${b.passengers.length} passenger(s), ${b.dogs.length} dog(s)</p>
-          <p class="total">Amount due ${money(b.total_cents)}</p>
-          <form method="post" action="/pay/${b.reference}?t=${b.access_token}"><button class="btn" type="submit">Pay ${money(b.total_cents)} (test)</button></form>
-          <p><a href="${manageUrl(b)}">Pay later instead</a> (seats held until ${fmtDateTime(b.hold_expires_at)})</p>
-        </div>` }));
+      if (b.status !== 'reserved') return res.redirect(303, confirmUrl(b));
+      payPage(res, b);
     });
-    r.post('/pay/:ref', withBooking, (req, res) => {
+    r.post('/pay/:ref', withBooking, form, (req, res) => {
+      const b = req.booking;
+      if (b.status !== 'reserved') return res.redirect(303, confirmUrl(b));
+      // Card details are only checked against the test numbers, never stored or logged.
+      const number = String(req.body.card_number || '').replace(/[\s-]/g, '');
+      const [mm, yy] = String(req.body.card_expiry || '').split('/').map(n => Number(n));
+      const exp = mm >= 1 && mm <= 12 && yy >= 0 ? new Date(2000 + yy, mm, 1) : null;
+      const values = { card_name: req.body.card_name };
+      let error = null;
+      if (!TEST_CARDS[number]) error = 'This is a test payment page. Please use the test card 4242 4242 4242 4242.';
+      else if (!exp || exp <= new Date()) error = 'Please enter an expiry date in the future, as MM/YY.';
+      else if (!/^\d{3,4}$/.test(String(req.body.card_cvc || ''))) error = 'Please enter the 3-digit security code.';
+      else if (TEST_CARDS[number] === 'declined') error = 'Your card was declined. Please try another card.';
+      if (error) return payPage(res, b, { error, values, status: 402 });
       try {
-        const b = B.markPaid(db, req.booking.id, `demo_${Date.now()}`);
-        res.redirect(303, manageUrl(b));
+        const paid = B.markPaid(db, b.id, `test_${Date.now()}`);
+        res.redirect(303, confirmUrl(paid));
       } catch (err) {
         if (!(err instanceof B.BookingError)) throw err;
-        res.redirect(303, manageUrl(req.booking));
+        payPage(res, b, { error: err.message, values, status: err.status });
       }
     });
   }

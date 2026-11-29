@@ -21,11 +21,19 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
 
   app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], maxAge: '1h' }));
 
+  // Customer accounts, sign-in and guest sessions: sets req.customer for every page.
+  let enquiriesDocs = null;
+  const account = require('./routes/account')({ db, baseUrl, docs: () => enquiriesDocs });
+  app.use(account.session);
+
   // Enquiries + documents (enquiries-docs/) also provide the shared admin sign-in at /admin/login.
   let requireAdmin = basicAuthAdmin(opts.adminPassword ?? process.env.ADMIN_PASSWORD);
   if (hasModule('./enquiries-docs')) {
-    const enquiriesDocs = require('./enquiries-docs')({
+    enquiriesDocs = require('./enquiries-docs')({
       db,
+      // My account owns sign-in; the documents pages accept any booking it lists.
+      currentBookings: account.currentBookings,
+      accountUrl: (ref) => `/account/bookings/${ref}`,
       // 'to_gb', 'to_eu', 'eu_internal' or 'domestic' for the booking's own leg: decides which pet documents are required.
       travelDirection: (booking) => {
         const t = db.prepare('SELECT origin, destination, travel_direction FROM trips WHERE id = ?').get(booking.trip_id);
@@ -37,7 +45,8 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
     requireAdmin = enquiriesDocs.requireAdmin;
   }
 
-  app.use(require('./routes/booking')({ db, baseUrl }));
+  app.use(account.router);
+  app.use(require('./routes/booking')({ db, baseUrl, account }));
   app.use(require('./routes/admin')({ db, requireAdmin, baseUrl }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));

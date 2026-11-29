@@ -1,0 +1,20 @@
+{
+  // One-click preview in GitHub Codespaces: installs, starts the server and opens it in the browser.
+  // Test mode only: card payments use the test page and nothing is emailed.
+  "name": "Companion Travel preview",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "postCreateCommand": "npm ci",
+  "postAttachCommand": "npm start",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "Companion Travel", "onAutoForward": "openBrowser" }
+  },
+  "containerEnv": {
+    "PAYMENT_PROVIDER": "demo",
+    "ADMIN_PASSWORD": "preview",
+    "TRUST_PROXY": "1"
+  },
+  "customizations": {
+    "codespaces": { "openFiles": ["docs/try-it.md"] }
+  }
+}

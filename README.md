@@ -2,6 +2,12 @@
 
 Website for Companion Travel: dogs and owners travel together on a converted double-deck coach, with a climate-controlled kennel area on the lower deck. First journeys Q1 2027.
 
+## Try it
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/ByspokeCoder/companion-travel?quickstart=1)
+
+Runs the full site with test payments in your browser. See [docs/try-it.md](docs/try-it.md) for a walkthrough.
+
 ## What's here
 - `public/` – the marketing pages as plain HTML and CSS (no build step): home, how it works, the coach, routes & prices, FAQ, contact.
 - `public/css/site.css` – shared styles. Palette and fonts are listed at the top and in `docs/brand.md`.
