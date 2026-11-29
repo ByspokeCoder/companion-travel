@@ -145,7 +145,8 @@
   }
 
   // ---------- Shared fragments ----------
-  const STEPS = ['Journey', 'Tickets and seats', 'Payment', 'Confirmation'];
+  const STEPS = ['Your booking', 'Payment', 'Confirmation'];
+  const MAX_PAX = 6;
   const steps = (n) => `<ol class="progress-steps" aria-label="Booking steps">${STEPS.map((s, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}"><span>${i + 1}</span> ${s}</li>`).join('')}</ol>`;
   const badge = (b) => `<span class="badge badge-${b.status}">${{ reserved: 'Reserved, awaiting payment', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status]}</span>`;
   const legOf = (b) => { const t = tripBy(b.trip), pts = points(t); return { t, from: pts.find((p) => p.location === b.from), to: pts.find((p) => p.location === b.to) }; };
@@ -172,6 +173,9 @@
       if (date && addDays(t.date, pts[i].day - 1) < date) return;
       results.push({ t, a: pts[i], b: pts[j], stops: j - i, f: faresFor(j - i, pts.length - 1), left: ROWS * 4 - takenFor(t.code).seats.size });
     });
+    // One page: a matching search (or no search) opens the booking form straight away.
+    if (!from || !to) return viewTrip(TRIPS[0].code, {});
+    if (results.length) return viewTrip(results[0].t.code, { from, to });
     const opts = (sel) => stops.map((s) => `<option ${s === sel ? 'selected' : ''}>${esc(s)}</option>`).join('');
     page('Book a journey', `${steps(1)}
       <h1>Book a journey</h1>
@@ -212,38 +216,35 @@
     const freeSeats = []; for (let r = 1; r <= ROWS; r++) LETTERS.forEach((L) => { if (L !== '-' && !taken.seats.has(r + L)) freeSeats.push(r + L); });
     const pax = (i) => {
       const g = (k) => esc(v[`p${i}_${k}`] || '');
-      const pet = (j) => `<div class="dog-fields"><p class="dog-title">Pet ${j + 1}</p><div class="grid4">
+      const pet = (j) => `<div class="dog-fields pet-slot" data-pet="${j}" ${v[`p${i}_d${j}_name`] || v[`p${i}_d${j}_weight`] ? '' : 'hidden'}>
+        <div class="slot-head"><p class="dog-title">Pet ${j + 1}</p><button type="button" class="link remove-pet">Remove</button></div><div class="grid4">
         <label>Name<input name="p${i}_d${j}_name" value="${g(`d${j}_name`)}"></label>
         <label>Animal<select name="p${i}_d${j}_species">${[['dog', 'Dog'], ['cat', 'Cat'], ['ferret', 'Ferret'], ['other', 'Other']].map(([val, l]) => `<option value="${val}" ${(v[`p${i}_d${j}_species`] || 'dog') === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label>Breed<input name="p${i}_d${j}_breed" value="${g(`d${j}_breed`)}"></label>
         <label>Weight (kg)<input name="p${i}_d${j}_weight" type="number" min="0.5" max="120" step="0.1" value="${g(`d${j}_weight`)}" placeholder="for price"></label></div></div>`;
-      return `<fieldset class="card passenger${i === 0 ? ' active' : ''}" data-i="${i}"><legend>${i === 0 ? 'Passenger 1 (you)' : `Passenger ${i + 1} <small>optional</small>`}</legend>
+      const shown = i === 0 || v[`p${i}_name`] || v[`p${i}_seat`] || v[`p${i}_d0_name`];
+      return `<fieldset class="card passenger${i === 0 ? ' active' : ''}" data-i="${i}" ${shown ? '' : 'hidden'}><legend>${i === 0 ? 'Passenger 1 (you)' : `Passenger ${i + 1}`}</legend>
+        ${i > 0 ? '<button type="button" class="link remove-pax">Remove passenger</button>' : ''}
         <div class="grid2"><label>Full name<input name="p${i}_name" value="${g('name') || (i === 0 && user ? esc(user.name) : '')}" ${i === 0 ? 'required' : ''}></label>
         <label>Seat<select name="p${i}_seat" class="seat-select"><option value="">Choose a seat</option>${freeSeats.map((s) => `<option ${v[`p${i}_seat`] === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
-        <details class="dog" ${i === 0 || v[`p${i}_d0_name`] ? 'open' : ''}><summary>Pets travelling with ${i === 0 ? 'you' : 'this passenger'} (up to 2)</summary>${pet(0)}${pet(1)}</details></fieldset>`;
+        ${pet(0)}${pet(1)}<button type="button" class="btn btn-light btn-small add-pet">+ Add a pet</button></fieldset>`;
     };
     const mode = v.account_mode || 'guest';
-    page(`${t.origin} to ${t.destination}`, `${steps(2)}
-      <p><a href="#/book?from=${encodeURIComponent(fromSel)}&to=${encodeURIComponent(toSel)}">← Change journey</a></p>
+    page(`${t.origin} to ${t.destination}`, `${steps(1)}
       <h1>${esc(t.origin)} → ${esc(t.destination)}</h1>
       <p class="lead">Departs ${fmtDate(t.date)} at 08:00. Three days through Spain and France, with overnight stays in pet-friendly hotels.</p>
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
       <form id="book" novalidate>
-        <fieldset class="card journey-pick"><legend>Your journey</legend><div class="grid2">
+        <fieldset class="card journey-pick"><legend>Your journey</legend>
+          <label>Coach<select id="trip_pick">${TRIPS.map((o) => `<option value="${o.code}" ${o.code === t.code ? 'selected' : ''}>${esc(o.origin)} → ${esc(o.destination)}, departs ${fmtDate(o.date)}</option>`).join('')}</select></label>
+          <div class="grid2">
           <label>Joining at<select name="from" id="from_stop">${pts.slice(0, -1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k}" ${p.location === fromSel ? 'selected' : ''}>${esc(p.location)}, day ${p.day} at ${p.time}</option>`).join('')}</select></label>
           <label>Leaving at<select name="to" id="to_stop">${pts.slice(1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k + 1}" ${p.location === toSel ? 'selected' : ''}>${esc(p.location)}, day ${p.arriveDay} around ${p.arriveTime}</option>`).join('')}</select></label>
         </div><p class="hint" id="journey-kind"></p><div id="docs-hint"></div></fieldset>
-        <div class="book-grid"><div class="book-map">
-          <h2>Choose seats</h2><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
-          <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
-            ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
-            <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
-          <div class="kennels"><h3>Lower deck kennels</h3><p class="hint">Each pet gets its own kennel, sized to fit. We assign kennel numbers when you book.</p>
-            <table class="tbl kennel-tbl"><thead><tr><th>Size</th><th>Left</th></tr></thead><tbody>
-            <tr><td>Small (under 10 kg)</td><td>${kLeft('small')} of 6</td></tr><tr><td>Medium (10 to 25 kg)</td><td>${kLeft('medium')} of 6</td></tr><tr><td>Large (over 25 kg)</td><td>${kLeft('large')} of 4</td></tr></tbody></table></div>
-        </div><div class="book-form">
-          <h2>Who's travelling</h2>${pax(0)}${pax(1)}
-          <details class="more-pax" ${v.p2_name || v.p3_name ? 'open' : ''}><summary>Add more passengers (up to 4)</summary>${pax(2)}${pax(3)}</details>
+        <div class="book-grid"><div class="book-form">
+          <h2>Who's travelling</h2>${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
+          <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
+          <p class="hint">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
           ${user ? `<fieldset class="card"><legend>Your details</legend><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}).</p>
               <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || user.phone || '')}"></label></fieldset>`
             : `<fieldset class="card account-pick"><legend>Your details</legend>
@@ -258,7 +259,16 @@
             <label class="radio"><input type="radio" name="mode" value="reserve" ${v.mode === 'reserve' ? 'checked' : ''}> Reserve now, pay within 48 hours</label>
             <p class="total">Total: <strong id="total">€0</strong> <span class="hint">Per passenger. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12. The fare with a pet covers one animal, priced by weight: large animals are over 20 kg. Each extra pet is charged separately.</span></p>
             <button class="btn" type="submit">Continue to payment</button></fieldset>
-        </div></div>
+        </div><div class="book-map">
+          <h2>Choose seats</h2><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
+          <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
+            ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
+            <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
+          <div class="kennels"><h3>Lower deck kennels</h3><p class="hint">Each pet gets its own kennel, sized to fit. We assign kennel numbers when you book.</p>
+            <table class="tbl kennel-tbl"><thead><tr><th>Size</th><th>Left</th></tr></thead><tbody>
+            <tr><td>Small (under 10 kg)</td><td>${kLeft('small')} of 6</td></tr><tr><td>Medium (10 to 25 kg)</td><td>${kLeft('medium')} of 6</td></tr><tr><td>Large (over 25 kg)</td><td>${kLeft('large')} of 4</td></tr></tbody></table></div>
+        </div>
+        </div>
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">€0</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
       </form>`);
 
@@ -296,7 +306,34 @@
       const where = { to_gb: 'into the UK', to_eu: 'from the UK into the EU', eu_internal: 'between Spain and France' }[dir];
       document.getElementById('docs-hint').innerHTML = need.length ? `<div class="alert alert-info">This journey travels ${where}. Every pet needs: ${need.map((r) => esc(r.label) + (cat.has(r.key) ? '' : ' (dogs only)')).join(', ')}. You upload these in My account after booking, and they must be approved before we issue your boarding passes.</div>` : '';
     }
-    form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
+    const setActive = (i) => { active = i; sets.forEach((s, k) => s.classList.toggle('active', k === i)); };
+    const clear = (el) => el.querySelectorAll('input, select').forEach((x) => { if (x.tagName === 'SELECT') x.selectedIndex = 0; else x.value = ''; });
+    function syncButtons() {
+      document.getElementById('add-pax').hidden = sets.every((fs) => !fs.hidden);
+      sets.forEach((fs) => {
+        const slots = Array.from(fs.querySelectorAll('.pet-slot')), open = slots.filter((x) => !x.hidden).length, add = fs.querySelector('.add-pet');
+        add.hidden = open >= slots.length; add.textContent = open ? '+ Add another pet' : '+ Add a pet';
+      });
+    }
+    document.getElementById('add-pax').addEventListener('click', () => {
+      const next = sets.find((fs) => fs.hidden);
+      if (!next) return;
+      next.hidden = false; setActive(sets.indexOf(next)); next.querySelector('input').focus(); syncButtons();
+    });
+    form.addEventListener('click', (e) => {
+      const el = e.target;
+      if (el.classList.contains('add-pet')) {
+        const slot = el.closest('fieldset').querySelector('.pet-slot[hidden]');
+        if (slot) { slot.hidden = false; slot.querySelector('input').focus(); }
+      } else if (el.classList.contains('remove-pet')) {
+        const ps = el.closest('.pet-slot'); clear(ps); ps.hidden = true;
+      } else if (el.classList.contains('remove-pax')) {
+        const fs = el.closest('fieldset'); clear(fs); fs.querySelectorAll('.pet-slot').forEach((x) => { x.hidden = true; }); fs.hidden = true; setActive(0);
+      } else return;
+      syncButtons(); refresh();
+    });
+    document.getElementById('trip_pick').addEventListener('change', (e) => go(`/trip/${e.target.value}`));
+    form.addEventListener('input', refresh); form.addEventListener('change', refresh); syncButtons(); refresh();
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -305,7 +342,7 @@
       const j = current();
       if (!j.ok) return fail('Please choose a leaving stop after your joining stop.');
       const passengers = [];
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < MAX_PAX; i++) {
         const name = (data[`p${i}_name`] || '').trim(), seat = data[`p${i}_seat`] || '';
         const pets = [];
         for (let k = 0; k < 2; k++) {
@@ -365,7 +402,7 @@
     if (!b || !owns(b)) return go('/account');
     if (b.status !== 'reserved') return go(`/confirmed/${b.ref}`);
     const { t, from } = legOf(b);
-    page('Payment', `${steps(3)}<h1>Payment</h1><div class="pay-grid">
+    page('Payment', `${steps(2)}<h1>Payment</h1><div class="pay-grid">
       <form class="card pay-card" id="pay" autocomplete="off">
         <div class="alert alert-info"><strong>Test payment.</strong> No money is taken. Use card number <strong>4242 4242 4242 4242</strong>, any future expiry date and any 3-digit security code. <span class="hint">4000 0000 0000 0002 shows a declined card.</span></div>
         ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
@@ -398,7 +435,7 @@
     const b = bookingBy(ref);
     if (!b || !owns(b)) return go('/account');
     const st = docStatus(b), needsDocs = st.lists.length && !st.ok;
-    page(`Booking ${b.ref}`, `${steps(4)}
+    page(`Booking ${b.ref}`, `${steps(3)}
       <div class="card confirm-hero"><h1>${b.status === 'paid' ? 'Booking confirmed' : 'Seats reserved'}</h1>
         <p class="lead">Your booking reference is <strong class="ref">${b.ref}</strong>. Keep it safe: you'll need it with ${esc(b.email)} to find your booking.</p><p>${badge(b)}</p></div>
       ${summary(b)}

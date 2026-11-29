@@ -301,11 +301,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     const pay = values.payment_mode || 'pay_now';
     res.status(status).send(layout({ title: trip.title, body: html`
       ${stepsHtml(1)}
-      <p><a href="/book?from=${encodeURIComponent(values.from_stop || trip.origin)}&to=${encodeURIComponent(values.to_stop || trip.destination)}">← Change journey</a></p>
       <h1>${trip.origin} → ${trip.destination}</h1>
       <p class="lead">Departs ${fmtDate(trip.depart_at)} at ${fmtTime(trip.depart_at)}${trip.pickup_point ? ` from ${trip.pickup_point}` : ''}${trip.arrive_at ? `. Arrives ${fmtDate(trip.arrive_at)} around ${fmtTime(trip.arrive_at)}` : ''}.${tripSummary(trip) ? ` ${tripSummary(trip)}.` : ''}</p>
       ${trip.notes ? html`<p>${trip.notes}</p>` : ''}
-      ${itineraryHtml(trip)}
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
       ${(() => {
@@ -319,8 +317,6 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           return n ? html`<div ${d === chosen ? '' : raw('hidden')} data-for="${d}">${n}</div>` : '';
         })}</div>`;
       })()}
-      <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
-        <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}">
           <fieldset class="card journey-pick">
@@ -365,6 +361,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         </div>
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">${money(0)}</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
       </form>
+      <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
+        <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
+      ${itineraryHtml(trip)}
       <script src="/js/booking.js" defer></script>`}` }));
   }
 
