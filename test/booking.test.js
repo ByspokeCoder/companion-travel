@@ -172,7 +172,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
     const { id: bid } = db.prepare('SELECT id FROM bookings WHERE reference = ?').get(ref);
     const ins = db.prepare(`INSERT INTO pet_documents (booking_id, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, status)
       VALUES (?, ?, 'x.pdf', ?, 'application/pdf', 1, 'x', 'approved')`);
-    for (const type of ['pet_passport', 'rabies_vaccination', 'microchip_record', 'fit_to_travel', 'tapeworm_treatment']) ins.run(bid, type, `${ref}-${type}`);
+    for (const type of ['pet_passport', 'rabies_vaccination', 'microchip_record', 'health_certificate', 'declaration', 'tapeworm_treatment']) ins.run(bid, type, `${ref}-${type}`);
     res = await fetch(`${base}/booking/${ref}?t=${token}`);
     assert.match(await res.text(), /Print boarding passes/);
   }
