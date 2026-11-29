@@ -85,8 +85,9 @@ function kennelPanelHtml(trip, map, { detailed = false } = {}) {
 function faresTableHtml(trip) {
   const full = B.fares(trip, 'full'), half = B.fares(trip, 'half');
   return html`<table class="tbl fares-tbl"><thead><tr><th>Per passenger</th><th>Full journey</th><th>Half journey</th></tr></thead><tbody>
-    <tr><td>Travelling without a pet</td><td>${money(full.single)}</td><td>${money(half.single)}</td></tr>
-    <tr><td>Travelling with a pet</td><td>${money(full.pet)}</td><td>${money(half.pet)}</td></tr>
+    <tr><td>1 person, no pet</td><td>${money(full.single)}</td><td>${money(half.single)}</td></tr>
+    <tr><td>1 person with a dog over ${B.LARGE_PET_KG} kg</td><td>${money(full.petLarge)}</td><td>${money(half.petLarge)}</td></tr>
+    <tr><td>1 person with a dog of ${B.LARGE_PET_KG} kg or under</td><td>${money(full.petSmall)}</td><td>${money(half.petSmall)}</td></tr>
     <tr><td>Each extra pet</td><td>${money(full.extra)}</td><td>${money(half.extra)}</td></tr>
   </tbody></table>`;
 }
@@ -98,7 +99,7 @@ function dogFields(i, j, v) {
     <div class="grid4">
       <label>Name<input name="${k('name')}" value="${v(`d${j}_name`)}"></label>
       <label>Breed<input name="${k('breed')}" value="${v(`d${j}_breed`)}"></label>
-      <label>Weight (kg)<input name="${k('weight_kg')}" type="number" min="0" max="120" step="0.1" value="${v(`d${j}_weight_kg`)}"></label>
+      <label>Weight (kg)<input name="${k('weight_kg')}" type="number" min="0.5" max="120" step="0.1" value="${v(`d${j}_weight_kg`)}" placeholder="needed for price"></label>
       <label>Kennel size<select name="${k('size')}" class="dog-size">
         <option value="">Choose</option>
         ${B.DOG_SIZES.map(s => html`<option value="${s}" ${v(`d${j}_size`) === s ? raw('selected') : ''}>${B.SIZE_LABEL[s]}</option>`)}
@@ -195,7 +196,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
           <div class="trip-title">${t.title}</div>
           <div class="trip-meta">${fmtDate(t.depart_at)} · departs ${fmtTime(t.depart_at)}${t.arrive_at ? ` · arrives ${fmtDate(t.arrive_at)}` : ''}</div>
           ${tripSummary(t) ? html`<div class="trip-meta">${tripSummary(t)}</div>` : ''}
-          <div class="trip-meta">From ${money(B.fares(t, 'full').single)} per passenger, ${money(B.fares(t, 'full').pet)} with a pet</div>
+          <div class="trip-meta">From ${money(B.fares(t, 'full').single)} per passenger, ${money(B.fares(t, 'full').petSmall)} with a dog</div>
           <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} kennels left`}</div>
         </a>`)}
       </div>` }));
@@ -254,7 +255,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
             <legend>Payment</legend>
             <label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay === 'pay_now' ? raw('checked') : ''}> Pay now and get your boarding passes straight away</label>
             <label class="radio"><input type="radio" name="payment_mode" value="reserve" ${pay === 'reserve' ? raw('checked') : ''}> Reserve now, pay within ${B.RESERVE_HOLD_HOURS} hours</label>
-            <p class="total">Total: <strong id="total">${money(0)}</strong> <span class="hint">One way, per passenger: the fare with a pet covers one dog, and each extra dog is charged separately.</span></p>
+            <p class="total">Total: <strong id="total">${money(0)}</strong> <span class="hint">One way, per passenger. The fare with a dog covers one dog, priced by its weight. Each extra dog is charged separately.</span></p>
             <button class="btn" type="submit">Continue</button>
           </fieldset>
         </div>

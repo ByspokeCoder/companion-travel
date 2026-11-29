@@ -24,9 +24,12 @@
       var seat = q(fs, 'seat').value, name = q(fs, 'name').value.trim();
       if (seat) chosen[seat] = true;
       if (name || seat) {
-        var dogs = 0;
-        for (var j = 0; j < 2; j++) { var dn = q(fs, 'd' + j + '_name'); if (dn && dn.value.trim()) dogs++; }
-        total += dogs === 0 ? f.single : f.pet + (dogs - 1) * f.extra;
+        var dogs = 0, heaviest = 0;
+        for (var j = 0; j < 2; j++) {
+          var dn = q(fs, 'd' + j + '_name'), dw = q(fs, 'd' + j + '_weight_kg');
+          if (dn && dn.value.trim()) { dogs++; heaviest = Math.max(heaviest, parseFloat(dw && dw.value) || 0); }
+        }
+        total += dogs === 0 ? f.single : (heaviest > 20 ? f.petLarge : f.petSmall) + (dogs - 1) * f.extra;
       }
     });
     document.getElementById('journey-kind').textContent = !j0.ok

@@ -186,15 +186,17 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
         <td>${t.origin} → ${t.destination}<br><small>${t.code}</small></td>
         <td>${m.total - m.available} / ${m.total}</td>
         <td>${m.kennels.filter(k => !k.available).length} / ${m.kennels.length}</td>
-        <td>${money(B.fares(t, 'full').single)} / ${money(B.fares(t, 'full').pet)} with pet<br><small>Half ${money(B.fares(t, 'half').single)} / ${money(B.fares(t, 'half').pet)}</small></td>
+        <td>${money(B.fares(t, 'full').single)} · ${money(B.fares(t, 'full').petSmall)}–${money(B.fares(t, 'full').petLarge)} with dog<br><small>Half ${money(B.fares(t, 'half').single)} · ${money(B.fares(t, 'half').petSmall)}–${money(B.fares(t, 'half').petLarge)}</small></td>
         <td>${badge(t.status)}</td>
         <td><a href="/admin/trips/${t.code}/manifest">Manifest</a> · <a href="/admin/trips/${t.code}">Edit</a> · <a href="/admin?trip=${encodeURIComponent(t.code)}">Bookings</a></td></tr>`; })}
       </tbody></table></div>`));
   });
 
   const FARES = [
-    ['full_single', 'Full journey, no pet'], ['full_pet', 'Full journey, with a pet'], ['full_extra_pet', 'Full journey, each extra pet'],
-    ['half_single', 'Half journey, no pet'], ['half_pet', 'Half journey, with a pet'], ['half_extra_pet', 'Half journey, each extra pet'],
+    ['full_single', 'Full journey, 1 person'], ['full_pet_large', 'Full journey, with a dog over 20 kg'],
+    ['full_pet_small', 'Full journey, with a dog of 20 kg or under'], ['full_extra_pet', 'Full journey, each extra pet'],
+    ['half_single', 'Half journey, 1 person'], ['half_pet_large', 'Half journey, with a dog over 20 kg'],
+    ['half_pet_small', 'Half journey, with a dog of 20 kg or under'], ['half_extra_pet', 'Half journey, each extra pet'],
   ];
   const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout',
     'travel_direction', 'status', 'notes', 'itinerary_text', ...FARES.map(([k]) => `fare_${k}`)];
