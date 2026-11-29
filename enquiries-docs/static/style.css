@@ -1,6 +1,6 @@
 /* Enquiry and document pages. Loaded after /css/site.css, whose tokens
    (--ink, --paper, --line, --radius ...) and header/footer styles we reuse. */
-body.ed { --fg:var(--text); --bg:var(--paper); --accent-fg:#fff; --ok:#1d7a3a; --ok-bg:#e6f4ea; --warn:#8a5a00; --warn-bg:#fff4d6; --bad:#a3261b; --bad-bg:#fde8e6; }
+.ed { --fg:var(--text); --bg:var(--paper); --accent-fg:#fff; --ok:#1d7a3a; --ok-bg:#e6f4ea; --warn:#8a5a00; --warn-bg:#fff4d6; --bad:#a3261b; --bad-bg:#fde8e6; }
 .ed-main { max-width:960px; margin:0 auto; padding:32px 20px 64px; overflow-wrap:break-word }
 .ed-main h1 { font-size:clamp(1.6rem, 4.5vw, 2.4rem) } .ed-main h2 { font-size:clamp(1.3rem, 3vw, 1.7rem); margin-top:32px } .ed-main h3 { font-size:1.15rem }
 .ed .lead { color:var(--muted); font-size:1.1rem } .ed .muted { color:var(--muted) }
@@ -65,3 +65,4 @@ body.ed { --fg:var(--text); --bg:var(--paper); --accent-fg:#fff; --ok:#1d7a3a; -
   .ed .buttons button, .ed-public form > button[type=submit] { flex:1; width:100% }
   .ed form.inline > * { flex:1 1 100% }
 }
+.ed .booking-list { list-style:none; padding:0; display:grid; gap:10px } .ed .booking-list a.card { display:block; margin:0; text-decoration:none; color:var(--ink) }

@@ -8,7 +8,7 @@ const express = require('express');
 const createRouter = require('../enquiries-docs');
 
 // Stub of the booking module's tables, matching its agreed schema.
-function setup({ travelDirection } = {}) {
+function setup({ travelDirection, currentBookings } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT UNIQUE, trip_id INTEGER, customer_name TEXT, customer_email TEXT,
       customer_phone TEXT, status TEXT, payment_mode TEXT, total_pence INTEGER, created_at TEXT, hold_expires_at TEXT, paid_at TEXT);
@@ -18,7 +18,7 @@ function setup({ travelDirection } = {}) {
   const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
   const events = [];
   const app = express();
-  app.use(createRouter({ db, uploadDir, secret: 'test-secret', adminPassword: 'pw', travelDirection, notify: (e, d) => events.push([e, d]) }));
+  app.use(createRouter({ db, uploadDir, secret: 'test-secret', adminPassword: 'pw', travelDirection, currentBookings, notify: (e, d) => events.push([e, d]) }));
   return new Promise((resolve) => { const server = app.listen(0, () => resolve({ db, uploadDir, events, server, base: `http://127.0.0.1:${server.address().port}` })); });
 }
 
@@ -26,11 +26,11 @@ const post = (url, body, cookie) => fetch(url, { method: 'POST', redirect: 'manu
 const cookieOf = (res) => res.headers.get('set-cookie').split(';')[0];
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
 
-async function uploadDoc(base, cookie, fields, buf = PDF, name = 'rabies.pdf') {
+async function uploadDoc(base, cookie, fields, buf = PDF, name = 'rabies.pdf', ref = 'CT-ABC123') {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
   fd.append('file', new Blob([buf]), name);
-  return fetch(`${base}/documents/upload`, { method: 'POST', redirect: 'manual', headers: { cookie }, body: fd });
+  return fetch(`${base}/documents/booking/${ref}/upload`, { method: 'POST', redirect: 'manual', headers: { cookie }, body: fd });
 }
 
 test('enquiry flow: validates, stores, and shows in admin', async () => {
@@ -283,5 +283,60 @@ test('documentStatus clears a booking only when every pet has every document app
     assert.equal(createRouter({ db, uploadDir: env.uploadDir, secret: 's', travelDirection: () => 'to_gb', notify() {} }).documentStatus(solo).cleared, true);
     const c2 = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-NOPET1', email: 'kim@example.com' }));
     assert.match(await (await fetch(`${base}/documents/booking`, { headers: { cookie: c2 } })).text(), /no pets on this booking/);
+  } finally { env.server.close(); }
+});
+
+test('My account: signed-in customers reach their bookings without reference + email', async () => {
+  // Stand-in for the booking module's session: header x-test-account lists booking ids.
+  const currentBookings = (req) => {
+    const ids = String(req.get('x-test-account') || '').split(',').filter(Boolean).map(Number);
+    return ids.map((id) => ({ id, reference: id === 1 ? 'CT-ABC123' : 'CT-ZZZ999', status: 'paid' }));
+  };
+  const env = await setup({ currentBookings });
+  try {
+    const { base } = env;
+    const as = (ids) => ({ 'x-test-account': ids });
+    // One booking: straight to it. Several: a list. None: the lookup form.
+    let r = await fetch(`${base}/documents`, { headers: as('1'), redirect: 'manual' });
+    assert.equal(r.status, 303); assert.equal(r.headers.get('location'), '/documents/booking/CT-ABC123');
+    let html = await (await fetch(`${base}/documents`, { headers: as('1,2') })).text();
+    assert.match(html, /CT-ABC123/); assert.match(html, /CT-ZZZ999/);
+    assert.match(await (await fetch(`${base}/documents`)).text(), /Booking reference/);
+
+    html = await (await fetch(`${base}/documents/booking/CT-ABC123`, { headers: as('1') })).text();
+    assert.match(html, /Back to My account/); assert.doesNotMatch(html, /Not you\? Sign out/);
+    // Someone else's booking is off limits.
+    r = await fetch(`${base}/documents/booking/CT-ZZZ999`, { headers: as('1'), redirect: 'manual' });
+    assert.equal(r.status, 303); assert.equal(r.headers.get('location'), '/documents');
+
+    // Upload from the account page returns there; an off-site returnTo is ignored.
+    const fd = (ret) => { const f = new FormData(); f.append('doc_type', 'pet_passport'); f.append('returnTo', ret); f.append('file', new Blob([PDF]), 'p.pdf'); return f; };
+    r = await fetch(`${base}/documents/booking/CT-ABC123/upload`, { method: 'POST', redirect: 'manual', headers: as('1'), body: fd('/account/bookings/CT-ABC123') });
+    assert.equal(r.headers.get('location'), '/account/bookings/CT-ABC123?uploaded=1');
+    r = await fetch(`${base}/documents/booking/CT-ABC123/upload`, { method: 'POST', redirect: 'manual', headers: as('1'), body: fd('//evil.example/x') });
+    assert.equal(r.headers.get('location'), '/documents/booking/CT-ABC123?uploaded=1');
+    r = await fetch(`${base}/documents/booking/CT-ZZZ999/upload`, { method: 'POST', redirect: 'manual', headers: as('1'), body: fd('/account') });
+    assert.equal(r.headers.get('location'), '/documents');
+    assert.equal(env.db.prepare('SELECT count(*) n FROM pet_documents WHERE booking_id = 2').get().n, 0);
+
+    // Files follow the same rule.
+    const id = env.db.prepare('SELECT id FROM pet_documents LIMIT 1').get().id;
+    assert.equal((await fetch(`${base}/documents/file/${id}`, { headers: as('1') })).status, 200);
+    assert.equal((await fetch(`${base}/documents/file/${id}`, { headers: as('2') })).status, 404);
+  } finally { env.server.close(); }
+});
+
+test('renderDocumentsPanel gives the account page the checklist and an upload form that returns to it', async () => {
+  const env = await setup({ travelDirection: () => 'to_gb' });
+  try {
+    const router = createRouter({ db: env.db, uploadDir: env.uploadDir, secret: 's', travelDirection: () => 'to_gb', notify() {} });
+    const booking = env.db.prepare('SELECT * FROM bookings WHERE id = 1').get();
+    const html = router.renderDocumentsPanel(booking, { returnTo: '/account/bookings/CT-ABC123' });
+    assert.match(html, /<h3>Biscuit<\/h3>/); assert.match(html, /Signed declaration/);
+    assert.match(html, /action="\/documents\/booking\/CT-ABC123\/upload"/);
+    assert.match(html, /name="returnTo" value="\/account\/bookings\/CT-ABC123"/);
+    assert.doesNotMatch(html, /<html/);
+    assert.doesNotMatch(router.renderDocumentsPanel(booking, { returnTo: 'https://evil.example' }), /returnTo/);
+    assert.equal(router.documentsUrl(booking), '/documents/booking/CT-ABC123');
   } finally { env.server.close(); }
 });
