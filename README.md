@@ -1,6 +1,6 @@
 # Companion Travel
 
-Website for Companion Travel: dogs and owners travel together on a converted double-deck coach, with a climate-controlled kennel area on the lower deck. First journey 1 June 2027.
+Website for Companion Travel: pets and owners travel together on a converted double-deck coach, with a climate-controlled kennel area on the lower deck. First journey 1 June 2027.
 
 ## What's here
 - `public/` – the marketing pages as plain HTML and CSS (no build step): home, how it works, the coach, routes & prices, FAQ, contact.
