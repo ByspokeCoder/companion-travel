@@ -9,6 +9,8 @@ app.use(require('./enquiries-docs')({
 }));
 ```
 
+My account: pass `currentBookings: (req) => bookings` (the signed-in account's or guest session's bookings) and `accountUrl: (ref) => '/account/bookings/' + ref`. Those customers reach `/documents/booking/:reference` without reference + email. Embed `router.renderDocumentsPanel(booking, { returnTo })` on the account booking page; uploads return to `returnTo` (same-site paths only).
+
 Needs `express@^5` and `multer@^2` in `package.json`. Tests: `node --test test/enquiries-docs.test.js`.
 
 | Path | Who | What |

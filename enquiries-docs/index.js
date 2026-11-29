@@ -27,6 +27,12 @@ module.exports = function createEnquiriesDocsRouter({
   // (Spain <-> France) or 'domestic'. The booking
   // module knows the trip; anything else shows the fuller Spain-to-UK list.
   travelDirection = () => null,
+  // My account integration (owned by the booking module): (req) => bookings
+  // the signed-in account or guest session owns. Customers without a session
+  // can still reach a booking with its reference + email.
+  currentBookings = () => [],
+  accountHome = '/account',
+  accountUrl = () => accountHome, // (reference) => that booking's My account page
 } = {}) {
   if (!db) throw new Error('createEnquiriesDocsRouter needs { db }');
   if (!secret) {
@@ -50,6 +56,7 @@ module.exports = function createEnquiriesDocsRouter({
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`),
     findBooking: db.prepare(`SELECT * FROM bookings WHERE reference = ? COLLATE NOCASE AND lower(customer_email) = lower(?)`),
     bookingById: db.prepare(`SELECT * FROM bookings WHERE id = ?`),
+    bookingByRef: db.prepare(`SELECT * FROM bookings WHERE reference = ? COLLATE NOCASE`),
     // Skip dogs removed from a booking (the booking module sets active = 0).
     dogs: db.prepare(`SELECT * FROM booking_dogs WHERE booking_id = ?${
       db.prepare(`SELECT 1 FROM pragma_table_info('booking_dogs') WHERE name = 'active'`).get() ? ' AND active = 1' : ''} ORDER BY id`),
@@ -127,10 +134,18 @@ module.exports = function createEnquiriesDocsRouter({
 
   // ---------- Customer document uploads ----------
 
-  const customer = (req) => {
+  // Booking unlocked with reference + email on this device (cookie).
+  const lookupBooking = (req) => {
     const t = sec.verify(secret, sec.parseCookies(req.headers.cookie).ct_docs);
     return t && t.kind === 'booking' ? q.bookingById.get(t.bid) : null;
   };
+  const sessionBookings = (req) => { try { return currentBookings(req) || []; } catch { return []; } };
+  const viaAccount = (req, booking) => sessionBookings(req).some((b) => b.id === booking.id);
+  const canAccess = (req, booking) => Boolean(booking) && (viaAccount(req, booking) || lookupBooking(req)?.id === booking.id);
+  const byReference = (ref) => q.bookingByRef.get(String(ref || '').toUpperCase());
+  const bookingUrl = (booking) => `/documents/booking/${encodeURIComponent(booking.reference)}`;
+  // Only same-site paths, so returnTo can't send people to another website.
+  const safeReturn = (v) => (typeof v === 'string' && /^\/(?!\/)[\w\-/?=&.%#]*$/.test(v) ? v : null);
 
   const lookupForm = (v = {}, errs = []) => page('Upload documents', `
     <h1>Upload your pet's travel documents</h1>
@@ -142,7 +157,19 @@ module.exports = function createEnquiriesDocsRouter({
       <button type="submit">Continue</button>
     </form>`);
 
-  router.get('/documents', (req, res) => (customer(req) ? res.redirect(303, '/documents/booking') : res.send(lookupForm())));
+  router.get('/documents', (req, res) => {
+    const mine = sessionBookings(req).filter((b) => b.status !== 'cancelled');
+    if (mine.length === 1) return res.redirect(303, bookingUrl(mine[0]));
+    if (mine.length > 1) {
+      return res.set('Cache-Control', 'no-store').send(page('Upload documents', `
+        <h1>Upload your pet's travel documents</h1><p class="lead">Choose a booking.</p>
+        <ul class="booking-list">${mine.map((b) => `<li><a class="card" href="${bookingUrl(b)}"><strong>${esc(b.reference)}</strong></a></li>`).join('')}</ul>
+        <p><a href="${esc(accountHome)}">Back to My account</a></p>`));
+    }
+    const cookieBooking = lookupBooking(req);
+    if (cookieBooking) return res.redirect(303, bookingUrl(cookieBooking));
+    res.send(lookupForm());
+  });
 
   router.post('/documents/lookup', slow, form, (req, res) => {
     const reference = trim(req.body?.reference, 20).toUpperCase();
@@ -152,7 +179,7 @@ module.exports = function createEnquiriesDocsRouter({
       return res.status(404).send(lookupForm({ reference, email }, ["We couldn't find an active booking with that reference and email."]));
     }
     res.set('Set-Cookie', sec.cookie('ct_docs', sec.sign(secret, { kind: 'booking', bid: booking.id }, 2 * 3600), { maxAge: 2 * 3600, secure: secureCookies }));
-    res.redirect(303, '/documents/booking');
+    res.redirect(303, bookingUrl(booking));
   });
 
   router.post('/documents/signout', (req, res) => {
@@ -160,7 +187,9 @@ module.exports = function createEnquiriesDocsRouter({
     res.redirect(303, '/documents');
   });
 
-  function bookingPage(booking, { errs = [], ok } = {}) {
+  // Checklist, upload form and uploaded list as an HTML fragment, so the
+  // My account booking page can embed it. returnTo: where to go after upload.
+  function documentsPanel(booking, { returnTo } = {}) {
     const dogs = q.dogs.all(booking.id);
     const docs = q.docsForBooking.all(booking.id);
     const dogName = (id) => dogs.find((d) => d.id === id)?.name || 'All pets';
@@ -172,10 +201,7 @@ module.exports = function createEnquiriesDocsRouter({
         <td data-label="File" class="file"><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
         <td data-label="Type">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</td><td data-label="Pet">${esc(dogName(d.booking_dog_id))}</td>
         <td data-label="Expires">${esc(d.expires_on || '-')}</td><td data-label="Status">${badge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
-    return page('Your documents', `
-      <div class="row"><h1>Documents for <span class="nowrap">${esc(booking.reference)}</span></h1>
-        <form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form></div>
-      ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
+    return `<section class="ed-docs">
       <h2>What we still need</h2>
       ${!dogs.length
         ? '<p class="muted">There are no pets on this booking, so no documents are needed.</p>'
@@ -187,7 +213,8 @@ module.exports = function createEnquiriesDocsRouter({
         and your boarding pass is issued only once they are all approved.</p>
       <div class="grid">${lists}</div>`}
       <h2>Upload a document</h2>
-      <form method="post" action="/documents/upload" enctype="multipart/form-data" class="card">
+      <form method="post" action="${bookingUrl(booking)}/upload" enctype="multipart/form-data" class="card">
+        ${safeReturn(returnTo) ? `<input type="hidden" name="returnTo" value="${esc(returnTo)}">` : ''}
         <label>Document type<select name="doc_type" required>${options(DOC_TYPES)}</select></label>
         ${dogs.length > 1 ? `<label>Which pet?<select name="booking_dog_id"><option value="">All pets on this booking</option>${dogs.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>`
           : dogs.length === 1 ? `<input type="hidden" name="booking_dog_id" value="${dogs[0].id}">` : ''}
@@ -198,22 +225,39 @@ module.exports = function createEnquiriesDocsRouter({
       </form>
       <h2>Uploaded</h2>
       ${docs.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>File</th><th>Type</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
-        : '<p class="muted">Nothing uploaded yet.</p>'}`);
+        : '<p class="muted">Nothing uploaded yet.</p>'}
+      </section>`;
   }
 
+  function bookingPage(req, booking, { errs = [], ok } = {}) {
+    const back = viaAccount(req, booking)
+      ? `<a href="${esc(typeof accountUrl === 'function' ? accountUrl(booking.reference) : accountUrl)}">Back to My account</a>`
+      : '<form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form>';
+    return page('Your documents', `
+      <div class="row"><h1>Documents for <span class="nowrap">${esc(booking.reference)}</span></h1>${back}</div>
+      ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
+      ${documentsPanel(booking)}`);
+  }
+
+  // Old link shape: go to the booking unlocked on this device.
   router.get('/documents/booking', (req, res) => {
-    const booking = customer(req);
-    if (!booking) return res.redirect(303, '/documents');
-    res.set('Cache-Control', 'no-store').send(bookingPage(booking, { ok: req.query.uploaded ? 'Thanks, your document was uploaded and is waiting for review.' : undefined }));
+    const booking = lookupBooking(req);
+    res.redirect(303, booking ? bookingUrl(booking) : '/documents');
   });
 
-  router.post('/documents/upload', (req, res, next) => {
-    const booking = customer(req);
-    if (!booking) return res.redirect(303, '/documents');
+  router.get('/documents/booking/:reference', (req, res) => {
+    const booking = byReference(req.params.reference);
+    if (!canAccess(req, booking)) return res.redirect(303, '/documents');
+    res.set('Cache-Control', 'no-store').send(bookingPage(req, booking, { ok: req.query.uploaded ? 'Thanks, your document was uploaded and is waiting for review.' : undefined }));
+  });
+
+  router.post('/documents/booking/:reference/upload', (req, res, next) => {
+    const booking = byReference(req.params.reference);
+    if (!canAccess(req, booking)) return res.redirect(303, '/documents');
     upload.single('file')(req, res, (err) => {
       if (err) {
         const msg = err.code === 'LIMIT_FILE_SIZE' ? 'That file is larger than 10 MB. Please upload a smaller scan or photo.' : 'The upload failed. Please try again.';
-        return res.status(400).send(bookingPage(booking, { errs: [msg] }));
+        return res.status(400).send(bookingPage(req, booking, { errs: [msg] }));
       }
       try { handleUpload(booking, req, res); } catch (e) { next(e); }
     });
@@ -234,7 +278,7 @@ module.exports = function createEnquiriesDocsRouter({
     const mime = file ? sec.sniffMime(file.buffer) : null;
     if (!file || !file.size) errs.push('Please choose a file to upload.');
     else if (!mime || !ALLOWED_TYPES[mime]) errs.push('Please upload a PDF, JPG, PNG or HEIC file.');
-    if (errs.length) return res.status(400).send(bookingPage(booking, { errs }));
+    if (errs.length) return res.status(400).send(bookingPage(req, booking, { errs }));
 
     // Stored under a random name outside any public folder; never the user's name.
     const stored = `${crypto.randomUUID()}.${ALLOWED_TYPES[mime]}`;
@@ -245,7 +289,8 @@ module.exports = function createEnquiriesDocsRouter({
     const id = Number(r.lastInsertRowid);
     q.event.run(id, `customer:${booking.customer_email}`, 'uploaded', null);
     notify('document.uploaded', { id, booking: booking.reference, type: docType });
-    res.redirect(303, '/documents/booking?uploaded=1');
+    const back = safeReturn(b.returnTo);
+    res.redirect(303, back ? `${back}${back.includes('?') ? '&' : '?'}uploaded=1` : `${bookingUrl(booking)}?uploaded=1`);
   }
 
   function sendFile(res, doc) {
@@ -262,9 +307,8 @@ module.exports = function createEnquiriesDocsRouter({
   }
 
   router.get('/documents/file/:id', (req, res) => {
-    const booking = customer(req);
-    const doc = booking && q.doc.get(Number(req.params.id));
-    if (!doc || doc.booking_id !== booking.id) return res.status(404).send('Not found.');
+    const doc = q.doc.get(Number(req.params.id));
+    if (!doc || !canAccess(req, q.bookingById.get(doc.booking_id))) return res.status(404).send('Not found.');
     sendFile(res, doc);
   });
 
@@ -388,5 +432,8 @@ module.exports = function createEnquiriesDocsRouter({
   router.requireAdmin = requireAdmin; // so other modules can reuse the same admin sign-in
   // { cleared, outstanding }: boarding passes are only issued once cleared.
   router.documentStatus = (booking) => documentStatus(db, booking, travelDirection(booking));
+  // For the My account booking page: the same checklist and upload form.
+  router.renderDocumentsPanel = (booking, opts) => documentsPanel(booking, opts);
+  router.documentsUrl = bookingUrl;
   return router;
 };

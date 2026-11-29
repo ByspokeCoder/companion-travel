@@ -65,3 +65,4 @@ body.ed { --fg:var(--text); --bg:var(--paper); --accent-fg:#fff; --ok:#1d7a3a; -
   .ed .buttons button, .ed-public form > button[type=submit] { flex:1; width:100% }
   .ed form.inline > * { flex:1 1 100% }
 }
+.ed .booking-list { list-style:none; padding:0; display:grid; gap:10px } .ed .booking-list a.card { display:block; margin:0; text-decoration:none; color:var(--ink) }
