@@ -24,10 +24,10 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL, seed = proce
   if (hasModule('./enquiries-docs')) {
     const enquiriesDocs = require('./enquiries-docs')({
       db,
-      // 'to_gb' (e.g. Spain to UK), 'to_eu' (UK to Spain) or null: decides which pet documents are required.
+      // 'to_gb' (e.g. Spain to UK), 'to_eu' (UK to Spain) or 'domestic': decides which pet documents are required.
       travelDirection: (booking) => {
         const t = db.prepare('SELECT travel_direction FROM trips WHERE id = ?').get(booking.trip_id);
-        return (t && t.travel_direction) || null;
+        return (t && t.travel_direction) || 'domestic';
       },
       ...opts.enquiriesDocs,
     });
