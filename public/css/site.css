@@ -157,3 +157,10 @@ td strong { color: var(--ink); }
 .site-footer mark.guess { color: var(--text); }
 .footer-small { border-top: 1px solid #23504A; margin-top: 40px; padding-top: 20px; font-size: .85rem; }
 @media (max-width: 860px) { .footer-grid { grid-template-columns: 1fr; } }
+
+/* Photos */
+.photo { width: 100%; height: auto; border-radius: var(--radius); object-fit: cover; aspect-ratio: 16 / 9; background: #E9E2D5; }
+.card-photo { margin: -8px 0 20px; }
+.photo-card { margin: 0; }
+.photo-card figcaption { margin-top: 12px; color: var(--muted); }
+.photo-card figcaption strong { color: var(--ink); }
