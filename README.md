@@ -15,6 +15,14 @@ The booking, enquiry and document-upload features are being added as a Node 22 +
 
 On GitHub Pages only the static pages work; those links need the Node server, which needs a Node host.
 
+### Run the full site with the server
+```sh
+npm install
+ADMIN_PASSWORD=choose-one npm start   # http://localhost:3000
+npm test
+```
+Booking details, settings and assumptions: `docs/booking.md`.
+
 ## Placeholders
 Every guess is wrapped in `<mark class="guess">` and shows highlighted on the site, with a banner explaining it. Find them all with:
 

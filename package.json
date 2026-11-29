@@ -1,0 +1,19 @@
+{
+  "name": "companion-travel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Companion Travel website and booking backend",
+  "main": "server.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --no-warnings=ExperimentalWarning server.js",
+    "dev": "node --no-warnings=ExperimentalWarning --watch server.js",
+    "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "multer": "^2.0.2",
+    "pdfkit": "^0.17.1",
+    "qrcode": "^1.5.4"
+  }
+}

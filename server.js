@@ -1,0 +1,71 @@
+'use strict';
+// Companion Travel web server: marketing pages (public/), seat booking and
+// boarding passes (routes/booking.js, routes/admin.js), enquiries and pet
+// document uploads (enquiries-docs/). One SQLite database shared by all.
+
+const path = require('node:path');
+const express = require('express');
+const { openDb, seedDemoTrips } = require('./lib/db');
+
+function createApp({ db = openDb(), baseUrl = process.env.BASE_URL, seed = process.env.SEED_DEMO_TRIPS !== 'false', ...opts } = {}) {
+  if (seed) seedDemoTrips(db);
+  const app = express();
+  app.disable('x-powered-by');
+  if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY);
+  app.use((req, res, next) => {
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' });
+    next();
+  });
+
+  app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], maxAge: '1h' }));
+
+  // Enquiries + documents (enquiries-docs/) also provide the shared admin sign-in at /admin/login.
+  let requireAdmin = basicAuthAdmin(opts.adminPassword ?? process.env.ADMIN_PASSWORD);
+  if (hasModule('./enquiries-docs')) {
+    const enquiriesDocs = require('./enquiries-docs')({
+      db,
+      isInternational: (booking) => {
+        const t = db.prepare('SELECT international FROM trips WHERE id = ?').get(booking.trip_id);
+        return !!(t && t.international);
+      },
+      ...opts.enquiriesDocs,
+    });
+    app.use(enquiriesDocs);
+    requireAdmin = enquiriesDocs.requireAdmin;
+  }
+
+  app.use(require('./routes/booking')({ db, baseUrl }));
+  app.use(require('./routes/admin')({ db, requireAdmin }));
+
+  app.get('/healthz', (req, res) => res.json({ ok: true }));
+  app.use((req, res) => res.status(404).sendFile(path.join(__dirname, 'public', '404.html'), (err) => err && res.send('Page not found')));
+  app.use((err, req, res, next) => {
+    console.error(err);
+    if (res.headersSent) return next(err);
+    res.status(500).send('Sorry, something went wrong. Please try again.');
+  });
+  return app;
+}
+
+function hasModule(id) {
+  try { require.resolve(id); return true; } catch { return false; }
+}
+
+/** Fallback admin sign-in (HTTP Basic, any username) used only if enquiries-docs/ is absent. */
+function basicAuthAdmin(password) {
+  const crypto = require('node:crypto');
+  return (req, res, next) => {
+    const [, b64] = /^Basic (.+)$/.exec(req.get('authorization') || '') || [];
+    const given = b64 ? Buffer.from(b64, 'base64').toString().split(':').slice(1).join(':') : '';
+    const ok = password && given.length === password.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(password));
+    if (ok) return next();
+    res.set('WWW-Authenticate', 'Basic realm="Companion Travel admin"').status(401).send('Sign in required');
+  };
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT || 3000);
+  createApp().listen(port, () => console.log(`Companion Travel on http://localhost:${port}`));
+}
+
+module.exports = { createApp };
