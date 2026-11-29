@@ -1,0 +1,35 @@
+# Render Blueprint: one web service running server.js, with a persistent disk for
+# the SQLite database and uploaded pet documents. See docs/hosting.md.
+services:
+  - type: web
+    name: companion-travel
+    runtime: node
+    plan: starter          # paid plan (about $7/month); persistent disks need a paid plan
+    region: frankfurt      # closest Render region to Spain and the UK
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true       # redeploys whenever main changes
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1            # about $0.25/month per GB
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DB_PATH
+        value: /var/data/companion.db
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: PAYMENT_PROVIDER
+        value: manual      # no card payments yet: "Pay now" reserves, and you mark bookings paid in admin
+      - key: APP_SECRET
+        generateValue: true
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_PASSWORD
+        sync: false        # Render asks you to type this when you create the service

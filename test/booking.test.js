@@ -1,0 +1,250 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+
+process.env.PAYMENT_PROVIDER = 'demo';
+const { openDb, seedDemoTrips } = require('../lib/db');
+const B = require('../lib/booking');
+const { createApp } = require('../server');
+
+const TRIP = 'MAL-MAI-2027-03-01'; // euro cents: full 500 / dog >20kg 1,500 / dog <=20kg 1,300 / extra 600; half 250 / 1,000 / 800 / 300
+const req = (over = {}) => ({
+  customer: { name: 'Sam Walker', email: 'Sam@Example.com', phone: '07700 900000' },
+  payment_mode: 'pay_now',
+  passengers: [
+    { name: 'Sam Walker', seat: '1A', dogs: [{ name: 'Biscuit', breed: 'Labrador', size: 'large', weight_kg: '32' }, { name: 'Pip', size: 'small', weight_kg: 6 }] },
+    { name: 'Alex Walker', seat: '1B' },
+  ],
+  ...over,
+});
+function freshDb() { const db = openDb(':memory:'); seedDemoTrips(db); return db; }
+
+test('creates a booking with the right price and a CT- reference', () => {
+  const db = freshDb();
+  const b = B.createBooking(db, TRIP, req());
+  assert.match(b.reference, /^CT-[A-HJ-NP-Z2-9]{6}$/);
+  assert.equal(b.status, 'reserved');
+  assert.equal(b.customer_email, 'sam@example.com');
+  assert.equal(b.total_cents, 150000 + 60000 + 50000); // dog over 20 kg + extra pet, plus 1 person
+  assert.equal(b.journey, 'full');
+  assert.equal(b.from_stop, 'Malaga');
+  assert.equal(b.to_stop, 'Maidstone');
+  assert.equal(b.passengers.length, 2);
+  assert.deepEqual(b.passengers[0].dogs.map(d => [d.name, d.kennel_label, d.weight_kg]), [['Biscuit', 'K13', 32], ['Pip', 'K1', 6]]);
+  assert.equal(b.passengers[1].dogs.length, 0);
+});
+
+test('stops double booking of a seat', () => {
+  const db = freshDb();
+  B.createBooking(db, TRIP, req());
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '1B' }] })), /has just been taken/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '5C' }, { name: 'Kim', seat: '5C' }] })), /chosen twice/);
+});
+
+test('kennels: own size first, then the next size up at the same price, then sold out', () => {
+  const db = freshDb();
+  const smalls = Array.from({ length: 6 }, (_, i) => ({ name: `P${i}`, seat: `${i + 2}A`, dogs: [{ name: `S${i}`, size: 'small', weight_kg: 6 }] }));
+  B.createBooking(db, TRIP, req({ passengers: smalls }));
+  const up = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '8A', dogs: [{ name: 'Tiny', size: 'small', weight_kg: 6 }] }] }));
+  assert.equal(up.dogs[0].kennel_label, 'K7');
+  assert.equal(up.dogs[0].kennel_size, 'medium');
+  assert.equal(up.total_cents, 130000); // 6 kg dog in a medium kennel: priced by weight, not kennel
+  // 4 large kennels: fill them, then a 5th large dog has nowhere to go
+  B.createBooking(db, TRIP, req({ passengers: [{ name: 'A', seat: '8B', dogs: [{ name: 'L1', size: 'large', weight_kg: 30 }, { name: 'L2', size: 'large', weight_kg: 30 }] },
+    { name: 'B', seat: '8C', dogs: [{ name: 'L3', size: 'large', weight_kg: 30 }, { name: 'L4', size: 'large', weight_kg: 30 }] }] }));
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'L5', size: 'large', weight_kg: 30 }] }] })), /no large kennels left/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', size: 'small', weight_kg: 6 }, { name: 'b', size: 'small', weight_kg: 6 }, { name: 'c', size: 'small', weight_kg: 6 }] }] })), /up to 2 dogs/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', weight_kg: 5 }] }] })), /kennel size/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', size: 'small' }] }] })), /weight/);
+});
+
+test('half journeys: joining or leaving at a midway stop', () => {
+  const db = freshDb();
+  const one = (over) => req({ passengers: [{ name: 'Jo', seat: '5A', dogs: [{ name: 'Rex', size: 'medium', weight_kg: 15 }] }], ...over });
+  const h = B.createBooking(db, TRIP, one({ from_stop: 'peniscola', to_stop: 'Maidstone' }));
+  assert.equal(h.journey, 'half');
+  assert.equal(h.from_stop, 'Peniscola');
+  assert.equal(h.total_cents, 80000); // half journey, 15 kg dog
+  const h2 = B.createBooking(db, TRIP, req({ from_stop: 'Malaga', to_stop: 'Clermont-Ferrand', passengers: [{ name: 'Al', seat: '5B' }] }));
+  assert.equal(h2.total_cents, 25000);
+  assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Maidstone', to_stop: 'Malaga' })), /not a stop where you can join/);
+  assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Clermont-Ferrand', to_stop: 'Peniscola' })), /after your joining stop/);
+  assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Paris' })), /not a stop/);
+  assert.deepEqual(B.boardingPoints(B.getTripByCode(db, TRIP)).map(p => p.location), ['Malaga', 'Peniscola', 'Clermont-Ferrand', 'Maidstone']);
+});
+
+test('first dog priced by weight; heavier dog counts as the first', () => {
+  const f = B.fares(B.getTripByCode(freshDb(), TRIP), 'full');
+  assert.equal(B.passengerFare(f, []), 50000);
+  assert.equal(B.passengerFare(f, [{ weight_kg: 20 }]), 130000);
+  assert.equal(B.passengerFare(f, [{ weight_kg: 20.5 }]), 150000);
+  assert.equal(B.passengerFare(f, [{ weight_kg: 8 }, { weight_kg: 28 }]), 150000 + 60000);
+  assert.equal(B.passengerFare(f, [{ weight_kg: 8 }, { weight_kg: 9 }]), 130000 + 60000);
+});
+
+test('validates input', () => {
+  const db = freshDb();
+  assert.throws(() => B.createBooking(db, TRIP, req({ customer: { name: 'x', email: 'nope' } })), /valid email/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [] })), /at least one/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '99Z' }] })), /does not exist/);
+  assert.throws(() => B.createBooking(db, 'NOPE', req()), /Trip not found/);
+});
+
+test('cancelling releases seats; expired holds are released', () => {
+  const db = freshDb();
+  const b = B.createBooking(db, TRIP, req());
+  B.cancelBooking(db, b.id, 'test');
+  assert.doesNotThrow(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '1A' }] })));
+
+  const past = new Date(Date.now() - 72 * 3600e3);
+  const old = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Old', seat: '8D' }] }), past);
+  assert.equal(B.releaseExpiredHolds(db), 1);
+  assert.equal(B.getBooking(db, old.id).status, 'cancelled');
+  assert.throws(() => B.markPaid(db, old.id), /cancelled/);
+});
+
+test('customer lookup needs matching reference and email', () => {
+  const db = freshDb();
+  const b = B.createBooking(db, TRIP, req());
+  assert.ok(B.findBookingForCustomer(db, b.reference.toLowerCase(), 'SAM@example.com'));
+  assert.equal(B.findBookingForCustomer(db, b.reference, 'other@example.com'), null);
+  assert.ok(B.findBookingByToken(db, b.reference, b.access_token));
+  assert.equal(B.findBookingByToken(db, b.reference, 'wrong'), null);
+});
+
+// ---------- HTTP, end to end ----------
+async function startServer() {
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-up-'));
+  const app = createApp({ db: openDb(':memory:'), baseUrl: 'http://pass.test', adminPassword: 'pw', enquiriesDocs: { uploadDir, secret: 's', adminPassword: 'pw' } });
+  const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  return { base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+}
+const adminHeaders = (cookie) => (cookie ? { cookie } : { authorization: `Basic ${Buffer.from('admin:pw').toString('base64')}` });
+const post = (url, body, headers = {}) => fetch(url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(body) });
+
+test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
+  const { base, close } = await startServer();
+  t.after(close);
+
+  let res = await fetch(`${base}/trips`);
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Malaga/);
+  res = await fetch(`${base}/trips/${TRIP}`);
+  assert.match(await res.text(), /data-seat="1A"/);
+
+  // Book via the form
+  res = await post(`${base}/trips/${TRIP}/book`, {
+    p0_name: 'Sam Walker', p0_seat: '2C', p0_d0_name: 'Biscuit', p0_d0_size: 'medium', p0_d0_breed: 'Spaniel', p0_d0_weight_kg: '14',
+    customer_email: 'sam@example.com', payment_mode: 'pay_now',
+  });
+  assert.equal(res.status, 303);
+  const payUrl = res.headers.get('location');
+  assert.match(payUrl, /^\/pay\/CT-/);
+  const [, ref, token] = /\/pay\/(CT-\w+)\?t=(.+)$/.exec(payUrl);
+
+  // Boarding pass is locked until paid
+  res = await fetch(`${base}/booking/${ref}/boarding-pass.pdf?t=${token}`);
+  assert.equal(res.status, 403);
+
+  res = await post(`${base}${payUrl}`, {});
+  assert.equal(res.status, 303);
+  res = await fetch(`${base}${res.headers.get('location')}`);
+  assert.match(await res.text(), /Paid and confirmed/);
+
+  res = await fetch(`${base}/booking/${ref}/boarding-pass.pdf?t=${token}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/pdf');
+  const pdf = Buffer.from(await res.arrayBuffer());
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+
+  // Seat now shows as taken, and a clash is reported nicely
+  res = await post(`${base}/trips/${TRIP}/book`, { p0_name: 'Jo', p0_seat: '2C', customer_email: 'jo@example.com' });
+  assert.equal(res.status, 409);
+  assert.match(await res.text(), /has just been taken/);
+
+  // Find booking by reference + email
+  res = await post(`${base}/booking/find`, { reference: ref, email: 'SAM@example.com' });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), `/booking/${ref}?t=${token}`);
+
+  // Admin is behind the shared sign-in
+  res = await fetch(`${base}/admin`, { redirect: 'manual' });
+  let cookie;
+  if (fs.existsSync(path.join(__dirname, '..', 'enquiries-docs'))) {
+    // Shared sign-in from the enquiries/documents module
+    assert.match(res.headers.get('location'), /^\/admin\/login/);
+    res = await post(`${base}/admin/login`, { password: 'pw', next: '/admin' });
+    cookie = res.headers.get('set-cookie').split(';')[0];
+  } else {
+    // Fallback HTTP Basic sign-in when that module isn't installed
+    assert.equal(res.status, 401);
+    cookie = '';
+  }
+  res = await fetch(`${base}/admin`, { headers: adminHeaders(cookie) });
+  assert.equal(res.status, 200);
+  const dash = await res.text();
+  assert.match(dash, new RegExp(ref));
+  res = await fetch(`${base}/admin/bookings.csv`, { headers: adminHeaders(cookie) });
+  assert.match(await res.text(), /Sam Walker/);
+  res = await fetch(`${base}/admin/trips/${TRIP}/manifest`, { headers: adminHeaders(cookie) });
+  const manifest = await res.text();
+  assert.match(manifest, /Biscuit/);
+  assert.match(manifest, /K7/);
+
+  // QR check-in: build the token the PDF encodes
+  const B2 = require('../lib/security');
+  const bookingPage = await (await fetch(`${base}/admin/bookings/${ref}`, { headers: adminHeaders(cookie) })).text();
+  assert.match(bookingPage, /Sam Walker/);
+  const api = await (await fetch(`${base}/api/trips/${TRIP}`)).json();
+  assert.equal(api.seats_available, api.seats_total - 1);
+  // passenger ids start at 1 in a fresh database
+  const qr = B2.passengerToken(1, ref);
+  res = await fetch(`${base}/admin/checkin/${qr}`, { headers: adminHeaders(cookie) });
+  const checkin = await res.text();
+  assert.match(checkin, /Check in/);
+  assert.match(checkin, /kennel <strong>K7/);
+  res = await fetch(`${base}/admin/checkin/${qr}`, { method: 'POST', headers: adminHeaders(cookie), redirect: 'manual' });
+  assert.equal(res.status, 303);
+  res = await fetch(`${base}/admin/checkin/${qr}`, { headers: adminHeaders(cookie) });
+  assert.match(await res.text(), /Already checked in/);
+  res = await fetch(`${base}/admin/checkin/1.forged`, { headers: adminHeaders(cookie) });
+  assert.equal(res.status, 404);
+});
+
+test('JSON API creates bookings', async (t) => {
+  const { base, close } = await startServer();
+  t.after(close);
+  let res = await fetch(`${base}/api/bookings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip: TRIP, ...req({ payment_mode: 'reserve' }) }) });
+  assert.equal(res.status, 201);
+  const b = await res.json();
+  assert.equal(b.status, 'reserved');
+  assert.equal(b.passengers[0].dogs[0].kennel, 'K13');
+  assert.equal(b.checkout_url, null);
+  res = await fetch(`${base}/api/bookings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip: TRIP, ...req() }) });
+  assert.equal(res.status, 409);
+});
+
+test('itinerary: real route, reverse, and admin text format', async (t) => {
+  const itin = require('../lib/itinerary');
+  const out = itin.MALAGA_TO_MAIDSTONE, back = itin.MAIDSTONE_TO_MALAGA;
+  assert.equal(out.length, 3);
+  assert.deepEqual(out[0].stops.map(s => s.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peniscola']);
+  assert.deepEqual(itin.overnights(out), ['Peniscola', 'Clermont-Ferrand']);
+  assert.deepEqual(back[0].stops.map(s => s.location), ['Maidstone', 'Calais', 'Versailles', 'Bourges', 'Clermont-Ferrand']);
+  assert.equal(back[0].stops[0].time, '08:00');
+  assert.deepEqual(itin.overnights(back), ['Clermont-Ferrand', 'Peniscola']);
+  assert.deepEqual(itin.fromText(itin.toText(out)), out);
+  assert.throws(() => itin.fromText('Day 1\n8am | Depart | Malaga'), /time should look like/);
+  assert.throws(() => itin.fromText('Day 1\n08:00 Depart Malaga'), /time \| activity \| place/);
+
+  const { base, close } = await startServer();
+  t.after(close);
+  const page = await (await fetch(`${base}/trips/${TRIP}`)).text();
+  assert.match(page, /Clermont-Ferrand/);
+  assert.match(page, /Animal welfare stop/);
+  const list = await (await fetch(`${base}/trips`)).text();
+  assert.match(list, /3 days, overnight in Peniscola and Clermont-Ferrand/);
+});

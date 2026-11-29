@@ -15,6 +15,15 @@ The booking, enquiry and document-upload features are being added as a Node 22 +
 
 On GitHub Pages only the static pages work; those links need the Node server, which needs a Node host.
 
+### Run the full site with the server
+```sh
+npm install
+ADMIN_PASSWORD=choose-one npm start   # http://localhost:3000
+npm test
+```
+Booking details, settings and assumptions: `docs/booking.md`.
+Putting it live (Render): `docs/hosting.md`.
+
 ## Placeholders
 Some details on the site (fares, contact details, some coach features and FAQ answers) were written as placeholders. They are not highlighted on the site; `docs/placeholders.md` lists them so they can be confirmed or replaced.
 
