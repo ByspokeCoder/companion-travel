@@ -194,3 +194,4 @@ td strong { color: var(--ink); }
   .faq details { padding: 0 18px; }
   .card-photo { margin-top: 0; }
 }
+.doc-heading { font-family: var(--body); font-size: 1rem; font-weight: 600; color: var(--ink); margin: 18px 0 10px; }
