@@ -10,7 +10,7 @@ const { openDb, seedDemoTrips } = require('../lib/db');
 const B = require('../lib/booking');
 const { createApp } = require('../server');
 
-const TRIP = 'MAL-MAI-2027-03-01'; // euro cents: full 500 / dog >20kg 1,500 / dog <=20kg 1,300 / extra 600; half 250 / 1,000 / 800 / 300
+const TRIP = 'MAL-MAI-2027-06-01'; // euro cents: full 500 / dog >20kg 1,500 / dog <=20kg 1,300 / extra 600; half 250 / 1,000 / 800 / 300
 const req = (over = {}) => ({
   customer: { name: 'Sam Walker', email: 'Sam@Example.com', phone: '07700 900000' },
   payment_mode: 'pay_now',
