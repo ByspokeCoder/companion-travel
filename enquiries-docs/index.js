@@ -22,7 +22,7 @@ module.exports = function createEnquiriesDocsRouter({
   adminPassword = process.env.ADMIN_PASSWORD,
   secureCookies = process.env.NODE_ENV === 'production',
   notify = (event, data) => console.log(`[enquiries-docs] ${event}`, data),
-  // (booking) => 'to_gb' (Spain to UK) or 'to_eu' (UK to Spain). The booking
+  // (booking) => 'to_gb' (Spain to UK), 'to_eu' (UK to Spain) or 'domestic'. The booking
   // module knows the trip; anything else shows the fuller Spain-to-UK list.
   travelDirection = () => null,
 } = {}) {
@@ -190,7 +190,7 @@ module.exports = function createEnquiriesDocsRouter({
         <form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form></div>
       ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
       <h2>What we still need</h2>
-      <p class="muted">${direction === 'to_eu' ? 'Your dog is travelling from the UK to Spain through France.' : 'Your dog is travelling from Spain to the UK through France.'}
+      <p class="muted">${{ to_eu: 'Your dog is travelling from the UK to Spain through France.', domestic: 'This trip stays within the UK.' }[direction] || 'Your dog is travelling from Spain to the UK through France.'}
         An EU pet passport covers several items at once, so upload its photo and rabies pages. We check every document before the journey,
         and your boarding pass is issued once they are approved.</p>
       <div class="grid">${lists}</div>

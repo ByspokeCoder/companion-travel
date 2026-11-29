@@ -17,14 +17,14 @@ const DOC_TYPES = {
 
 // What each dog needs. A requirement is met by any of its `accepts` types,
 // because an EU pet passport also records the microchip and rabies jab.
-//   directions: 'to_gb' (Spain to UK), 'to_eu' (UK to Spain)
+//   directions: 'to_gb' (Spain to UK), 'to_eu' (UK to Spain), 'domestic' (UK only)
 const REQUIREMENTS = [
   { key: 'travel_document', label: 'EU pet passport or Animal Health Certificate',
     accepts: ['pet_passport', 'health_certificate'], directions: ['to_gb', 'to_eu'],
     hint: { to_gb: 'Dogs that live in Spain or elsewhere in the EU usually have an EU pet passport.',
             to_eu: 'A UK vet must issue the AHC no more than 10 days before we reach France. A valid EU pet passport also works.' } },
   { key: 'microchip', label: 'Microchip record',
-    accepts: ['microchip_record', 'pet_passport', 'health_certificate'], directions: ['to_gb', 'to_eu'],
+    accepts: ['microchip_record', 'pet_passport', 'health_certificate'], directions: ['to_gb', 'to_eu', 'domestic'],
     hint: 'The chip must be fitted before (or on the same day as) the rabies vaccination.' },
   { key: 'rabies', label: 'Rabies vaccination',
     accepts: ['rabies_vaccination', 'pet_passport'], directions: ['to_gb', 'to_eu'],
@@ -34,15 +34,15 @@ const REQUIREMENTS = [
     hint: 'Needed to enter Great Britain. A vet must give and record it 1 to 5 days (24 to 120 hours) before we arrive in the UK.' },
   // ASSUMPTION: Companion Travel's own rule because dogs share the lower deck.
   { key: 'vaccinations', label: 'Other vaccinations up to date',
-    accepts: ['vaccination_record', 'pet_passport'], directions: ['to_gb', 'to_eu'],
+    accepts: ['vaccination_record', 'pet_passport'], directions: ['to_gb', 'to_eu', 'domestic'],
     hint: 'Our own rule, as dogs travel together: distemper, parvovirus and kennel cough.' },
 ];
 
 // Unknown direction shows the Spain-to-UK list, which is the fuller one.
 const requirementsFor = (direction) => {
-  const d = direction === 'to_eu' ? 'to_eu' : 'to_gb';
+  const d = ['to_eu', 'domestic'].includes(direction) ? direction : 'to_gb';
   return REQUIREMENTS.filter((r) => r.directions.includes(d))
-    .map((r) => ({ ...r, hint: typeof r.hint === 'string' ? r.hint : r.hint[d] }));
+    .map((r) => ({ ...r, hint: typeof r.hint === 'string' ? r.hint : r.hint[d] || '' }));
 };
 
 const ENQUIRY_TOPICS = {

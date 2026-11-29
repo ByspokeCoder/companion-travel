@@ -160,6 +160,12 @@ test('checklist follows travel direction; a pet passport covers several items', 
     assert.match(biscuit, /Tapeworm treatment<small[^]*?badge missing/);
     const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
     assert.doesNotMatch(pepper, /badge pending/);
+    const dom = await setup({ travelDirection: () => 'domestic' });
+    try {
+      ({ html } = await checklistOf(dom));
+      assert.match(html, /within the UK/); assert.match(html, /Microchip record<small/);
+      assert.doesNotMatch(html, /Rabies vaccination<small|Tapeworm|Animal Health Certificate/);
+    } finally { dom.server.close(); }
   } finally { toGb.server.close(); toEu.server.close(); }
 });
 

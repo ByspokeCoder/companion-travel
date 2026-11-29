@@ -5,7 +5,7 @@ Express router for the enquiry form, booking-linked pet document uploads, and ad
 ```js
 app.use(require('./enquiries-docs')({
   db,                                        // shared DatabaseSync (bookings, booking_dogs tables)
-  travelDirection: (booking) => 'to_gb', // or 'to_eu' (UK to Spain)
+  travelDirection: (booking) => 'to_gb', // or 'to_eu' (UK to Spain), 'domestic' (UK only)
 }));
 ```
 
