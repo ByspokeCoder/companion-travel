@@ -213,7 +213,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       ${error ? html`<div class="alert">${error}</div>` : ''}
       <form method="post" class="card" action="${isNew ? '/admin/trips/new' : `/admin/trips/${trip.code}`}">
         <div class="grid2">
-          <label>Code (used in links)<input name="code" value="${v('code')}" placeholder="MAL-MAI-2027-03-01" ${isNew ? '' : raw('readonly')} required pattern="[A-Za-z0-9-]+"></label>
+          <label>Code (used in links)<input name="code" value="${v('code')}" placeholder="MAL-MAI-2027-06-01" ${isNew ? '' : raw('readonly')} required pattern="[A-Za-z0-9-]+"></label>
           <label>Title<input name="title" value="${v('title')}" required></label>
           <label>From<input name="origin" value="${v('origin')}" required></label>
           <label>To<input name="destination" value="${v('destination')}" required></label>

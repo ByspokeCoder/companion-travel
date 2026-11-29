@@ -54,7 +54,7 @@ These follow the coach and routes pages. All the numbers are per-trip settings i
 - **Per booking:** 1 to 6 passengers, up to 2 pets each.
 - **Prices (Andrew's revised list, in euros, per passenger):** full journey €500 for 1 person, €1,500 with a large animal (over 20 kg), €1,300 with a small animal (20 kg or under), and €600 for each extra pet. Half journey €250, €1,000, €800 and €300. An animal of exactly 20 kg is small. The with-a-pet fare covers one animal, priced by its weight. With two pets, the heavier one is priced as the first and the other as an extra pet. Pet weight is required at booking. Pets can be dogs, cats or other animals. Kennel size doesn't change the price. You can change all eight fares per trip in admin.
 - **Half journey:** joining or leaving at the start of a midway day (Peniscola or Clermont-Ferrand on the current route). Any booking that isn't end to end counts as half. Seats and kennels are held for the whole trip either way, so they aren't resold for the other part yet.
-- **Dates:** 1 and 8 March 2027 are placeholders.
+- **Dates:** 1 June 2027 (launch) and the return on 8 June 2027 are placeholders.
 - **Overnight stays:** shown on the itinerary. Hotel rooms are not part of the booking yet.
 - **Times:** local times at each stop (Spain and France are one hour ahead of the UK).
 - **Payments:** no provider is connected. `demo` shows a clearly labelled test checkout that marks the booking paid. `manual` treats "Pay now" as a reservation and you mark it paid in the admin after a bank transfer or card over the phone. Stripe Checkout is the natural next step and slots into `lib/payments.js`.
