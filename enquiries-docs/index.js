@@ -1,0 +1,391 @@
+// Enquiries + pet travel document uploads + admin review.
+// Usage (from server.js):  app.use(require('./enquiries-docs')({ db }))
+const express = require('express');
+const multer = require('multer');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { migrate } = require('./db');
+const { DOC_TYPES, requiredTypes, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
+const sec = require('./security');
+const { esc, page, options, errors, badge } = require('./views');
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const trim = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const today = () => new Date().toISOString().slice(0, 10);
+
+module.exports = function createEnquiriesDocsRouter({
+  db,
+  uploadDir = process.env.UPLOAD_DIR || path.join(process.cwd(), 'data', 'uploads'),
+  secret = process.env.SESSION_SECRET,
+  adminPassword = process.env.ADMIN_PASSWORD,
+  secureCookies = process.env.NODE_ENV === 'production',
+  notify = (event, data) => console.log(`[enquiries-docs] ${event}`, data),
+  // (booking) => true when the trip leaves Great Britain, so the AHC and rabies
+  // record become required. The booking module knows the route; default: never.
+  isInternational = () => false,
+} = {}) {
+  if (!db) throw new Error('createEnquiriesDocsRouter needs { db }');
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') throw new Error('SESSION_SECRET must be set in production');
+    secret = crypto.randomBytes(32).toString('hex');
+    console.warn('[enquiries-docs] SESSION_SECRET not set; using a random one (sessions reset on restart)');
+  }
+  migrate(db);
+  fs.mkdirSync(uploadDir, { recursive: true, mode: 0o700 });
+
+  const router = express.Router();
+  const form = express.urlencoded({ extended: false, limit: '50kb' });
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 10 } });
+  const slow = sec.rateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
+
+  router.use('/enquiries-docs/static', express.static(path.join(__dirname, 'static'), { maxAge: '1h' }));
+  router.use(sec.sameOrigin);
+
+  const q = {
+    insertEnquiry: db.prepare(`INSERT INTO enquiries (name,email,phone,pet_name,pet_breed,pet_weight_kg,origin,destination,travel_date,topic,message)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`),
+    findBooking: db.prepare(`SELECT * FROM bookings WHERE reference = ? COLLATE NOCASE AND lower(customer_email) = lower(?)`),
+    bookingById: db.prepare(`SELECT * FROM bookings WHERE id = ?`),
+    dogs: db.prepare(`SELECT * FROM booking_dogs WHERE booking_id = ? ORDER BY id`),
+    docsForBooking: db.prepare(`SELECT * FROM pet_documents WHERE booking_id = ? ORDER BY uploaded_at DESC, id DESC`),
+    insertDoc: db.prepare(`INSERT INTO pet_documents (booking_id,booking_dog_id,doc_type,original_name,stored_name,mime_type,size_bytes,sha256,expires_on,customer_note)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`),
+    doc: db.prepare(`SELECT d.*, b.reference, b.customer_name, b.customer_email, g.name AS dog_name
+      FROM pet_documents d JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.id = ?`),
+    event: db.prepare(`INSERT INTO pet_document_events (document_id, actor, action, note) VALUES (?,?,?,?)`),
+    events: db.prepare(`SELECT * FROM pet_document_events WHERE document_id = ? ORDER BY id`),
+    review: db.prepare(`UPDATE pet_documents SET status = ?, review_note = ?, reviewed_at = datetime('now') WHERE id = ?`),
+    enquiries: db.prepare(`SELECT * FROM enquiries WHERE (? = 'all' OR status = ?) ORDER BY created_at DESC, id DESC LIMIT 200`),
+    enquiry: db.prepare(`SELECT * FROM enquiries WHERE id = ?`),
+    updateEnquiry: db.prepare(`UPDATE enquiries SET status = ?, admin_note = ?, updated_at = datetime('now') WHERE id = ?`),
+  };
+
+  // ---------- Enquiries ----------
+
+  const enquiryForm = (v = {}, errs = []) => page('Enquire', `
+    <h1>Make an enquiry</h1>
+    <p class="lead">Tell us about your dog and your trip. We usually reply within one working day.</p>
+    ${errors(errs)}
+    <form method="post" action="/enquire" class="card">
+      <fieldset><legend>About you</legend>
+        <label>Your name *<input name="name" required maxlength="120" value="${esc(v.name)}" autocomplete="name"></label>
+        <label>Email *<input type="email" name="email" required maxlength="200" value="${esc(v.email)}" autocomplete="email"></label>
+        <label>Phone<input type="tel" name="phone" maxlength="40" value="${esc(v.phone)}" autocomplete="tel"></label>
+      </fieldset>
+      <fieldset><legend>About your dog</legend>
+        <label>Dog's name<input name="pet_name" maxlength="80" value="${esc(v.pet_name)}"></label>
+        <label>Breed<input name="pet_breed" maxlength="80" value="${esc(v.pet_breed)}"></label>
+        <label>Weight (kg)<input type="number" name="pet_weight_kg" min="0" max="120" step="0.1" value="${esc(v.pet_weight_kg)}"></label>
+      </fieldset>
+      <fieldset><legend>Your trip</legend>
+        <label>Travelling from<input name="origin" maxlength="120" value="${esc(v.origin)}"></label>
+        <label>Travelling to<input name="destination" maxlength="120" value="${esc(v.destination)}"></label>
+        <label>Approximate date<input type="date" name="travel_date" value="${esc(v.travel_date)}"></label>
+      </fieldset>
+      <label>What's it about? *<select name="topic" required>${options(ENQUIRY_TOPICS, v.topic)}</select></label>
+      <label>Your message *<textarea name="message" required maxlength="4000" rows="6">${esc(v.message)}</textarea></label>
+      <label class="hp" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
+      <button type="submit">Send enquiry</button>
+    </form>`);
+
+  router.get('/enquire', (req, res) => res.send(enquiryForm({ topic: req.query.topic })));
+
+  router.post('/enquire', slow, form, (req, res) => {
+    const b = req.body || {};
+    if (b.website) return res.redirect(303, '/enquire/thanks'); // honeypot: silently drop bots
+    const v = {
+      name: trim(b.name, 120), email: trim(b.email, 200).toLowerCase(), phone: trim(b.phone, 40),
+      pet_name: trim(b.pet_name, 80), pet_breed: trim(b.pet_breed, 80), pet_weight_kg: trim(b.pet_weight_kg, 10),
+      origin: trim(b.origin, 120), destination: trim(b.destination, 120), travel_date: trim(b.travel_date, 10),
+      topic: trim(b.topic, 20), message: trim(b.message, 4000),
+    };
+    const errs = [];
+    if (!v.name) errs.push('Please enter your name.');
+    if (!EMAIL_RE.test(v.email)) errs.push('Please enter a valid email address.');
+    if (!ENQUIRY_TOPICS[v.topic]) errs.push('Please choose what your enquiry is about.');
+    if (v.message.length < 10) errs.push('Please write a message of at least 10 characters.');
+    if (v.travel_date && !DATE_RE.test(v.travel_date)) errs.push('Please enter the date as YYYY-MM-DD.');
+    const weight = v.pet_weight_kg === '' ? null : Number(v.pet_weight_kg);
+    if (weight !== null && !(weight >= 0 && weight <= 120)) errs.push('Please enter a weight between 0 and 120 kg.');
+    if (errs.length) return res.status(400).send(enquiryForm(v, errs));
+    const r = q.insertEnquiry.run(v.name, v.email, v.phone || null, v.pet_name || null, v.pet_breed || null, weight,
+      v.origin || null, v.destination || null, v.travel_date || null, v.topic, v.message);
+    notify('enquiry.created', { id: Number(r.lastInsertRowid), email: v.email, topic: v.topic });
+    res.redirect(303, '/enquire/thanks');
+  });
+
+  router.get('/enquire/thanks', (req, res) => res.send(page('Thank you', `
+    <h1>Thank you</h1><p class="lead">We've received your enquiry and will be in touch soon.</p>
+    <p><a href="/">Back to the home page</a></p>`)));
+
+  // ---------- Customer document uploads ----------
+
+  const customer = (req) => {
+    const t = sec.verify(secret, sec.parseCookies(req.headers.cookie).ct_docs);
+    return t && t.kind === 'booking' ? q.bookingById.get(t.bid) : null;
+  };
+
+  const lookupForm = (v = {}, errs = []) => page('Upload documents', `
+    <h1>Upload your dog's travel documents</h1>
+    <p class="lead">Enter your booking reference and the email you booked with.</p>
+    ${errors(errs)}
+    <form method="post" action="/documents/lookup" class="card narrow">
+      <label>Booking reference<input name="reference" required maxlength="20" placeholder="CT-XXXXXX" value="${esc(v.reference)}" autocapitalize="characters"></label>
+      <label>Email<input type="email" name="email" required maxlength="200" value="${esc(v.email)}" autocomplete="email"></label>
+      <button type="submit">Continue</button>
+    </form>`);
+
+  router.get('/documents', (req, res) => (customer(req) ? res.redirect(303, '/documents/booking') : res.send(lookupForm())));
+
+  router.post('/documents/lookup', slow, form, (req, res) => {
+    const reference = trim(req.body?.reference, 20).toUpperCase();
+    const email = trim(req.body?.email, 200);
+    const booking = reference && email ? q.findBooking.get(reference, email) : null;
+    if (!booking || booking.status === 'cancelled') {
+      return res.status(404).send(lookupForm({ reference, email }, ["We couldn't find an active booking with that reference and email."]));
+    }
+    res.set('Set-Cookie', sec.cookie('ct_docs', sec.sign(secret, { kind: 'booking', bid: booking.id }, 2 * 3600), { maxAge: 2 * 3600, secure: secureCookies }));
+    res.redirect(303, '/documents/booking');
+  });
+
+  router.post('/documents/signout', (req, res) => {
+    res.set('Set-Cookie', sec.cookie('ct_docs', '', { maxAge: 0, secure: secureCookies }));
+    res.redirect(303, '/documents');
+  });
+
+  // Required-document checklist: for each dog, best status per required type.
+  // A document uploaded without a specific dog counts for every dog.
+  function checklist(dogs, docs, international) {
+    const rank = { approved: 3, pending: 2, rejected: 1 };
+    const targets = dogs.length ? dogs : [{ id: null, name: 'Your dog' }];
+    return targets.map((dog) => ({
+      dog,
+      items: requiredTypes(international).map((type) => {
+        const t = DOC_TYPES[type];
+        const best = docs.filter((d) => d.doc_type === type && (d.booking_dog_id == null || d.booking_dog_id === dog.id))
+          .sort((a, b) => (rank[b.status] || 0) - (rank[a.status] || 0))[0];
+        return { type, label: t.label, status: best ? best.status : 'missing' };
+      }),
+    }));
+  }
+
+  function bookingPage(booking, { errs = [], ok } = {}) {
+    const dogs = q.dogs.all(booking.id);
+    const docs = q.docsForBooking.all(booking.id);
+    const dogName = (id) => dogs.find((d) => d.id === id)?.name || 'All dogs';
+    const international = Boolean(isInternational(booking));
+    const lists = checklist(dogs, docs, international).map(({ dog, items }) => `
+      <div class="card"><h3>${esc(dog.name)}</h3><ul class="checklist">
+      ${items.map((i) => `<li><span>${esc(i.label)}</span>${badge(i.status)}</li>`).join('')}</ul></div>`).join('');
+    const rows = docs.map((d) => `<tr>
+        <td><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
+        <td>${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</td><td>${esc(dogName(d.booking_dog_id))}</td>
+        <td>${esc(d.expires_on || '')}</td><td>${badge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
+    return page('Your documents', `
+      <div class="row"><h1>Documents for ${esc(booking.reference)}</h1>
+        <form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form></div>
+      ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
+      <h2>What we still need</h2>
+      <p class="muted">Every trip needs proof of up-to-date vaccinations and a microchip record${international ? '. This is an international trip, so each dog also needs an Animal Health Certificate and rabies vaccination record' : ''}. We check every document before the journey.</p>
+      <div class="grid">${lists}</div>
+      <h2>Upload a document</h2>
+      <form method="post" action="/documents/upload" enctype="multipart/form-data" class="card">
+        <label>Document type<select name="doc_type" required>${options(DOC_TYPES)}</select></label>
+        ${dogs.length > 1 ? `<label>Which dog?<select name="booking_dog_id"><option value="">All dogs on this booking</option>${dogs.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>`
+          : dogs.length === 1 ? `<input type="hidden" name="booking_dog_id" value="${dogs[0].id}">` : ''}
+        <label>Expiry / valid-until date (if shown)<input type="date" name="expires_on"></label>
+        <label>Note for Andrew<input name="customer_note" maxlength="500"></label>
+        <label>File (PDF, JPG, PNG or HEIC, up to 10 MB)<input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.heic,application/pdf,image/jpeg,image/png,image/heic"></label>
+        <button type="submit">Upload</button>
+      </form>
+      <h2>Uploaded</h2>
+      ${docs.length ? `<div class="table-wrap"><table><thead><tr><th>File</th><th>Type</th><th>Dog</th><th>Expires</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : '<p class="muted">Nothing uploaded yet.</p>'}`);
+  }
+
+  router.get('/documents/booking', (req, res) => {
+    const booking = customer(req);
+    if (!booking) return res.redirect(303, '/documents');
+    res.set('Cache-Control', 'no-store').send(bookingPage(booking, { ok: req.query.uploaded ? 'Thanks, your document was uploaded and is waiting for review.' : undefined }));
+  });
+
+  router.post('/documents/upload', (req, res, next) => {
+    const booking = customer(req);
+    if (!booking) return res.redirect(303, '/documents');
+    upload.single('file')(req, res, (err) => {
+      if (err) {
+        const msg = err.code === 'LIMIT_FILE_SIZE' ? 'That file is larger than 10 MB. Please upload a smaller scan or photo.' : 'The upload failed. Please try again.';
+        return res.status(400).send(bookingPage(booking, { errs: [msg] }));
+      }
+      try { handleUpload(booking, req, res); } catch (e) { next(e); }
+    });
+  });
+
+  function handleUpload(booking, req, res) {
+    const b = req.body || {};
+    const errs = [];
+    const docType = trim(b.doc_type, 40);
+    const expires = trim(b.expires_on, 10);
+    const dogId = b.booking_dog_id ? Number(b.booking_dog_id) : null;
+    const dogs = q.dogs.all(booking.id);
+    if (!DOC_TYPES[docType]) errs.push('Please choose a document type.');
+    if (dogId !== null && !dogs.some((d) => d.id === dogId)) errs.push('Please choose a dog on this booking.');
+    if (expires && !DATE_RE.test(expires)) errs.push('Please enter the expiry date as YYYY-MM-DD.');
+    else if (expires && expires < today()) errs.push('That document has already expired. Please upload a current one.');
+    const file = req.file;
+    const mime = file ? sec.sniffMime(file.buffer) : null;
+    if (!file || !file.size) errs.push('Please choose a file to upload.');
+    else if (!mime || !ALLOWED_TYPES[mime]) errs.push('Please upload a PDF, JPG, PNG or HEIC file.');
+    if (errs.length) return res.status(400).send(bookingPage(booking, { errs }));
+
+    // Stored under a random name outside any public folder; never the user's name.
+    const stored = `${crypto.randomUUID()}.${ALLOWED_TYPES[mime]}`;
+    fs.writeFileSync(path.join(uploadDir, stored), file.buffer, { mode: 0o600 });
+    const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
+    const original = path.basename(file.originalname || 'document').replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'document';
+    const r = q.insertDoc.run(booking.id, dogId, docType, original, stored, mime, file.size, sha, expires || null, trim(b.customer_note, 500) || null);
+    const id = Number(r.lastInsertRowid);
+    q.event.run(id, `customer:${booking.customer_email}`, 'uploaded', null);
+    notify('document.uploaded', { id, booking: booking.reference, type: docType });
+    res.redirect(303, '/documents/booking?uploaded=1');
+  }
+
+  function sendFile(res, doc) {
+    const file = path.join(uploadDir, doc.stored_name);
+    if (!fs.existsSync(file)) return res.status(404).send('File missing.');
+    res.set({
+      'Content-Type': doc.mime_type,
+      'Content-Disposition': `${doc.mime_type === 'image/heic' ? 'attachment' : 'inline'}; filename="${doc.original_name.replace(/"/g, '')}"`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+      'Cache-Control': 'private, no-store',
+    });
+    fs.createReadStream(file).pipe(res);
+  }
+
+  router.get('/documents/file/:id', (req, res) => {
+    const booking = customer(req);
+    const doc = booking && q.doc.get(Number(req.params.id));
+    if (!doc || doc.booking_id !== booking.id) return res.status(404).send('Not found.');
+    sendFile(res, doc);
+  });
+
+  // ---------- Admin ----------
+
+  const isAdmin = (req) => { const t = sec.verify(secret, sec.parseCookies(req.headers.cookie).ct_admin); return t && t.kind === 'admin'; };
+  const requireAdmin = (req, res, next) => (isAdmin(req) ? next() : res.redirect(303, `/admin/login?next=${encodeURIComponent(req.originalUrl)}`));
+  const safeNext = (n) => (typeof n === 'string' && /^\/admin\/[\w\-/?=&.%]*$/.test(n) ? n : '/admin/documents');
+
+  const loginPage = (next, err) => page('Admin sign in', `
+    <h1>Admin sign in</h1>${err ? errors([err]) : ''}
+    ${adminPassword ? '' : errors(['ADMIN_PASSWORD is not set on the server, so admin sign-in is disabled.'])}
+    <form method="post" action="/admin/login" class="card narrow">
+      <input type="hidden" name="next" value="${esc(next)}">
+      <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
+      <button type="submit">Sign in</button></form>`);
+
+  router.get('/admin/login', (req, res) => res.send(loginPage(safeNext(req.query.next))));
+  router.post('/admin/login', slow, form, (req, res) => {
+    const next = safeNext(req.body?.next);
+    if (!sec.passwordMatches(req.body?.password || '', adminPassword)) return res.status(401).send(loginPage(next, 'Incorrect password.'));
+    res.set('Set-Cookie', sec.cookie('ct_admin', sec.sign(secret, { kind: 'admin' }, 8 * 3600), { maxAge: 8 * 3600, secure: secureCookies }));
+    res.redirect(303, next);
+  });
+  router.post('/admin/logout', (req, res) => {
+    res.set('Set-Cookie', sec.cookie('ct_admin', '', { maxAge: 0, secure: secureCookies }));
+    res.redirect(303, '/admin/login');
+  });
+
+  const STATUS_TABS = (base, current, list) => `<nav class="tabs">${list.map((s) => `<a href="${base}?status=${s}"${s === current ? ' aria-current="page"' : ''}>${s.replace('_', ' ')}</a>`).join('')}</nav>`;
+
+  router.get('/admin/documents', requireAdmin, (req, res) => {
+    const status = ['pending', 'approved', 'rejected', 'all'].includes(req.query.status) ? req.query.status : 'pending';
+    const rows = db.prepare(`SELECT d.*, b.reference, b.customer_name, g.name AS dog_name FROM pet_documents d
+      JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id
+      WHERE (? = 'all' OR d.status = ?) ORDER BY d.uploaded_at ${status === 'pending' ? 'ASC' : 'DESC'}, d.id LIMIT 300`).all(status, status);
+    res.set('Cache-Control', 'no-store').send(page('Documents', `
+      <h1>Pet documents</h1>${STATUS_TABS('/admin/documents', status, ['pending', 'approved', 'rejected', 'all'])}
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Uploaded</th><th>Booking</th><th>Customer</th><th>Dog</th><th>Type</th><th>Expires</th><th>Status</th></tr></thead><tbody>
+      ${rows.map((d) => `<tr><td>${esc(d.uploaded_at)}</td><td>${esc(d.reference)}</td><td>${esc(d.customer_name)}</td><td>${esc(d.dog_name || 'All')}</td>
+        <td><a href="/admin/documents/${d.id}">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</a></td>
+        <td class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '')}</td><td>${badge(d.status)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">Nothing here.</p>'}`, { admin: true }));
+  });
+
+  router.get('/admin/documents/:id', requireAdmin, (req, res) => {
+    const d = q.doc.get(Number(req.params.id));
+    if (!d) return res.status(404).send('Not found.');
+    const fileUrl = `/admin/documents/${d.id}/file`;
+    const preview = d.mime_type === 'application/pdf' ? `<iframe src="${fileUrl}" title="Document preview" class="preview"></iframe>`
+      : d.mime_type === 'image/heic' ? '<p class="muted">HEIC images cannot be previewed in most browsers. Download to view.</p>'
+        : `<img src="${fileUrl}" alt="Uploaded document" class="preview">`;
+    const expired = d.expires_on && d.expires_on < today();
+    res.set('Cache-Control', 'no-store').send(page('Review document', `
+      <p><a href="/admin/documents">&larr; All pending</a></p>
+      <h1>${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)} ${badge(d.status)}</h1>
+      <dl class="meta">
+        <dt>Booking</dt><dd>${esc(d.reference)} · ${esc(d.customer_name)} · <a href="mailto:${esc(d.customer_email)}">${esc(d.customer_email)}</a></dd>
+        <dt>Dog</dt><dd>${esc(d.dog_name || 'All dogs on booking')}</dd>
+        <dt>File</dt><dd><a href="${fileUrl}" download="${esc(d.original_name)}">${esc(d.original_name)}</a> · ${(d.size_bytes / 1024).toFixed(0)} KB</dd>
+        <dt>Expires</dt><dd class="${expired ? 'expired' : ''}">${esc(d.expires_on || 'Not given')}${expired ? ' (expired)' : ''}</dd>
+        <dt>Customer note</dt><dd>${esc(d.customer_note || '-')}</dd>
+        <dt>SHA-256</dt><dd class="mono">${esc(d.sha256)}</dd>
+      </dl>
+      ${preview}
+      <form method="post" action="/admin/documents/${d.id}/review" class="card">
+        <label>Note to customer (required when rejecting)<textarea name="review_note" maxlength="1000" rows="3">${esc(d.review_note)}</textarea></label>
+        <div class="buttons"><button name="decision" value="approved">Approve</button>
+        <button name="decision" value="rejected" class="danger">Reject</button></div>
+      </form>
+      <h2>History</h2><ul class="events">${q.events.all(d.id).map((e) => `<li>${esc(e.at)} · ${esc(e.actor)} · ${esc(e.action)}${e.note ? `: ${esc(e.note)}` : ''}</li>`).join('')}</ul>`, { admin: true }));
+  });
+
+  router.get('/admin/documents/:id/file', requireAdmin, (req, res) => {
+    const d = q.doc.get(Number(req.params.id));
+    if (!d) return res.status(404).send('Not found.');
+    q.event.run(d.id, 'admin', 'viewed', null);
+    sendFile(res, d);
+  });
+
+  router.post('/admin/documents/:id/review', requireAdmin, form, (req, res) => {
+    const d = q.doc.get(Number(req.params.id));
+    if (!d) return res.status(404).send('Not found.');
+    const decision = req.body?.decision;
+    const note = trim(req.body?.review_note, 1000);
+    if (!['approved', 'rejected'].includes(decision)) return res.status(400).send('Choose approve or reject.');
+    if (decision === 'rejected' && !note) return res.status(400).send(page('Note needed', `${errors(['Please add a note telling the customer why the document was rejected.'])}<p><a href="/admin/documents/${d.id}">Back</a></p>`, { admin: true }));
+    q.review.run(decision, note || null, d.id);
+    q.event.run(d.id, 'admin', decision, note || null);
+    notify(`document.${decision}`, { id: d.id, booking: d.reference, email: d.customer_email, note });
+    res.redirect(303, '/admin/documents');
+  });
+
+  router.get('/admin/enquiries', requireAdmin, (req, res) => {
+    const status = ['new', 'in_progress', 'closed', 'all'].includes(req.query.status) ? req.query.status : 'new';
+    const rows = q.enquiries.all(status, status);
+    res.set('Cache-Control', 'no-store').send(page('Enquiries', `
+      <h1>Enquiries</h1>${STATUS_TABS('/admin/enquiries', status, ['new', 'in_progress', 'closed', 'all'])}
+      ${rows.length ? rows.map((e) => `<article class="card">
+        <div class="row"><h3>${esc(e.name)} · ${esc(ENQUIRY_TOPICS[e.topic] || e.topic)}</h3>${badge(e.status)}</div>
+        <p class="muted">${esc(e.created_at)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a>${e.phone ? ` · ${esc(e.phone)}` : ''}</p>
+        <p class="muted">${[e.pet_name, e.pet_breed, e.pet_weight_kg != null ? `${e.pet_weight_kg} kg` : '', e.origin && `from ${e.origin}`, e.destination && `to ${e.destination}`, e.travel_date && `on ${e.travel_date}`].filter(Boolean).map(esc).join(' · ')}</p>
+        <p class="message">${esc(e.message)}</p>
+        <form method="post" action="/admin/enquiries/${e.id}" class="inline">
+          <select name="status">${options({ new: 'New', in_progress: 'In progress', closed: 'Closed' }, e.status)}</select>
+          <input name="admin_note" maxlength="1000" placeholder="Private note" value="${esc(e.admin_note)}">
+          <button>Save</button></form></article>`).join('') : '<p class="muted">Nothing here.</p>'}`, { admin: true }));
+  });
+
+  router.post('/admin/enquiries/:id', requireAdmin, form, (req, res) => {
+    const e = q.enquiry.get(Number(req.params.id));
+    const status = req.body?.status;
+    if (!e || !['new', 'in_progress', 'closed'].includes(status)) return res.status(400).send('Invalid update.');
+    q.updateEnquiry.run(status, trim(req.body?.admin_note, 1000) || null, e.id);
+    res.redirect(303, `/admin/enquiries?status=${e.status}`);
+  });
+
+  router.requireAdmin = requireAdmin; // so other modules can reuse the same admin sign-in
+  return router;
+};

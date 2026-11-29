@@ -1,0 +1,36 @@
+# Enquiries and pet document uploads
+
+Express router for the enquiry form, booking-linked pet document uploads, and admin review.
+
+```js
+app.use(require('./enquiries-docs')({
+  db,                                        // shared DatabaseSync (bookings, booking_dogs tables)
+  isInternational: (booking) => /* true for London to Paris */ false,
+}));
+```
+
+Needs `express@^5` and `multer@^2` in `package.json`. Tests: `node --test test/enquiries-docs.test.js`.
+
+| Path | Who | What |
+|---|---|---|
+| `/enquire` | Public | Enquiry form (honeypot + rate limit against spam) |
+| `/documents` | Customer | Sign in with booking reference + email, see checklist per dog, upload files |
+| `/admin/login` | Andrew | Password sign-in (`ADMIN_PASSWORD`) |
+| `/admin/documents` | Andrew | Review queue: preview, approve, or reject with a note to the customer |
+| `/admin/enquiries` | Andrew | Enquiry inbox with status and private notes |
+
+The router exposes `router.requireAdmin` so other modules can share the same admin sign-in.
+
+## Environment
+- `ADMIN_PASSWORD` (required for admin), `SESSION_SECRET` (required in production), `UPLOAD_DIR` (default `data/uploads`).
+
+## Storage and security
+- Files are stored on the server disk in `UPLOAD_DIR` under random names, never in `public/` and never in git (`data/uploads/` must stay in `.gitignore`).
+- File type is checked from the file's contents (PDF, JPG, PNG, HEIC only), 10 MB max.
+- Customers only ever see their own booking's files. Files are served with `nosniff` and a sandbox CSP.
+- Every upload, view by admin, approval and rejection is logged in `pet_document_events`.
+
+## Assumptions to confirm with Andrew
+- Required documents (see `config.js`), following the site's FAQ: every trip needs a vaccination record and a microchip record. International trips (London to Paris) also need an Animal Health Certificate and a rabies vaccination record. Tapeworm treatment and vet letters are optional uploads. Open question: must kennel cough be covered, since dogs share the lower deck?
+- Local disk storage. On a host without a persistent disk, switch to private object storage (e.g. S3 or Cloudflare R2).
+- Email notifications are a stub (`notify` option logs to console) until an email provider is chosen.
