@@ -1,4 +1,5 @@
 /* Companion Travel shared styles. See brand.md for the palette. */
+[hidden] { display: none !important; }
 :root {
   --ink: #123F3A;
   --ink-2: #1D5C55;
@@ -59,16 +60,16 @@ mark.guess {
 /* Header */
 .site-header { background: var(--paper); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
 .header-inner { display: flex; align-items: center; justify-content: space-between; height: 68px; }
-.logo { display: flex; align-items: center; gap: 10px; font-family: var(--heading); font-weight: 700; font-size: 1.3rem; color: var(--ink); text-decoration: none; }
+.logo { white-space: nowrap; display: flex; align-items: center; gap: 10px; font-family: var(--heading); font-weight: 700; font-size: 1.3rem; color: var(--ink); text-decoration: none; }
 .logo img { width: 30px; height: 30px; }
 .nav-list { list-style: none; display: flex; align-items: center; gap: 26px; margin: 0; padding: 0; }
-.nav-list a { color: var(--text); text-decoration: none; font-weight: 500; font-size: .95rem; }
+.nav-list a { color: var(--text); text-decoration: none; font-weight: 500; font-size: .95rem; white-space: nowrap; }
 .nav-list a:hover, .nav-list a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--accent); text-decoration-thickness: 3px; }
 .nav-list a.btn { color: #fff; text-decoration: none; }
 .nav-toggle { display: none; }
 .nav-toggle-label { display: none; }
 
-@media (max-width: 860px) {
+@media (max-width: 1040px) {
   .nav-toggle-label { display: flex; width: 44px; height: 44px; align-items: center; justify-content: center; cursor: pointer; }
   .nav-toggle-label span, .nav-toggle-label span::before, .nav-toggle-label span::after { display: block; width: 22px; height: 2px; background: var(--ink); position: relative; content: ""; }
   .nav-toggle-label span::before { position: absolute; top: -7px; }
@@ -234,3 +235,8 @@ td strong { color: var(--ink); }
   .book-fields { grid-template-columns: 1fr; }
   .swap { justify-self: end; margin: -4px 0; height: 36px; transform: rotate(90deg); }
 }
+.enquiry-form { display: grid; gap: 14px; margin-top: 8px; }
+.enquiry-form label { display: flex; flex-direction: column; gap: 6px; font-size: .9rem; font-weight: 600; color: var(--ink); }
+.enquiry-form input, .enquiry-form textarea { font: inherit; font-weight: 400; color: var(--text); padding: 12px; border: 1px solid #CFC6B6; border-radius: 10px; background: #fff; width: 100%; }
+.enquiry-form input:focus, .enquiry-form textarea:focus { outline: 3px solid rgba(232,163,61,.5); border-color: var(--accent); }
+.enquiry-form .btn { justify-self: start; }
