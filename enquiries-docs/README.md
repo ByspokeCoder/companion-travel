@@ -5,7 +5,7 @@ Express router for the enquiry form, booking-linked pet document uploads, and ad
 ```js
 app.use(require('./enquiries-docs')({
   db,                                        // shared DatabaseSync (bookings, booking_dogs tables; optional booking_dogs.species = dog | cat | other)
-  travelDirection: (booking) => 'to_gb', // or 'to_eu' (UK to Spain), 'domestic' (UK only)
+  travelDirection: (booking) => 'to_gb', // or 'to_eu', 'eu_internal' (Spain <-> France), 'domestic'
 }));
 ```
 
@@ -31,7 +31,7 @@ The router exposes `router.requireAdmin` so other modules can share the same adm
 - Every upload, view by admin, approval and rejection is logged in `pet_document_events`.
 
 ## Assumptions to confirm with Andrew
-- Required documents (see `config.js`), as set by Andrew. Into the UK: microchip, rabies vaccination (21 days to 3 years old), EU pet passport or AHC, tapeworm treatment for dogs 1 to 5 days before arrival, and a signed not-for-sale / fit-to-travel declaration. UK to Spain or France: microchip, rabies vaccination, and an AHC from an official UK vet issued no more than 10 days before entering the EU. Trips within one country, or bookings without pets, need none.
+- Required documents (see `config.js`), as set by Andrew. Into the UK: microchip, rabies vaccination (21 days to 3 years old), EU pet passport or AHC, tapeworm treatment for dogs 1 to 5 days before arrival, and a signed not-for-sale / fit-to-travel declaration. UK to Spain or France: microchip, rabies vaccination, and an AHC from an official UK vet issued no more than 10 days before entering the EU. Spain <-> France: EU pet passport (issued in the EU), microchip, and a rabies vaccination recorded in the passport. Trips within one country, or bookings without pets, need none.
 - Boarding passes: `router.documentStatus(booking)` returns `{ cleared, outstanding }`; a booking is cleared only when every requirement for every pet has an approved document.
 - Local disk storage. On a host without a persistent disk, switch to private object storage (e.g. S3 or Cloudflare R2).
 - Email notifications are a stub (`notify` option logs to console) until an email provider is chosen.

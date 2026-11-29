@@ -10,6 +10,9 @@
 // UK (Great Britain) -> Spain or France
 //   microchip; valid rabies vaccination; AHC from an official UK vet issued
 //   no more than 10 days before the pet enters the EU.
+// Spain <-> France (dogs, cats, ferrets)
+//   EU pet passport issued in an EU country; microchip (before rabies
+//   vaccination); valid rabies vaccination recorded in the passport.
 // All must be approved before a boarding pass is issued.
 
 // Document types a customer can upload.
@@ -27,12 +30,19 @@ const DOC_TYPES = {
 
 // What each animal needs. A requirement is met by any of its `accepts` types,
 // because a passport or AHC also records the microchip and rabies vaccination.
-//   directions: 'to_gb' (into the UK), 'to_eu' (UK to Spain or France)
+//   directions: 'to_gb' (into the UK), 'to_eu' (UK to Spain or France),
+//   'eu_internal' (between Spain and France)
 const BOTH = ['to_gb', 'to_eu'];
 const REQUIREMENTS = [
-  { key: 'microchip', label: 'Microchip', directions: BOTH,
+  { key: 'eu_passport', label: 'EU pet passport', directions: ['eu_internal'],
+    accepts: ['pet_passport'],
+    hint: 'Issued in an EU country. Upload the photo, microchip and rabies pages.' },
+  { key: 'microchip', label: 'Microchip', directions: [...BOTH, 'eu_internal'],
     accepts: ['microchip_record', 'pet_passport', 'health_certificate'],
     hint: 'Implanted before the rabies vaccination. Your passport or AHC shows it.' },
+  { key: 'rabies_eu', label: 'Rabies vaccination', directions: ['eu_internal'],
+    accepts: ['pet_passport'],
+    hint: 'Valid, and recorded in the EU pet passport.' },
   { key: 'rabies', label: 'Rabies vaccination', directions: BOTH,
     accepts: ['rabies_vaccination', 'pet_passport', 'health_certificate'],
     hint: 'Given at least 21 days before entry, and no more than 3 years ago.' },
@@ -53,12 +63,12 @@ const REQUIREMENTS = [
 // species: 'dog', 'cat' or anything else; unknown is treated as a dog, the
 // stricter case (only dogs need tapeworm treatment to enter the UK).
 const requirementsFor = (direction, species) => {
-  const d = ['to_eu', 'domestic'].includes(direction) ? direction : 'to_gb';
+  const d = ['to_eu', 'eu_internal', 'domestic'].includes(direction) ? direction : 'to_gb';
   const sp = ['dog', 'cat'].includes(species) ? species : species ? 'other' : 'dog';
   return REQUIREMENTS.filter((r) => r.directions.includes(d) && (!r.species || r.species.includes(sp)));
 };
 
-const SPECIES = { dog: 'Dog', cat: 'Cat', other: 'Other' };
+const SPECIES = { dog: 'Dog', cat: 'Cat', ferret: 'Ferret', other: 'Other' };
 
 const ENQUIRY_TOPICS = {
   booking: 'Booking a seat and kennel',

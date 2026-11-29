@@ -146,7 +146,7 @@ test('checklist follows travel direction; a pet passport covers several items', 
       return { c, html: html.split('<h2>Upload a document</h2>')[0] };
     };
     let { c, html } = await checklistOf(toGb);
-    assert.match(html, /Spain to the UK/); assert.match(html, /Tapeworm treatment<small/);
+    assert.match(html, /Spain or France to the UK/); assert.match(html, /Tapeworm treatment<small/);
     assert.match(html, /EU pet passport or Animal Health Certificate<small/); assert.match(html, /Rabies vaccination<small[^<]*21 days[^<]*3 years/);
     assert.match(html, /Signed declaration<small[^<]*not for sale/); assert.doesNotMatch(html, /48 hours/);
     ({ html } = await checklistOf(toEu));
@@ -163,6 +163,22 @@ test('checklist follows travel direction; a pet passport covers several items', 
     assert.match(biscuit, /Tapeworm treatment<small[^]*?badge missing/);
     const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
     assert.doesNotMatch(pepper, /badge pending/);
+    const eu = await setup({ travelDirection: () => 'eu_internal' });
+    try {
+      ({ html } = await checklistOf(eu));
+      assert.match(html, /between Spain and France/);
+      const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
+      assert.deepEqual([...pepper.matchAll(/<span>([^<]+)<small/g)].map((m) => m[1]), ['EU pet passport', 'Microchip', 'Rabies vaccination']);
+      assert.doesNotMatch(html, /Tapeworm|declaration|Animal Health Certificate/);
+      // One passport upload covers everything for Spain <-> France; a separate rabies record does not.
+      const c3 = cookieOf(await post(`${eu.base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
+      await uploadDoc(eu.base, c3, { doc_type: 'rabies_vaccination', booking_dog_id: '2' });
+      ({ html } = await checklistOf(eu));
+      assert.doesNotMatch(html.split('<h3>Pepper</h3>')[1].split('</ul>')[0], /badge pending/);
+      await uploadDoc(eu.base, c3, { doc_type: 'pet_passport', booking_dog_id: '2' });
+      ({ html } = await checklistOf(eu));
+      assert.equal((html.split('<h3>Pepper</h3>')[1].split('</ul>')[0].match(/badge pending/g) || []).length, 3);
+    } finally { eu.server.close(); }
     const dom = await setup({ travelDirection: () => 'domestic' });
     try {
       ({ html } = await checklistOf(dom));

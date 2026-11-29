@@ -23,7 +23,8 @@ module.exports = function createEnquiriesDocsRouter({
   adminPassword = process.env.ADMIN_PASSWORD,
   secureCookies = process.env.NODE_ENV === 'production',
   notify = (event, data) => console.log(`[enquiries-docs] ${event}`, data),
-  // (booking) => 'to_gb' (Spain to UK), 'to_eu' (UK to Spain) or 'domestic'. The booking
+  // (booking) => 'to_gb' (into the UK), 'to_eu' (UK to Spain/France), 'eu_internal'
+  // (Spain <-> France) or 'domestic'. The booking
   // module knows the trip; anything else shows the fuller Spain-to-UK list.
   travelDirection = () => null,
 } = {}) {
@@ -180,8 +181,8 @@ module.exports = function createEnquiriesDocsRouter({
         ? '<p class="muted">There are no pets on this booking, so no documents are needed.</p>'
         : direction === 'domestic'
         ? '<p class="muted">This trip stays within one country, so no travel documents are needed. You can still upload anything you would like us to see, such as a vet letter.</p>'
-        : `<p class="muted">${direction === 'to_eu' ? 'You are travelling from the UK to Spain through France.' : 'You are travelling from Spain to the UK through France.'}
-        Because you are crossing borders, every pet needs the documents below. A pet passport or Animal Health Certificate usually covers the
+        : `<p class="muted">${{ to_eu: 'You are travelling from the UK to Spain or France.', eu_internal: 'You are travelling between Spain and France.' }[direction] || 'You are travelling from Spain or France to the UK.'}
+        Because you are crossing borders, every pet needs the documents below. Your pet's passport or health certificate usually shows the
         microchip and rabies vaccination too, so upload the pages that show them. Check the latest rules with your vet. We check every document before the journey,
         and your boarding pass is issued only once they are all approved.</p>
       <div class="grid">${lists}</div>`}
