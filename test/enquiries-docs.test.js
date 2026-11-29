@@ -87,7 +87,7 @@ test('document upload, access control, and admin review', async () => {
     r = await uploadDoc(base, cust, { doc_type: 'other' }, Buffer.concat([PDF, Buffer.alloc(11 * 1024 * 1024)]));
     assert.equal(r.status, 400); assert.match(await r.text(), /larger than 10 MB/);
 
-    r = await uploadDoc(base, cust, { doc_type: 'vaccination_record', booking_dog_id: '1', expires_on: '2099-01-01' }, PDF, '../../etc/pass"wd.pdf');
+    r = await uploadDoc(base, cust, { doc_type: 'pet_passport', booking_dog_id: '1', expires_on: '2099-01-01' }, PDF, '../../etc/pass"wd.pdf');
     assert.equal(r.status, 303);
     const doc = db.prepare('SELECT * FROM pet_documents').get();
     assert.equal(doc.booking_id, 1); assert.equal(doc.booking_dog_id, 1); assert.equal(doc.status, 'pending');
@@ -146,25 +146,44 @@ test('checklist follows travel direction; a pet passport covers several items', 
       return { c, html: html.split('<h2>Upload a document</h2>')[0] };
     };
     let { c, html } = await checklistOf(toGb);
-    assert.match(html, /Spain to the UK/); assert.match(html, /Tapeworm treatment<small/);
-    assert.match(html, /EU pet passport or Animal Health Certificate/); assert.match(html, /Rabies vaccination<small/);
+    assert.match(html, /Spain or France to the UK/); assert.match(html, /Tapeworm treatment<small/);
+    assert.match(html, /EU pet passport or Animal Health Certificate<small/); assert.match(html, /Rabies vaccination<small[^<]*21 days[^<]*3 years/);
+    assert.match(html, /Signed declaration<small[^<]*not for sale/); assert.doesNotMatch(html, /48 hours/);
     ({ html } = await checklistOf(toEu));
-    assert.match(html, /UK to Spain/); assert.doesNotMatch(html, /Tapeworm/);
+    assert.match(html, /UK to Spain/); assert.doesNotMatch(html, /Tapeworm|Signed declaration|EU pet passport or/);
+    assert.match(html, /Animal Health Certificate \(AHC\)<small[^<]*10 days/);
 
-    // One EU passport upload for Biscuit satisfies travel document, microchip, rabies and vaccinations, not tapeworm.
+    // One EU passport upload for Biscuit satisfies passport, microchip and rabies; not tapeworm or the declaration.
     ({ c } = await checklistOf(toGb));
     assert.equal((await uploadDoc(toGb.base, c, { doc_type: 'pet_passport', booking_dog_id: '1' })).status, 303);
     ({ html } = await checklistOf(toGb));
     const biscuit = html.split('<h3>Biscuit</h3>')[1].split('</ul>')[0];
-    assert.equal((biscuit.match(/badge pending/g) || []).length, 4);
+    assert.equal((biscuit.match(/badge pending/g) || []).length, 3);
+    assert.match(biscuit, /Signed declaration<small[^]*?badge missing/);
     assert.match(biscuit, /Tapeworm treatment<small[^]*?badge missing/);
     const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
     assert.doesNotMatch(pepper, /badge pending/);
+    const eu = await setup({ travelDirection: () => 'eu_internal' });
+    try {
+      ({ html } = await checklistOf(eu));
+      assert.match(html, /between Spain and France/);
+      const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
+      assert.deepEqual([...pepper.matchAll(/<span>([^<]+)<small/g)].map((m) => m[1]), ['EU pet passport', 'Microchip', 'Rabies vaccination']);
+      assert.doesNotMatch(html, /Tapeworm|declaration|Animal Health Certificate/);
+      // One passport upload covers everything for Spain <-> France; a separate rabies record does not.
+      const c3 = cookieOf(await post(`${eu.base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
+      await uploadDoc(eu.base, c3, { doc_type: 'rabies_vaccination', booking_dog_id: '2' });
+      ({ html } = await checklistOf(eu));
+      assert.doesNotMatch(html.split('<h3>Pepper</h3>')[1].split('</ul>')[0], /badge pending/);
+      await uploadDoc(eu.base, c3, { doc_type: 'pet_passport', booking_dog_id: '2' });
+      ({ html } = await checklistOf(eu));
+      assert.equal((html.split('<h3>Pepper</h3>')[1].split('</ul>')[0].match(/badge pending/g) || []).length, 3);
+    } finally { eu.server.close(); }
     const dom = await setup({ travelDirection: () => 'domestic' });
     try {
       ({ html } = await checklistOf(dom));
-      assert.match(html, /within the UK/); assert.match(html, /Microchip record<small/);
-      assert.doesNotMatch(html, /Rabies vaccination<small|Tapeworm|Animal Health Certificate/);
+      assert.match(html, /no travel documents are needed/);
+      assert.doesNotMatch(html, /<ul class="checklist">/);
     } finally { dom.server.close(); }
   } finally { toGb.server.close(); toEu.server.close(); }
 });
@@ -185,4 +204,84 @@ test('dogs removed from a booking drop off the checklist', async () => {
     const html = await (await fetch(`${base}/documents/booking`, { headers: { cookie: c } })).text();
     assert.match(html, /Biscuit/); assert.doesNotMatch(html, /Pepper/);
   } finally { server.close(); }
+});
+
+test('cats skip the dog-only tapeworm rule and get cat vaccination wording', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT UNIQUE, customer_name TEXT, customer_email TEXT, status TEXT);
+    CREATE TABLE booking_dogs (id INTEGER PRIMARY KEY, booking_id INTEGER, name TEXT, species TEXT);
+    INSERT INTO bookings VALUES (1,'CT-CAT001','Al','al@example.com','paid');
+    INSERT INTO booking_dogs VALUES (1,1,'Rex','dog'),(2,1,'Mittens','cat');`);
+  const app = express();
+  app.use(createRouter({ db, uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ed-')), secret: 's', adminPassword: 'pw', travelDirection: () => 'to_gb', notify() {} }));
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const c = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-CAT001', email: 'al@example.com' }));
+    const html = await (await fetch(`${base}/documents/booking`, { headers: { cookie: c } })).text();
+    const rex = html.split('<h3>Rex</h3>')[1].split('</ul>')[0];
+    const mittens = html.split('<h3>Mittens</h3>')[1].split('</ul>')[0];
+    assert.match(rex, /Tapeworm/);
+    assert.doesNotMatch(mittens, /Tapeworm/); assert.match(mittens, /Signed declaration/);
+    assert.match(mittens, /Rabies vaccination/);
+    assert.doesNotMatch(html, /your dog/i);
+  } finally { server.close(); }
+});
+
+test('enquiry records the type of animal, and older databases are upgraded', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT, customer_name TEXT, customer_email TEXT, status TEXT);
+    CREATE TABLE booking_dogs (id INTEGER PRIMARY KEY, booking_id INTEGER, name TEXT);
+    CREATE TABLE enquiries (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT, pet_name TEXT, pet_breed TEXT,
+      pet_weight_kg REAL, origin TEXT, destination TEXT, travel_date TEXT, topic TEXT NOT NULL, message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'new', admin_note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+  const app = express();
+  app.use(createRouter({ db, uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ed-')), secret: 's', adminPassword: 'pw', notify() {} }));
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const form = await (await fetch(`${base}/enquire`)).text();
+    assert.match(form, /Type of animal/); assert.doesNotMatch(form, /your dog|Dog's name/i);
+    await post(`${base}/enquire`, { name: 'Al', email: 'al@example.com', topic: 'booking', message: 'Can my cat come to Maidstone?', pet_species: 'cat' });
+    await post(`${base}/enquire`, { name: 'Bo', email: 'bo@example.com', topic: 'booking', message: 'Something odd here please', pet_species: 'llama<script>' });
+    assert.deepEqual(db.prepare('SELECT pet_species FROM enquiries ORDER BY id').all().map((r) => r.pet_species), ['cat', null]);
+  } finally { server.close(); }
+});
+
+test('documentStatus clears a booking only when every pet has every document approved', async () => {
+  const env = await setup({ travelDirection: () => 'to_gb' });
+  try {
+    const { db, base } = env;
+    const booking = db.prepare('SELECT * FROM bookings WHERE id = 1').get();
+    const status = (dir) => createRouter({ db, uploadDir: env.uploadDir, secret: 's', travelDirection: () => dir, notify() {} }).documentStatus(booking);
+    let st = status('to_gb');
+    assert.equal(st.cleared, false);
+    assert.equal(st.outstanding.length, 10); // 2 dogs x (microchip, rabies, passport or AHC, tapeworm, declaration)
+    assert.equal(status('domestic').cleared, true);
+
+    const c = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
+    for (const t of ['pet_passport', 'declaration', 'tapeworm_treatment']) assert.equal((await uploadDoc(base, c, { doc_type: t })).status, 303);
+    st = status('to_gb');
+    assert.equal(st.cleared, false); assert.ok(st.outstanding.every((o) => o.status === 'pending'));
+
+    const admin = cookieOf(await post(`${base}/admin/login`, { password: 'pw' }));
+    const ids = db.prepare('SELECT id FROM pet_documents ORDER BY id').all().map((r) => r.id);
+    await post(`${base}/admin/documents/${ids[0]}/review`, { decision: 'approved' }, admin);
+    await post(`${base}/admin/documents/${ids[1]}/review`, { decision: 'approved' }, admin);
+    await post(`${base}/admin/documents/${ids[2]}/review`, { decision: 'rejected', review_note: 'Treatment date missing' }, admin);
+    st = status('to_gb');
+    assert.equal(st.cleared, false);
+    assert.deepEqual(st.outstanding.map((o) => [o.pet, o.label, o.status]), [['Biscuit', 'Tapeworm treatment', 'rejected'], ['Pepper', 'Tapeworm treatment', 'rejected']]);
+    // Leaving the UK needs an AHC; a passport doesn't count for that.
+    assert.deepEqual(status('to_eu').outstanding.map((o) => o.label), ['Animal Health Certificate (AHC)', 'Animal Health Certificate (AHC)']);
+    await post(`${base}/admin/documents/${ids[2]}/review`, { decision: 'approved' }, admin);
+    assert.equal(status('to_gb').cleared, true);
+
+    // A passenger travelling without a pet is always cleared.
+    db.exec(`INSERT INTO bookings (id, reference, customer_name, customer_email, status) VALUES (9,'CT-NOPET1','Kim','kim@example.com','paid')`);
+    const solo = db.prepare('SELECT * FROM bookings WHERE id = 9').get();
+    assert.equal(createRouter({ db, uploadDir: env.uploadDir, secret: 's', travelDirection: () => 'to_gb', notify() {} }).documentStatus(solo).cleared, true);
+    const c2 = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-NOPET1', email: 'kim@example.com' }));
+    assert.match(await (await fetch(`${base}/documents/booking`, { headers: { cookie: c2 } })).text(), /no pets on this booking/);
+  } finally { env.server.close(); }
 });
