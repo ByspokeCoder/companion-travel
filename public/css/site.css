@@ -164,3 +164,13 @@ td strong { color: var(--ink); }
 .photo-card { margin: 0; }
 .photo-card figcaption { margin-top: 12px; color: var(--muted); }
 .photo-card figcaption strong { color: var(--ink); }
+
+/* Itinerary */
+.itinerary ol { list-style: none; margin: 0; padding: 0; position: relative; }
+.itinerary ol::before { content: ""; position: absolute; left: 7px; top: 10px; bottom: 40px; width: 2px; background: var(--line); }
+.itinerary li { display: grid; grid-template-columns: 1fr; gap: 2px; padding: 0 0 16px 30px; position: relative; }
+.itinerary li:last-child { padding-bottom: 0; }
+.itinerary li::before { content: ""; position: absolute; left: 0; top: 6px; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); }
+.itinerary li.stop-main::before { background: var(--ink); border-color: var(--ink); }
+.itinerary .time { font-size: .85rem; font-weight: 600; color: var(--ink-2); }
+.itinerary .small { font-size: .85rem; }
