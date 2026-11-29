@@ -8,6 +8,7 @@ const path = require('node:path');
 process.env.PAYMENT_PROVIDER = 'demo';
 const { openDb, seedDemoTrips } = require('../lib/db');
 const B = require('../lib/booking');
+const itin = require('../lib/itinerary');
 const { createApp } = require('../server');
 
 const TRIP = 'MAL-MAI-2027-06-01'; // euro cents: full 500 / dog >20kg 1,500 / dog <=20kg 1,300 / extra 600; half 250 / 1,000 / 800 / 300
@@ -250,8 +251,17 @@ test('JSON API creates bookings', async (t) => {
   assert.equal(res.status, 409);
 });
 
+test('document rules follow the booking leg', () => {
+  const trip = { origin: 'Malaga', destination: 'Maidstone', travel_direction: 'to_gb' };
+  assert.equal(itin.legDirection(trip), 'to_gb');
+  assert.equal(itin.legDirection(trip, 'Peniscola', 'Clermont-Ferrand'), 'eu_internal');
+  assert.equal(itin.legDirection(trip, 'Malaga', 'Peñíscola'), 'domestic');
+  assert.equal(itin.legDirection(trip, 'Clermont-Ferrand', 'Maidstone'), 'to_gb');
+  assert.equal(itin.legDirection({ origin: 'Maidstone', destination: 'Malaga' }, 'Maidstone', 'Clermont-Ferrand'), 'to_eu');
+  assert.equal(itin.legDirection({ origin: 'Edinburgh', destination: 'London', travel_direction: null }), 'domestic');
+});
+
 test('itinerary: real route, reverse, and admin text format', async (t) => {
-  const itin = require('../lib/itinerary');
   const out = itin.MALAGA_TO_MAIDSTONE, back = itin.MAIDSTONE_TO_MALAGA;
   assert.equal(out.length, 3);
   assert.deepEqual(out[0].stops.map(s => s.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peñíscola']);

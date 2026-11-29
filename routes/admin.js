@@ -17,7 +17,8 @@ const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/htm
 const { documentStatus } = require('../lib/documentsGate');
 const { renderBoardingPasses } = require('../lib/boardingPass');
 
-const direction = (t) => t.travel_direction || 'domestic';
+// Document rules follow the booking's own leg (a half journey may stay within the EU).
+const direction = (b) => require('../lib/itinerary').legDirection(b.trip, b.from_stop, b.to_stop);
 const DOC_STATUS = { approved: 'approved', pending: 'waiting for review', rejected: 'rejected', missing: 'not uploaded' };
 
 const money = B.formatMoney;
@@ -132,7 +133,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
       try { return db.prepare('SELECT id, doc_type, status, original_name FROM pet_documents WHERE booking_id = ? ORDER BY id').all(b.id); }
       catch { return null; } // documents module not installed
     })();
-    const gate = documentStatus(db, b, direction(t));
+    const gate = documentStatus(db, b, direction(b));
     res.send(page(`Booking ${b.reference}`, html`
       <p><a href="/admin">← All bookings</a></p>
       <h1>${b.reference} ${badge(b.status)}</h1>
@@ -374,7 +375,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
         <p>${b.trip.origin} → ${b.trip.destination}, ${fmtDate(b.trip.depart_at)} ${fmtTime(b.trip.depart_at)}</p>
         ${pax.dogs.length ? pax.dogs.map(d => html`<p class="checkin-dog">${d.name}${d.breed ? ` (${d.breed})` : ''} → kennel <strong>${d.kennel_label}</strong>${docSummary(d.id) ? html`<br><small>Documents: ${docSummary(d.id)}</small>` : ''}</p>`) : html`<p>No pets</p>`}
         <p>Booking <a href="/admin/bookings/${b.reference}">${b.reference}</a> ${badge(b.status)}</p>
-        ${(() => { const g = documentStatus(db, b, direction(b.trip)); return g.ok ? '' : html`<div class="alert">Pet documents not all approved: ${g.missing.map(m => `${m.pet.name} ${m.label.toLowerCase()}`).join(', ')}.</div>`; })()}
+        ${(() => { const g = documentStatus(db, b, direction(b)); return g.ok ? '' : html`<div class="alert">Pet documents not all approved: ${g.missing.map(m => `${m.pet.name} ${m.label.toLowerCase()}`).join(', ')}.</div>`; })()}
         ${!ok ? html`<div class="alert">Do not board: this booking is ${b.status}${pax.active ? '' : ' and the seat was released'}.</div>`
           : pax.checked_in_at ? html`<p class="checkin-done">Already checked in at ${fmtTime(pax.checked_in_at)}</p>`
           : html`<form method="post"><button class="btn btn-big" type="submit">Check in</button></form>`}

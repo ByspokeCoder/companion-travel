@@ -180,7 +180,8 @@ function publicBooking(b) {
   };
 }
 
-const direction = (t) => t.travel_direction || 'domestic';
+// Document rules follow the booking's own leg (a half journey may stay within the EU).
+const direction = (b) => require('../lib/itinerary').legDirection(b.trip, b.from_stop, b.to_stop);
 const DOC_BADGE = { approved: 'Approved', pending: 'Being checked', rejected: 'Please re-upload', missing: 'Needed' };
 
 function documentsCardHtml(docs) {
@@ -332,7 +333,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
   r.get('/booking/:ref', withBooking, (req, res) => {
     const b = req.booking, t = b.trip;
     const pay = b.status === 'reserved' ? payments.checkoutUrl(b) : null;
-    const docs = documentStatus(db, b, direction(t));
+    const docs = documentStatus(db, b, direction(b));
     res.send(layout({ title: `Booking ${b.reference}`, body: html`
       <h1>Booking ${b.reference}</h1>
       <p>${statusBadge(b)}</p>
@@ -366,7 +367,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
 
   r.get('/booking/:ref/boarding-pass.pdf', withBooking, async (req, res) => {
     const b = req.booking;
-    const docs = documentStatus(db, b, direction(b.trip));
+    const docs = documentStatus(db, b, direction(b));
     if (b.status !== 'paid' || !docs.ok) {
       return res.status(403).send(layout({ title: 'Not yet available', body: html`<h1>Boarding passes aren't ready yet</h1>
         <p>${b.status !== 'paid' ? 'They are issued once your booking is paid and your pet documents are approved.' : 'They are issued once your pet documents are approved.'}
