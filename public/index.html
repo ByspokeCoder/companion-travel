@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/site.css?v=20261129d">
+<link rel="stylesheet" href="css/site.css?v=20261129e">
 </head>
 <body>
 <header class="site-header">
@@ -31,18 +31,74 @@
 </header>
 <main>
 
-<section class="hero">
-  <div class="container hero-grid">
-    <div>
+<section class="hero hero-book">
+  <div class="hero-bg" aria-hidden="true"><img src="img/coach-exterior.jpg" srcset="img/coach-exterior-800.jpg 800w, img/coach-exterior.jpg 1600w" sizes="100vw" alt=""></div>
+  <div class="container">
+    <div class="hero-copy">
       <span class="launch-pill">Launching 1 June 2027</span>
       <h1>Travel together. Arrive together.</h1>
-      <p class="lead">Companion Travel is a converted double-deck coach that carries pets and their owners together between Spain and the UK. You relax upstairs. Your pet rides below in a climate-controlled kennel area, looked after the whole way.</p>
+      <p>Pets and their owners on one coach between Spain and the UK.</p>
+    </div>
+    <form class="card book-search" id="book-search" method="get" action="/book">
+      <h2>Book a journey</h2>
+      <div class="book-fields">
+        <label>From
+          <select name="from" required>
+            <option value="">Departure stop</option>
+              <option value="Malaga">Málaga</option>
+              <option value="Almeria">Almería</option>
+              <option value="Murcia">Murcia</option>
+              <option value="Valencia">Valencia</option>
+              <option value="Peniscola">Peñíscola</option>
+              <option value="Barcelona">Barcelona</option>
+              <option value="Perpignan">Perpignan</option>
+              <option value="La Canourgue">La Canourgue</option>
+              <option value="Clermont-Ferrand">Clermont-Ferrand</option>
+              <option value="Bourges">Bourges</option>
+              <option value="Versailles">Versailles</option>
+              <option value="Calais">Calais</option>
+              <option value="Maidstone">Maidstone</option>
+          </select>
+        </label>
+        <button type="button" class="swap" id="swap-stops" aria-label="Swap departure and destination">⇄</button>
+        <label>To
+          <select name="to" required>
+            <option value="">Destination stop</option>
+              <option value="Malaga">Málaga</option>
+              <option value="Almeria">Almería</option>
+              <option value="Murcia">Murcia</option>
+              <option value="Valencia">Valencia</option>
+              <option value="Peniscola">Peñíscola</option>
+              <option value="Barcelona">Barcelona</option>
+              <option value="Perpignan">Perpignan</option>
+              <option value="La Canourgue">La Canourgue</option>
+              <option value="Clermont-Ferrand">Clermont-Ferrand</option>
+              <option value="Bourges">Bourges</option>
+              <option value="Versailles">Versailles</option>
+              <option value="Calais">Calais</option>
+              <option value="Maidstone">Maidstone</option>
+          </select>
+        </label>
+        <label>Travelling on or after
+          <input type="date" name="date" min="2027-06-01">
+        </label>
+        <button class="btn book-submit" type="submit">Find journeys</button>
+      </div>
+      <p class="book-msg" id="book-msg" role="status" hidden></p>
+    </form>
+  </div>
+</section>
+
+<section class="section intro">
+  <div class="container grid grid-2" style="align-items:center">
+    <div>
+      <p class="lead" style="color:var(--text)">Companion Travel is a converted double-deck coach that carries pets and their owners together between Spain and the UK. You relax upstairs. Your pet rides below in a climate-controlled kennel area, looked after the whole way.</p>
       <div class="btn-row">
-        <a href="/enquire" class="btn">Register your interest</a>
         <a href="how-it-works.html" class="btn btn-outline">How it works</a>
+        <a href="routes.html" class="btn btn-outline">Routes &amp; prices</a>
       </div>
     </div>
-    <img class="photo" src="img/coach-exterior.jpg" srcset="img/coach-exterior-800.jpg 800w, img/coach-exterior.jpg 1600w" sizes="(max-width: 860px) 100vw, 540px" alt="The Companion Travel double-deck coach in burgundy and gold livery." width="1600" height="900">
+    <img class="photo" src="img/upper-deck-800.jpg" alt="Orange leather reclining seats on the upper deck." width="800" height="450" loading="lazy">
   </div>
 </section>
 
@@ -147,5 +203,6 @@
   </div>
   <div class="container footer-small">© 2026 Companion Travel. All rights reserved.</div>
 </footer>
+<script src="js/book-search.js"></script>
 </body>
 </html>
