@@ -7,11 +7,13 @@ const path = require('node:path');
 const express = require('express');
 const { openDb, seedDemoTrips } = require('./lib/db');
 
-function createApp({ db = openDb(), baseUrl = process.env.BASE_URL, seed = process.env.SEED_DEMO_TRIPS !== 'false', ...opts } = {}) {
+function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL, seed = process.env.SEED_DEMO_TRIPS !== 'false', ...opts } = {}) {
   if (seed) seedDemoTrips(db);
   const app = express();
   app.disable('x-powered-by');
-  if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY);
+  // Behind a hosting proxy (Render etc.): a number means "trust that many hops", otherwise a list of IPs.
+  const tp = process.env.TRUST_PROXY;
+  if (tp) app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp);
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' });
     next();

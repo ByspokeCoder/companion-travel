@@ -15,7 +15,7 @@ const itin = require('../lib/itinerary');
 const { parsePassengerToken, verifyPassengerToken } = require('../lib/security');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 
-const money = B.poundsFromPence;
+const money = B.formatMoney;
 const badge = (s) => html`<span class="badge badge-${s}">${s}</span>`;
 const dogText = (d) => `${d.name}${d.breed ? ` (${d.breed})` : ''}, kennel ${d.kennel_label} ${d.kennel_size}${d.weight_kg ? `, ${d.weight_kg} kg` : ''}`;
 
@@ -66,8 +66,8 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
     const trips = db.prepare('SELECT code, origin, destination, depart_at FROM trips ORDER BY depart_at').all();
     const stats = db.prepare(`SELECT
         SUM(status='paid') AS paid, SUM(status='reserved') AS reserved,
-        COALESCE(SUM(CASE WHEN status='paid' THEN total_pence END),0) AS revenue,
-        COALESCE(SUM(CASE WHEN status='reserved' THEN total_pence END),0) AS pending
+        COALESCE(SUM(CASE WHEN status='paid' THEN total_cents END),0) AS revenue,
+        COALESCE(SUM(CASE WHEN status='reserved' THEN total_cents END),0) AS pending
       FROM bookings`).get();
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
     res.send(page('Bookings', html`
@@ -95,7 +95,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
           <td><a href="/admin/bookings/${b.reference}">${b.reference}</a></td>
           <td>${fmtDate(b.depart_at)}<br><small>${b.origin} → ${b.destination}</small></td>
           <td>${b.customer_name}<br><small>${b.customer_email}</small></td>
-          <td>${b.seats}</td><td>${b.dogs}</td><td>${money(b.total_pence)}</td>
+          <td>${b.seats}</td><td>${b.dogs}</td><td>${money(b.total_cents)}</td>
           <td>${badge(b.status)}</td><td><small>${fmtDateTime(b.created_at)}</small></td></tr>`)}
         </tbody></table></div>`));
   });
@@ -107,9 +107,9 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       if (/^[=+\-@]/.test(s)) s = `'${s}`; // stop spreadsheet formula injection
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const head = ['reference', 'trip', 'depart_at', 'customer_name', 'customer_email', 'customer_phone', 'passengers', 'seats', 'dogs', 'total_gbp', 'status', 'payment_mode', 'created_at', 'paid_at'];
+    const head = ['reference', 'trip', 'depart_at', 'customer_name', 'customer_email', 'customer_phone', 'passengers', 'seats', 'dogs', 'journey', 'from_stop', 'to_stop', 'total_eur', 'status', 'payment_mode', 'created_at', 'paid_at'];
     const lines = [head.join(',')].concat(rows.map(b => [b.reference, b.trip_code, b.depart_at, b.customer_name, b.customer_email, b.customer_phone,
-      b.pax, b.seats, b.dogs, (b.total_pence / 100).toFixed(2), b.status, b.payment_mode, b.created_at, b.paid_at].map(cell).join(',')));
+      b.pax, b.seats, b.dogs, b.journey, b.from_stop, b.to_stop, (b.total_cents / 100).toFixed(2), b.status, b.payment_mode, b.created_at, b.paid_at].map(cell).join(',')));
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="bookings.csv"' });
     res.send(lines.join('\n'));
   });
@@ -142,7 +142,8 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
         <div class="card">
           <h2>Trip</h2>
           <p><a href="/admin/trips/${t.code}/manifest">${t.origin} → ${t.destination}</a><br>${fmtDate(t.depart_at)}, ${fmtTime(t.depart_at)}</p>
-          <p class="total">${money(b.total_pence)}</p>
+          <p>${b.journey === 'half' ? 'Half journey' : 'Full journey'}: ${b.from_stop || t.origin} to ${b.to_stop || t.destination}</p>
+          <p class="total">${money(b.total_cents)}</p>
         </div>
       </div>
       <div class="card">
@@ -185,16 +186,26 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
         <td>${t.origin} → ${t.destination}<br><small>${t.code}</small></td>
         <td>${m.total - m.available} / ${m.total}</td>
         <td>${m.kennels.filter(k => !k.available).length} / ${m.kennels.length}</td>
-        <td>Seat ${money(t.price_person_pence)}<br><small>Kennels ${money(t.price_kennel_small_pence)} / ${money(t.price_kennel_medium_pence)} / ${money(t.price_kennel_large_pence)}</small></td>
+        <td>${money(B.fares(t, 'full').single)} / ${money(B.fares(t, 'full').pet)} with pet<br><small>Half ${money(B.fares(t, 'half').single)} / ${money(B.fares(t, 'half').pet)}</small></td>
         <td>${badge(t.status)}</td>
         <td><a href="/admin/trips/${t.code}/manifest">Manifest</a> · <a href="/admin/trips/${t.code}">Edit</a> · <a href="/admin?trip=${encodeURIComponent(t.code)}">Bookings</a></td></tr>`; })}
       </tbody></table></div>`));
   });
 
-  const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout', 'travel_direction', 'price_person', 'price_small', 'price_medium', 'price_large', 'status', 'notes', 'itinerary_text'];
+  const FARES = [
+    ['full_single', 'Full journey, no pet'], ['full_pet', 'Full journey, with a pet'], ['full_extra_pet', 'Full journey, each extra pet'],
+    ['half_single', 'Half journey, no pet'], ['half_pet', 'Half journey, with a pet'], ['half_extra_pet', 'Half journey, each extra pet'],
+  ];
+  const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout',
+    'travel_direction', 'status', 'notes', 'itinerary_text', ...FARES.map(([k]) => `fare_${k}`)];
+  // Columns written on insert/update, in order.
+  const COLS = ['title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'international', 'travel_direction', 'seat_rows', 'seat_letters',
+    'kennel_layout', ...FARES.map(([k]) => `fare_${k}_cents`), 'status', 'notes', 'itinerary'];
+  const colValues = (t) => COLS.map(c => (t[c] === '' || t[c] === undefined ? null : t[c]));
+
   function tripForm(res, { trip = {}, error, isNew }) {
     const v = (k) => trip[k] ?? '';
-    const pounds = (p) => (p === '' || p === undefined || p === null ? '' : (Number(p) / 100).toFixed(2));
+    const euros = (c) => (c === '' || c === undefined || c === null ? '' : (Number(c) / 100).toFixed(2));
     res.status(error ? 400 : 200).send(page(isNew ? 'Add trip' : `Edit ${trip.code}`, html`
       <p><a href="/admin/trips">← Trips</a></p><h1>${isNew ? 'Add a trip' : `Edit ${trip.code}`}</h1>
       ${error ? html`<div class="alert">${error}</div>` : ''}
@@ -208,19 +219,17 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
           <label>Status<select name="status">${['open', 'closed', 'cancelled'].map(s => html`<option ${v('status') === s ? raw('selected') : ''}>${s}</option>`)}</select></label>
           <label>Departs<input type="datetime-local" name="depart_at" value="${v('depart_at')}" required></label>
           <label>Arrives<input type="datetime-local" name="arrive_at" value="${v('arrive_at')}"></label>
-          <label>Seat fare (£)<input type="number" step="0.01" min="0" name="price_person" value="${trip.price_person ?? pounds(trip.price_person_pence)}" required></label>
           <label>Border crossing<select name="travel_direction">
             ${[['', 'None (UK only)'], ['to_gb', 'Into Great Britain (e.g. Spain to UK)'], ['to_eu', 'Into the EU (e.g. UK to Spain)']].map(([val, label]) => html`<option value="${val}" ${(v('travel_direction') || '') === val ? raw('selected') : ''}>${label}</option>`)}
           </select></label>
-          <label>Small kennel fare (£)<input type="number" step="0.01" min="0" name="price_small" value="${trip.price_small ?? pounds(trip.price_kennel_small_pence)}" required></label>
-          <label>Medium kennel fare (£)<input type="number" step="0.01" min="0" name="price_medium" value="${trip.price_medium ?? pounds(trip.price_kennel_medium_pence)}" required></label>
-          <label>Large kennel fare (£)<input type="number" step="0.01" min="0" name="price_large" value="${trip.price_large ?? pounds(trip.price_kennel_large_pence)}" required></label>
+          <span></span>
+          ${FARES.map(([k, label]) => html`<label>${label} (€)<input type="number" step="0.01" min="0" name="fare_${k}" value="${trip[`fare_${k}`] ?? euros(trip[`fare_${k}_cents`])}" required></label>`)}
           <label>Upper deck seat rows<input type="number" min="1" max="20" name="seat_rows" value="${v('seat_rows') || 8}"></label>
           <label>Seat letters per row (- is the aisle)<input name="seat_letters" value="${v('seat_letters') || 'AB-CD'}" pattern="[A-Za-z-]+"></label>
           <label>Lower deck kennels<input name="kennel_layout" value="${v('kennel_layout') || 'S6,M6,L4'}" placeholder="S6,M6,L4"><small>S, M, L and how many of each</small></label>
         </div>
         <label>Notes for customers<textarea name="notes" rows="3">${v('notes')}</textarea></label>
-        <label>Itinerary <small>one stop per line as "time | activity | place", with a "Day 1", "Day 2" line before each day</small>
+        <label>Itinerary <small>one stop per line as "time | activity | place", with a "Day 1", "Day 2" line before each day. Passengers can join at the start of any day; joining or leaving midway is a half journey.</small>
           <textarea name="itinerary_text" rows="16" class="mono" placeholder="Day 1&#10;08:00 | Depart | Malaga&#10;10:00-10:30 | Animal welfare stop | Almeria">${trip.itinerary_text ?? itin.toText(itin.parse(trip.itinerary))}</textarea></label>
         <button class="btn" type="submit">${isNew ? 'Add trip' : 'Save changes'}</button>
       </form>`));
@@ -236,13 +245,10 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
     if (!B.validKennelLayout(t.kennel_layout)) throw new B.BookingError('Kennels should look like S6,M6,L4');
     t.travel_direction = ['to_gb', 'to_eu'].includes(t.travel_direction) ? t.travel_direction : null;
     t.international = t.travel_direction ? 1 : 0;
-    const pence = (x) => Math.round(parseFloat(x) * 100);
-    t.price_person_pence = pence(t.price_person);
-    t.price_kennel_small_pence = pence(t.price_small);
-    t.price_kennel_medium_pence = pence(t.price_medium);
-    t.price_kennel_large_pence = pence(t.price_large);
-    for (const k of ['price_person_pence', 'price_kennel_small_pence', 'price_kennel_medium_pence', 'price_kennel_large_pence']) {
-      if (!(t[k] >= 0)) throw new B.BookingError('Please give the seat fare and all three kennel fares');
+    for (const [k, label] of FARES) {
+      const cents = Math.round(parseFloat(t[`fare_${k}`]) * 100);
+      if (!(cents >= 0)) throw new B.BookingError(`Please give a price for "${label}"`);
+      t[`fare_${k}_cents`] = cents;
     }
     if (!['open', 'closed', 'cancelled'].includes(t.status)) t.status = 'open';
     try { t.itinerary = JSON.stringify(itin.fromText(t.itinerary_text)); } catch (e) { throw new B.BookingError(e.message); }
@@ -251,14 +257,9 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
 
   r.get('/admin/trips/new', (req, res) => tripForm(res, { isNew: true }));
   r.post('/admin/trips/new', form, (req, res) => {
-    let t;
     try {
-      t = parseTrip(req.body);
-      db.prepare(`INSERT INTO trips (code,title,origin,destination,pickup_point,depart_at,arrive_at,international,travel_direction,seat_rows,seat_letters,kennel_layout,
-          price_person_pence,price_kennel_small_pence,price_kennel_medium_pence,price_kennel_large_pence,status,notes,itinerary)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(t.code, t.title, t.origin, t.destination, t.pickup_point || null, t.depart_at, t.arrive_at || null,
-        t.international, t.travel_direction, t.seat_rows, t.seat_letters, t.kennel_layout, t.price_person_pence, t.price_kennel_small_pence, t.price_kennel_medium_pence,
-        t.price_kennel_large_pence, t.status, t.notes || null, t.itinerary);
+      const t = parseTrip(req.body);
+      db.prepare(`INSERT INTO trips (code, ${COLS.join(', ')}) VALUES (?, ${COLS.map(() => '?').join(', ')})`).run(t.code, ...colValues(t));
     } catch (err) {
       const msg = err instanceof B.BookingError ? err.message : /UNIQUE/.test(err.message) ? 'A trip with that code already exists' : null;
       if (!msg) throw err;
@@ -286,10 +287,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       const soldK = db.prepare('SELECT kennel_label, kennel_size FROM booking_dogs WHERE trip_id = ? AND active = 1').all(trip.id);
       const lostK = soldK.filter(k => kennels.get(k.kennel_label) !== k.kennel_size).map(k => k.kennel_label);
       if (lostK.length) throw new B.BookingError(`That kennel layout would change sold kennels: ${lostK.join(', ')}`);
-      db.prepare(`UPDATE trips SET title=?,origin=?,destination=?,pickup_point=?,depart_at=?,arrive_at=?,international=?,travel_direction=?,seat_rows=?,seat_letters=?,kennel_layout=?,
-        price_person_pence=?,price_kennel_small_pence=?,price_kennel_medium_pence=?,price_kennel_large_pence=?,status=?,notes=?,itinerary=? WHERE id=?`).run(
-        t.title, t.origin, t.destination, t.pickup_point || null, t.depart_at, t.arrive_at || null, t.international, t.travel_direction, t.seat_rows, t.seat_letters,
-        t.kennel_layout, t.price_person_pence, t.price_kennel_small_pence, t.price_kennel_medium_pence, t.price_kennel_large_pence, t.status, t.notes || null, t.itinerary, trip.id);
+      db.prepare(`UPDATE trips SET ${COLS.map(c => `${c} = ?`).join(', ')} WHERE id = ?`).run(...colValues(t), trip.id);
     } catch (err) {
       if (!(err instanceof B.BookingError)) throw err;
       return tripForm(res, { trip: { ...req.body, code: trip.code }, error: err.message });
@@ -300,7 +298,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
   r.get('/admin/trips/:code/manifest', (req, res) => {
     const trip = B.getTripByCode(db, req.params.code);
     if (!trip) return res.status(404).send(page('Not found', html`<h1>Trip not found</h1>`));
-    const pax = db.prepare(`SELECT p.*, b.reference, b.status, b.customer_phone
+    const pax = db.prepare(`SELECT p.*, b.reference, b.status, b.customer_phone, b.from_stop, b.to_stop, b.journey
       FROM booking_passengers p JOIN bookings b ON b.id = p.booking_id
       WHERE p.trip_id = ? AND p.active = 1 ORDER BY CAST(p.seat_label AS INTEGER), p.seat_label`).all(trip.id);
     const dogs = db.prepare(`SELECT * FROM booking_dogs WHERE trip_id = ? AND active = 1 ORDER BY CAST(substr(kennel_label, 2) AS INTEGER)`).all(trip.id);
@@ -313,8 +311,9 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       <p>${fmtDate(trip.depart_at)}, ${fmtTime(trip.depart_at)} · ${pax.length} passenger${pax.length === 1 ? '' : 's'} · ${dogs.length} dog${dogs.length === 1 ? '' : 's'} · ${checked} checked in</p>
       <p class="hint">Print this page for a paper manifest. Scan a boarding pass QR code with your phone camera to check a passenger in.</p>
       <h2>Upper deck: passengers</h2>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Seat</th><th>Passenger</th><th>Dogs</th><th>Booking</th><th>Phone</th><th>Checked in</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Seat</th><th>Passenger</th><th>Joins → leaves</th><th>Dogs</th><th>Booking</th><th>Phone</th><th>Checked in</th></tr></thead><tbody>
         ${pax.map(p => html`<tr><td>${p.seat_label}</td><td>${p.name}</td>
+          <td>${p.from_stop || trip.origin} → ${p.to_stop || trip.destination}${p.journey === 'half' ? raw(' <small>(half)</small>') : ''}</td>
           <td>${dogs.filter(d => d.passenger_id === p.id).map(d => html`<div>${d.name} → ${d.kennel_label}</div>`)}</td>
           <td><a href="/admin/bookings/${p.reference}">${p.reference}</a> ${badge(p.status)}</td><td>${p.customer_phone || ''}</td>
           <td>${p.checked_in_at ? fmtTime(p.checked_in_at) : '-'}</td></tr>`)}

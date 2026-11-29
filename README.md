@@ -22,6 +22,7 @@ ADMIN_PASSWORD=choose-one npm start   # http://localhost:3000
 npm test
 ```
 Booking details, settings and assumptions: `docs/booking.md`.
+Putting it live (Render): `docs/hosting.md`.
 
 ## Placeholders
 Every guess is wrapped in `<mark class="guess">` and shows highlighted on the site, with a banner explaining it. Find them all with:

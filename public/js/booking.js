@@ -3,8 +3,13 @@
 (function () {
   var form = document.getElementById('book-form');
   if (!form) return;
-  var perPerson = Number(form.dataset.person);
-  var kennel = { small: Number(form.dataset.small), medium: Number(form.dataset.medium), large: Number(form.dataset.large) };
+  var fares = JSON.parse(form.dataset.fares || '{}'), lastStop = Number(form.dataset.stops) - 1;
+  var fromSel = document.getElementById('from_stop'), toSel = document.getElementById('to_stop');
+  var fmt = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR' });
+  function journey() {
+    var f = Number(fromSel.selectedOptions[0].dataset.i), t = Number(toSel.selectedOptions[0].dataset.i);
+    return { kind: f === 0 && t === lastStop ? 'full' : 'half', ok: t > f };
+  }
   var sets = Array.prototype.slice.call(form.querySelectorAll('fieldset.passenger'));
   var active = 0;
 
@@ -14,21 +19,21 @@
     sets.forEach(function (fs, j) { fs.classList.toggle('active', j === i); });
   }
   function refresh() {
-    var chosen = {}, people = 0, dogFares = 0;
+    var chosen = {}, total = 0, j0 = journey(), f = fares[j0.kind];
     sets.forEach(function (fs) {
       var seat = q(fs, 'seat').value, name = q(fs, 'name').value.trim();
       if (seat) chosen[seat] = true;
       if (name || seat) {
-        people++;
-        for (var j = 0; j < 2; j++) {
-          var dn = q(fs, 'd' + j + '_name'), ds = q(fs, 'd' + j + '_size');
-          if (dn && dn.value.trim() && ds && kennel[ds.value]) dogFares += kennel[ds.value];
-        }
+        var dogs = 0;
+        for (var j = 0; j < 2; j++) { var dn = q(fs, 'd' + j + '_name'); if (dn && dn.value.trim()) dogs++; }
+        total += dogs === 0 ? f.single : f.pet + (dogs - 1) * f.extra;
       }
     });
+    document.getElementById('journey-kind').textContent = !j0.ok
+      ? 'Please choose a leaving stop after your joining stop.'
+      : j0.kind === 'full' ? 'Full journey' : 'Half journey: ' + fromSel.value + ' to ' + toSel.value;
     form.querySelectorAll('.seat[data-seat]').forEach(function (b) { b.classList.toggle('mine', !!chosen[b.dataset.seat]); });
-    var total = people * perPerson + dogFares;
-    document.getElementById('total').textContent = '£' + (total / 100).toFixed(2).replace(/\.00$/, '');
+    document.getElementById('total').textContent = fmt.format(total / 100).replace(/\.00$/, '');
   }
   sets.forEach(function (fs, i) {
     fs.addEventListener('focusin', function () { setActive(i); });

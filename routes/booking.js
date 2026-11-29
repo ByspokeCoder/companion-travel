@@ -50,7 +50,7 @@ function itineraryHtml(t) {
 }
 
 
-const money = B.poundsFromPence;
+const money = B.formatMoney;
 
 function seatMapHtml(map, { interactive = false, mine = new Set() } = {}) {
   return html`<div class="seatmap" aria-label="Seat map">
@@ -74,12 +74,21 @@ function kennelPanelHtml(trip, map, { detailed = false } = {}) {
   return html`<div class="kennels">
     <h3>Lower deck kennels</h3>
     <p class="hint">Each dog gets its own kennel, sized to fit. We assign kennel numbers when you book.</p>
-    <table class="tbl kennel-tbl"><thead><tr><th>Size</th><th>Price</th><th>Left</th></tr></thead><tbody>
-      ${B.DOG_SIZES.map(s => html`<tr><td>${B.SIZE_LABEL[s]}</td><td>${money(B.kennelPrice(trip, s))}</td>
+    <table class="tbl kennel-tbl"><thead><tr><th>Size</th><th>Left</th></tr></thead><tbody>
+      ${B.DOG_SIZES.map(s => html`<tr><td>${B.SIZE_LABEL[s]}</td>
         <td>${map.kennelsBySize[s].available} of ${map.kennelsBySize[s].total}</td></tr>`)}
     </tbody></table>
     ${detailed ? html`<div class="kennel-grid">${map.kennels.map(k => html`<span class="kennel k-${k.size}${k.available ? '' : ' taken'}" title="${k.label} ${k.size}${k.available ? '' : ' (taken)'}">${k.label}</span>`)}</div>` : ''}
   </div>`;
+}
+
+function faresTableHtml(trip) {
+  const full = B.fares(trip, 'full'), half = B.fares(trip, 'half');
+  return html`<table class="tbl fares-tbl"><thead><tr><th>Per passenger</th><th>Full journey</th><th>Half journey</th></tr></thead><tbody>
+    <tr><td>Travelling without a pet</td><td>${money(full.single)}</td><td>${money(half.single)}</td></tr>
+    <tr><td>Travelling with a pet</td><td>${money(full.pet)}</td><td>${money(half.pet)}</td></tr>
+    <tr><td>Each extra pet</td><td>${money(full.extra)}</td><td>${money(half.extra)}</td></tr>
+  </tbody></table>`;
 }
 
 function dogFields(i, j, v) {
@@ -131,6 +140,7 @@ function formToRequest(body) {
   return {
     customer: { name: body.customer_name || body.p0_name, email: body.customer_email, phone: body.customer_phone },
     payment_mode: body.payment_mode,
+    from_stop: body.from_stop, to_stop: body.to_stop,
     passengers,
   };
 }
@@ -145,8 +155,9 @@ function publicTrip(t, map) {
     code: t.code, title: t.title, origin: t.origin, destination: t.destination,
     pickup_point: t.pickup_point, depart_at: t.depart_at, arrive_at: t.arrive_at,
     international: !!t.international, travel_direction: t.travel_direction, notes: t.notes, itinerary: itin.parse(t.itinerary),
-    price_seat_pence: t.price_person_pence,
-    price_kennel_pence: Object.fromEntries(B.DOG_SIZES.map(s => [s, B.kennelPrice(t, s)])),
+    currency: B.CURRENCY,
+    fares_cents: { full: B.fares(t, 'full'), half: B.fares(t, 'half') },
+    boarding_points: B.boardingPoints(t),
     seats_total: map.total, seats_available: map.available,
     kennels: map.kennelsBySize,
   };
@@ -154,7 +165,8 @@ function publicTrip(t, map) {
 
 function publicBooking(b) {
   return {
-    reference: b.reference, status: b.status, payment_mode: b.payment_mode, total_pence: b.total_pence,
+    reference: b.reference, status: b.status, payment_mode: b.payment_mode, currency: B.CURRENCY, total_cents: b.total_cents,
+    journey: b.journey, from_stop: b.from_stop, to_stop: b.to_stop,
     hold_expires_at: b.hold_expires_at, trip: b.trip.code,
     passengers: b.passengers.map(p => ({
       name: p.name, seat: p.seat_label,
@@ -183,7 +195,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
           <div class="trip-title">${t.title}</div>
           <div class="trip-meta">${fmtDate(t.depart_at)} · departs ${fmtTime(t.depart_at)}${t.arrive_at ? ` · arrives ${fmtDate(t.arrive_at)}` : ''}</div>
           ${tripSummary(t) ? html`<div class="trip-meta">${tripSummary(t)}</div>` : ''}
-          <div class="trip-meta">Seat ${money(t.price_person_pence)} · kennel from ${money(t.price_kennel_small_pence)}</div>
+          <div class="trip-meta">From ${money(B.fares(t, 'full').single)} per passenger, ${money(B.fares(t, 'full').pet)} with a pet</div>
           <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} kennels left`}</div>
         </a>`)}
       </div>` }));
@@ -191,6 +203,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
 
   function tripPage(res, trip, { values = {}, error = null, status = 200 } = {}) {
     const map = B.seatMap(db, trip);
+    const points = B.boardingPoints(trip);
     const pay = values.payment_mode || 'pay_now';
     res.status(status).send(layout({ title: trip.title, body: html`
       <p><a href="/trips">← All trips</a></p>
@@ -201,9 +214,10 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
       ${trip.international ? html`<div class="alert alert-info">This trip crosses ${trip.travel_direction === 'to_gb' ? 'into the UK' : 'into the EU'}. Every dog needs a microchip, a rabies vaccination and a pet passport or Animal Health Certificate${trip.travel_direction === 'to_gb' ? ', plus a tapeworm treatment from a vet 1 to 5 days before arriving in the UK' : ''}. <a href="/documents">Upload documents</a> once you've booked.</div>` : ''}
+      <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
+        <p class="hint">A half journey joins or leaves at ${points.slice(1, -1).map(p => p.location).join(' or ')}.</p></section>
       <form method="post" action="/trips/${trip.code}/book" class="book-layout" id="book-form"
-            data-person="${trip.price_person_pence}" data-small="${trip.price_kennel_small_pence}"
-            data-medium="${trip.price_kennel_medium_pence}" data-large="${trip.price_kennel_large_pence}">
+            data-fares="${JSON.stringify({ full: B.fares(trip, 'full'), half: B.fares(trip, 'half') })}" data-stops="${points.length}">
         <div class="book-map">
           <h2>Choose seats</h2>
           <p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger, or use the seat lists.</p>
@@ -211,6 +225,18 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
           ${kennelPanelHtml(trip, map)}
         </div>
         <div class="book-form">
+          <fieldset class="card">
+            <legend>Your journey</legend>
+            <div class="grid2">
+              <label>Joining at<select name="from_stop" id="from_stop">
+                ${points.slice(0, -1).map((p, k) => html`<option value="${p.location}" data-i="${k}" ${(values.from_stop || points[0].location) === p.location ? raw('selected') : ''}>${p.location}, day ${p.day} at ${p.time}</option>`)}
+              </select></label>
+              <label>Leaving at<select name="to_stop" id="to_stop">
+                ${points.slice(1).map((p, k) => html`<option value="${p.location}" data-i="${k + 1}" ${(values.to_stop || points[points.length - 1].location) === p.location ? raw('selected') : ''}>${p.location}${p.arrival ? `, arriving day ${p.day} around ${p.time}` : `, day ${p.day} morning`}</option>`)}
+              </select></label>
+            </div>
+            <p class="hint" id="journey-kind">Full journey</p>
+          </fieldset>
           <h2>Who's travelling</h2>
           ${[0, 1].map(i => passengerFieldset(i, map, values))}
           <details class="more-pax" ${[2, 3, 4, 5].some(i => values[`p${i}_name`]) ? raw('open') : ''}>
@@ -228,7 +254,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
             <legend>Payment</legend>
             <label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay === 'pay_now' ? raw('checked') : ''}> Pay now and get your boarding passes straight away</label>
             <label class="radio"><input type="radio" name="payment_mode" value="reserve" ${pay === 'reserve' ? raw('checked') : ''}> Reserve now, pay within ${B.RESERVE_HOLD_HOURS} hours</label>
-            <p class="total">Total: <strong id="total">${money(0)}</strong> <span class="hint">${money(trip.price_person_pence)} per seat, plus a kennel for each dog. One way.</span></p>
+            <p class="total">Total: <strong id="total">${money(0)}</strong> <span class="hint">One way, per passenger: the fare with a pet covers one dog, and each extra dog is charged separately.</span></p>
             <button class="btn" type="submit">Continue</button>
           </fieldset>
         </div>
@@ -288,13 +314,14 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
       <p>${statusBadge(b)}</p>
       <p class="hint">Bookmark this page: it's your link to manage the booking and print boarding passes.</p>
       <div class="card">
-        <h2>${t.origin} → ${t.destination}</h2>
+        <h2>${b.from_stop || t.origin} → ${b.to_stop || t.destination}</h2>
+        ${b.journey === 'half' ? html`<p><span class="badge">Half journey</span> on the ${t.origin} to ${t.destination} trip</p>` : ''}
         <p>Departs ${fmtDate(t.depart_at)} at ${fmtTime(t.depart_at)}${t.pickup_point ? ` from ${t.pickup_point}` : ''}${t.arrive_at ? html`<br>Arrives ${fmtDate(t.arrive_at)} around ${fmtTime(t.arrive_at)}` : ''}${tripSummary(t) ? html`<br>${tripSummary(t)}` : ''}</p>
         <table class="tbl"><thead><tr><th>Passenger</th><th>Seat</th><th>Dogs and kennels</th></tr></thead><tbody>
           ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}</td>
             <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: kennel ${d.kennel_label}, ${d.kennel_size}</div>`) : '-'}</td></tr>`)}
         </tbody></table>
-        <p class="total">Total ${money(b.total_pence)}</p>
+        <p class="total">Total ${money(b.total_cents)}</p>
       </div>
       ${b.status === 'paid' ? html`
         <div class="card actions">
@@ -304,7 +331,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
       ${b.status === 'reserved' ? html`
         <div class="card">
           <p>Your seats are held until <strong>${fmtDateTime(b.hold_expires_at)}</strong>. Boarding passes are available once the booking is paid.</p>
-          ${pay ? html`<a class="btn" href="${pay}">Pay ${money(b.total_pence)} now</a>`
+          ${pay ? html`<a class="btn" href="${pay}">Pay ${money(b.total_cents)} now</a>`
                 : html`<p>We'll be in touch to take payment. Questions? <a href="/enquire?topic=booking">Send us a message</a> quoting ${b.reference}.</p>`}
           <p><a href="/documents">Upload your dog's travel documents</a> while you wait.</p>
         </div>` : ''}
@@ -330,8 +357,8 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
         <div class="card narrow">
           <div class="alert alert-info"><strong>Test checkout.</strong> No payment provider is connected yet, so no money is taken. This page stands in for Stripe or similar.</div>
           <p>Booking ${b.reference}: ${b.passengers.length} passenger(s), ${b.dogs.length} dog(s)</p>
-          <p class="total">Amount due ${money(b.total_pence)}</p>
-          <form method="post" action="/pay/${b.reference}?t=${b.access_token}"><button class="btn" type="submit">Pay ${money(b.total_pence)} (test)</button></form>
+          <p class="total">Amount due ${money(b.total_cents)}</p>
+          <form method="post" action="/pay/${b.reference}?t=${b.access_token}"><button class="btn" type="submit">Pay ${money(b.total_cents)} (test)</button></form>
           <p><a href="${manageUrl(b)}">Pay later instead</a> (seats held until ${fmtDateTime(b.hold_expires_at)})</p>
         </div>` }));
     });
