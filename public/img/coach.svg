@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" role="img" aria-labelledby="t d">
+  <title id="t">Cut-away of the Companion Travel double-deck coach</title>
+  <desc id="d">Owners sit on the upper deck. Dogs travel below in a climate-controlled kennel area with a Kennel Host.</desc>
+  <rect x="0" y="300" width="640" height="40" fill="#E4DDD0"/>
+  <rect x="30" y="30" width="580" height="260" rx="34" fill="#123F3A"/>
+  <rect x="44" y="44" width="552" height="232" rx="24" fill="#FBF7F0"/>
+  <line x1="44" y1="160" x2="596" y2="160" stroke="#123F3A" stroke-width="8"/>
+  <!-- upper deck seats -->
+  <g fill="#1D5C55">
+    <rect x="80" y="100" width="44" height="46" rx="8"/><rect x="150" y="100" width="44" height="46" rx="8"/>
+    <rect x="220" y="100" width="44" height="46" rx="8"/><rect x="290" y="100" width="44" height="46" rx="8"/>
+    <rect x="360" y="100" width="44" height="46" rx="8"/><rect x="430" y="100" width="44" height="46" rx="8"/>
+  </g>
+  <g fill="#E8A33D">
+    <circle cx="102" cy="84" r="12"/><circle cx="172" cy="84" r="12"/><circle cx="242" cy="84" r="12"/>
+    <circle cx="312" cy="84" r="12"/><circle cx="382" cy="84" r="12"/><circle cx="452" cy="84" r="12"/>
+  </g>
+  <!-- stairs -->
+  <g fill="#123F3A"><rect x="520" y="70" width="60" height="10"/><rect x="530" y="90" width="50" height="10"/><rect x="540" y="110" width="40" height="10"/><rect x="550" y="130" width="30" height="10"/></g>
+  <text x="70" y="70" font-family="Inter, sans-serif" font-size="15" font-weight="600" fill="#123F3A">Upper deck: you</text>
+  <!-- kennels -->
+  <g fill="none" stroke="#123F3A" stroke-width="4">
+    <rect x="70" y="190" width="88" height="66" rx="8"/><rect x="170" y="190" width="88" height="66" rx="8"/>
+    <rect x="270" y="190" width="88" height="66" rx="8"/><rect x="370" y="190" width="88" height="66" rx="8"/>
+  </g>
+  <g fill="#123F3A">
+    <!-- simple dogs -->
+    <g transform="translate(92 220)"><ellipse cx="22" cy="18" rx="22" ry="12"/><circle cx="44" cy="6" r="10"/><rect x="2" y="24" width="6" height="12"/><rect x="34" y="24" width="6" height="12"/></g>
+    <g transform="translate(196 226) scale(.8)"><ellipse cx="22" cy="18" rx="22" ry="12"/><circle cx="44" cy="6" r="10"/><rect x="2" y="24" width="6" height="12"/><rect x="34" y="24" width="6" height="12"/></g>
+    <g transform="translate(288 214) scale(1.15)"><ellipse cx="22" cy="18" rx="22" ry="12"/><circle cx="44" cy="6" r="10"/><rect x="2" y="24" width="6" height="12"/><rect x="34" y="24" width="6" height="12"/></g>
+    <g transform="translate(396 224) scale(.9)"><ellipse cx="22" cy="18" rx="22" ry="12"/><circle cx="44" cy="6" r="10"/><rect x="2" y="24" width="6" height="12"/><rect x="34" y="24" width="6" height="12"/></g>
+  </g>
+  <!-- host -->
+  <circle cx="512" cy="200" r="12" fill="#E8A33D"/><rect x="498" y="214" width="28" height="44" rx="8" fill="#E8A33D"/>
+  <text x="70" y="182" font-family="Inter, sans-serif" font-size="15" font-weight="600" fill="#123F3A">Lower deck: climate-controlled kennels</text>
+  <!-- wheels -->
+  <circle cx="140" cy="296" r="30" fill="#22302E"/><circle cx="140" cy="296" r="12" fill="#E4DDD0"/>
+  <circle cx="500" cy="296" r="30" fill="#22302E"/><circle cx="500" cy="296" r="12" fill="#E4DDD0"/>
+</svg>
