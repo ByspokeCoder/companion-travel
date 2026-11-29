@@ -257,5 +257,12 @@ test('documentStatus clears a booking only when every pet has every document app
     assert.equal(status('to_eu').cleared, true); // tapeworm only applies entering the UK
     await post(`${base}/admin/documents/${ids[2]}/review`, { decision: 'approved' }, admin);
     assert.equal(status('to_gb').cleared, true);
+
+    // A passenger travelling without a pet is always cleared.
+    db.exec(`INSERT INTO bookings (id, reference, customer_name, customer_email, status) VALUES (9,'CT-NOPET1','Kim','kim@example.com','paid')`);
+    const solo = db.prepare('SELECT * FROM bookings WHERE id = 9').get();
+    assert.equal(createRouter({ db, uploadDir: env.uploadDir, secret: 's', travelDirection: () => 'to_gb', notify() {} }).documentStatus(solo).cleared, true);
+    const c2 = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-NOPET1', email: 'kim@example.com' }));
+    assert.match(await (await fetch(`${base}/documents/booking`, { headers: { cookie: c2 } })).text(), /no pets on this booking/);
   } finally { env.server.close(); }
 });

@@ -11,9 +11,9 @@ function petsFor(db, bookingId) {
 
 // For each pet, the best status among the documents that satisfy each
 // requirement. A document uploaded without a specific pet counts for every pet.
+// A booking with no pets (a passenger travelling alone) has nothing to check.
 function checklist(pets, docs, direction) {
-  const targets = pets.length ? pets : [{ id: null, name: 'Your pet' }];
-  return targets.map((pet) => ({
+  return pets.map((pet) => ({
     pet,
     items: requirementsFor(direction, pet.species).map((r) => {
       const best = docs.filter((d) => r.accepts.includes(d.doc_type) && (d.booking_dog_id == null || d.booking_dog_id === pet.id))

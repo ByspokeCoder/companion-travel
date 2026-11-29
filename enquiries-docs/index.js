@@ -176,7 +176,9 @@ module.exports = function createEnquiriesDocsRouter({
         <form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form></div>
       ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
       <h2>What we still need</h2>
-      ${direction === 'domestic'
+      ${!dogs.length
+        ? '<p class="muted">There are no pets on this booking, so no documents are needed.</p>'
+        : direction === 'domestic'
         ? '<p class="muted">This trip stays within one country, so no travel documents are needed. You can still upload anything you would like us to see, such as a vet letter.</p>'
         : `<p class="muted">${direction === 'to_eu' ? 'You are travelling from the UK to Spain through France.' : 'You are travelling from Spain to the UK through France.'}
         Because you are crossing borders, every pet needs the documents below. A pet passport usually covers the microchip and rabies vaccination too,
