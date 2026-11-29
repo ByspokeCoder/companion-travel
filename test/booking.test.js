@@ -293,15 +293,19 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   const me = browser(base);
 
   // Step 1: search by stops and date
+  // Search goes straight to the one-page booking form with the stops filled in
   let res = await me.get('/book?from=Pe%C3%B1%C3%ADscola&to=Maidstone&date=2027-06-01');
   let text = await res.text();
-  assert.match(text, /1 journey from Peñíscola to Maidstone/);
-  assert.match(text, /8 stops/);
-  assert.match(text, new RegExp(`/trips/${TRIP}\\?from=Pe%C3%B1%C3%ADscola&to=Maidstone`));
+  assert.match(text, /<option value="Peñíscola" data-i="4" selected>/);
+  assert.match(text, /<option value="Maidstone" data-i="12" selected>/);
+  assert.match(text, /\+ Add another passenger/);
+  assert.match(text, /\+ Add a pet/);
   res = await me.get('/book?from=malaga&to=Peniscola');
-  assert.match(await res.text(), /1 journey from Malaga to Peñíscola/);
+  assert.match(await res.text(), /<option value="Peñíscola" data-i="4" selected>/);
+  res = await me.get('/book');
+  assert.match(await res.text(), /id="book-form"/);
   res = await me.get('/book?from=Maidstone&to=Malaga');
-  assert.match(await res.text(), /MAI-MAL-2027-06-08/);
+  assert.match(await res.text(), /action="\/trips\/MAI-MAL-2027-06-08\/book"/);
   res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
   assert.match(await res.text(), /No journeys found/);
   res = await me.get(`/trips/${TRIP}?from=Pe%C3%B1%C3%ADscola&to=Maidstone`);

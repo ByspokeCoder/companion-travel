@@ -72,6 +72,42 @@
       refresh();
     });
   });
+  // "+" buttons: show the next passenger or pet; "Remove" clears and hides it again.
+  function clear(el) { el.querySelectorAll('input, select').forEach(function (x) { if (x.tagName === 'SELECT') x.selectedIndex = 0; else x.value = ''; }); }
+  function syncButtons() {
+    var shown = sets.filter(function (fs) { return !fs.hidden; }).length;
+    var addPax = document.getElementById('add-pax');
+    if (addPax) addPax.hidden = shown >= sets.length;
+    sets.forEach(function (fs) {
+      var slots = Array.prototype.slice.call(fs.querySelectorAll('.pet-slot'));
+      var open = slots.filter(function (s) { return !s.hidden; }).length;
+      var add = fs.querySelector('.add-pet');
+      add.hidden = open >= slots.length;
+      add.textContent = open ? '+ Add another pet' : '+ Add a pet';
+    });
+  }
+  var addPaxBtn = document.getElementById('add-pax');
+  if (addPaxBtn) addPaxBtn.addEventListener('click', function () {
+    var next = sets.filter(function (fs) { return fs.hidden; })[0];
+    if (!next) return;
+    next.hidden = false; setActive(sets.indexOf(next)); q(next, 'name').focus(); syncButtons();
+  });
+  form.addEventListener('click', function (e) {
+    var t = e.target;
+    if (t.classList.contains('add-pet')) {
+      var slot = t.closest('fieldset').querySelector('.pet-slot[hidden]');
+      if (slot) { slot.hidden = false; slot.querySelector('input').focus(); }
+    } else if (t.classList.contains('remove-pet')) {
+      var ps = t.closest('.pet-slot'); clear(ps); ps.hidden = true;
+    } else if (t.classList.contains('remove-pax')) {
+      var fs = t.closest('fieldset'); clear(fs); fs.querySelectorAll('.pet-slot').forEach(function (x) { x.hidden = true; }); fs.hidden = true; setActive(0);
+    } else return;
+    syncButtons(); refresh();
+  });
+  // Choosing another coach (e.g. the return trip) opens its booking page.
+  var pick = document.getElementById('trip_pick');
+  if (pick) pick.addEventListener('change', function () { location.href = '/trips/' + encodeURIComponent(pick.value); });
   setActive(0);
+  syncButtons();
   refresh();
 })();

@@ -52,7 +52,7 @@ legend { font-weight: 600; color: var(--bk-ink); padding: 0 6px; }
 
 /* Booking form layout */
 .book-grid { display: grid; gap: 24px; grid-template-columns: 1fr; align-items: start; }
-@media (min-width: 960px) { .book-grid { grid-template-columns: 360px 1fr; } .book-map { position: sticky; top: 16px; } }
+@media (min-width: 960px) { .book-grid { grid-template-columns: 1fr 360px; } .book-map { position: sticky; top: 16px; } }
 fieldset.passenger.active { border-color: var(--bk-accent); box-shadow: 0 0 0 2px rgba(232,163,61,.35); }
 details.dog summary { cursor: pointer; color: var(--bk-ink-2); font-weight: 500; margin-bottom: 10px; }
 
@@ -199,3 +199,13 @@ ul.plain li { padding: 4px 0; border-bottom: 1px solid var(--bk-line); }
 .confirm-hero .ref { font-size: 1.3rem; letter-spacing: .04em; color: var(--bk-ink); }
 .next-steps li { margin-bottom: 8px; }
 .alert-ok { background: #DDF1E6; border-color: #A9D8BD; color: #155E3A; }
+
+/* One-page booking form: + buttons for passengers and pets */
+.slot-head { display: flex; justify-content: space-between; align-items: center; }
+button.link { background: none; border: 0; padding: 0; color: var(--bk-ink-2); text-decoration: underline; cursor: pointer; font: inherit; font-size: .9rem; }
+fieldset.passenger { position: relative; }
+.remove-pax { position: absolute; top: 14px; right: 18px; }
+.add-pet { margin-top: 10px; }
+.add-pax { margin-bottom: 6px; }
+.btn-small { padding: 7px 14px; font-size: .9rem; }
+[hidden] { display: none !important; }

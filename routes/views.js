@@ -86,7 +86,7 @@ function bookingCardHtml(b, docs) {
   </a>`;
 }
 
-const STEPS = ['Journey', 'Tickets and seats', 'Payment', 'Confirmation'];
+const STEPS = ['Your booking', 'Payment', 'Confirmation'];
 /** Step indicator for the booking flow; `current` counts from 1. */
 function stepsHtml(current) {
   return html`<ol class="progress-steps" aria-label="Booking steps">
