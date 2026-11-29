@@ -156,9 +156,19 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   res = await fetch(`${base}/booking/${ref}/boarding-pass.pdf?t=${token}`);
   assert.equal(res.status, 403);
 
-  res = await post(`${base}${payUrl}`, {});
+  // Test card checkout: real-looking numbers are refused, the decline card is declined
+  res = await post(`${base}${payUrl}`, { card_name: 'Sam', card_number: '5555 5555 5555 4444', card_expiry: '12/30', card_cvc: '123' });
+  assert.equal(res.status, 402);
+  assert.match(await res.text(), /test card 4242/);
+  res = await post(`${base}${payUrl}`, { card_name: 'Sam', card_number: '4000 0000 0000 0002', card_expiry: '12/30', card_cvc: '123' });
+  assert.equal(res.status, 402);
+  assert.match(await res.text(), /declined/);
+  res = await post(`${base}${payUrl}`, { card_name: 'Sam', card_number: '4242 4242 4242 4242', card_expiry: '12/30', card_cvc: '123' });
   assert.equal(res.status, 303);
+  assert.match(res.headers.get('location'), /\/confirmed\?t=/);
   res = await fetch(`${base}${res.headers.get('location')}`);
+  assert.match(await res.text(), /Booking confirmed/);
+  res = await fetch(`${base}/booking/${ref}?t=${token}`);
   const paidPage = await res.text();
   assert.match(paidPage, /Paid and confirmed/);
 
@@ -236,6 +246,145 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   assert.match(await res.text(), /Already checked in/);
   res = await fetch(`${base}/admin/checkin/1.forged`, { headers: adminHeaders(cookie) });
   assert.equal(res.status, 404);
+});
+
+// A tiny cookie jar, so a test can act as one browser.
+function browser(base) {
+  const jar = new Map();
+  const keep = (res) => { for (const c of res.headers.getSetCookie()) { const [kv] = c.split(';'); const i = kv.indexOf('='); const v = kv.slice(i + 1); if (v) jar.set(kv.slice(0, i), v); else jar.delete(kv.slice(0, i)); } return res; };
+  const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  return {
+    jar,
+    get: async (url) => keep(await fetch(base + url, { redirect: 'manual', headers: { cookie: cookie() } })),
+    post: async (url, body, headers = {}) => keep(await fetch(base + url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookie(), ...headers }, body: new URLSearchParams(body) })),
+  };
+}
+const approveAll = (db, ref) => {
+  const { id } = db.prepare('SELECT id FROM bookings WHERE reference = ?').get(ref);
+  const ins = db.prepare(`INSERT INTO pet_documents (booking_id, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, status)
+    VALUES (?, ?, 'x.pdf', ?, 'application/pdf', 1, 'x', 'approved')`);
+  for (const type of ['pet_passport', 'rabies_vaccination', 'microchip_record', 'health_certificate', 'declaration', 'tapeworm_treatment']) ins.run(id, type, `${ref}-${type}-${Math.random()}`);
+};
+const card = { card_name: 'Test', card_number: '4242424242424242', card_expiry: '12/30', card_cvc: '123' };
+
+test('search, book with a new account, pay by test card, My account', async (t) => {
+  const { db, base, close } = await startServer();
+  t.after(close);
+  const hasDocs = fs.existsSync(path.join(__dirname, '..', 'enquiries-docs'));
+  const me = browser(base);
+
+  // Step 1: search by stops and date
+  let res = await me.get('/book?from=Pe%C3%B1%C3%ADscola&to=Maidstone&date=2027-06-01');
+  let text = await res.text();
+  assert.match(text, /1 journey from Peñíscola to Maidstone/);
+  assert.match(text, /Half journey/);
+  assert.match(text, new RegExp(`/trips/${TRIP}\\?from=Pe%C3%B1%C3%ADscola&to=Maidstone`));
+  res = await me.get('/book?from=Maidstone&to=Malaga');
+  assert.match(await res.text(), /MAI-MAL-2027-06-08/);
+  res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
+  assert.match(await res.text(), /No journeys found/);
+  res = await me.get(`/trips/${TRIP}?from=Pe%C3%B1%C3%ADscola&to=Maidstone`);
+  assert.match(await res.text(), /<option value="Peñíscola" data-i="1" selected>/);
+
+  // Step 2: tickets and seats, creating an account on the way
+  const form = { p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', p0_d0_weight_kg: '8',
+    from_stop: 'Peñíscola', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create' };
+  res = await me.post(`/trips/${TRIP}/book`, { ...form, account_password: 'short' });
+  assert.equal(res.status, 400);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings').get().n, 0, 'no booking left behind by a bad password');
+  res = await me.post(`/trips/${TRIP}/book`, { ...form, account_password: 'correct horse' });
+  assert.equal(res.status, 303);
+  assert.ok(me.jar.has('ct_account'));
+  const payUrl = res.headers.get('location');
+  const [, ref] = /\/pay\/(CT-\w+)\?/.exec(payUrl);
+  assert.equal(db.prepare('SELECT total_cents FROM bookings WHERE reference = ?').get(ref).total_cents, 80000); // half journey, small pet
+
+  // Step 3: test card; step 4: confirmation
+  res = await me.post(payUrl, card);
+  assert.equal(res.status, 303);
+  res = await me.get(res.headers.get('location'));
+  text = await res.text();
+  assert.match(text, /Booking confirmed/);
+  assert.doesNotMatch(text, /Save this booking to an account/); // already signed in
+
+  // My account lists it, with documents still needed
+  res = await me.get('/account');
+  text = await res.text();
+  assert.match(text, /Signed in as <strong>Kim Lee<\/strong>/);
+  assert.match(text, new RegExp(ref));
+  res = await me.get(`/account/bookings/${ref}`);
+  text = await res.text();
+  assert.match(text, /Boarding passes/);
+  if (hasDocs) {
+    assert.doesNotMatch(text, /boarding-pass\.pdf/);
+    res = await me.get(`/account/bookings/${ref}/boarding-pass.pdf`);
+    assert.equal(res.status, 303);
+    approveAll(db, ref);
+    res = await me.get(`/account/bookings/${ref}`);
+    assert.match(await res.text(), /boarding-pass\.pdf/);
+  }
+  res = await me.get(`/account/bookings/${ref}/boarding-pass.pdf`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/pdf');
+
+  // Sign out, then back in (wrong password first); ?next can't leave the site
+  res = await me.post('/account/signout', {});
+  assert.equal(res.status, 303);
+  res = await me.get(`/account/bookings/${ref}`);
+  assert.equal(res.status, 303);
+  assert.match(res.headers.get('location'), /^\/account\/signin\?next=/);
+  res = await me.post('/account/signin', { email: 'KIM@example.com', password: 'wrong password', next: '/account' });
+  assert.equal(res.status, 401);
+  res = await me.post('/account/signin', { email: 'KIM@example.com', password: 'correct horse', next: '//evil.example/x' });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/account');
+  res = await me.post('/account/register', { name: 'Kim', email: 'kim@example.com', password: 'another one' });
+  assert.equal(res.status, 409);
+
+  // Another website can't post to the account forms
+  res = await me.post('/account/signout', {}, { origin: 'http://evil.example' });
+  assert.equal(res.status, 403);
+});
+
+test('guest booking shows in My account on the same device only, and can be saved to an account', async (t) => {
+  const { db, base, close } = await startServer();
+  t.after(close);
+  const guest = browser(base), other = browser(base);
+  let res = await guest.post(`/trips/${TRIP}/book`, { p0_name: 'Ana Ruiz', p0_seat: '6B', customer_email: 'ana@example.com', payment_mode: 'reserve', account_mode: 'guest' });
+  assert.equal(res.status, 303);
+  assert.match(res.headers.get('location'), /\/confirmed\?t=/);
+  assert.ok(guest.jar.has('ct_guest'));
+  assert.ok(!guest.jar.has('ct_account'));
+  const ref = /\/booking\/(CT-\w+)\//.exec(res.headers.get('location'))[1];
+  res = await guest.get(res.headers.get('location'));
+  let text = await res.text();
+  assert.match(text, /Seats reserved/);
+  assert.match(text, /Save this booking to an account/);
+
+  res = await guest.get('/account');
+  text = await res.text();
+  assert.match(text, /guest booking on this device/);
+  assert.match(text, new RegExp(ref));
+  res = await guest.get(`/account/bookings/${ref}`);
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Pay €500 now/);
+
+  // A different browser can't see it without the reference and email
+  res = await other.get(`/account/bookings/${ref}`);
+  assert.equal(res.status, 303);
+  res = await other.post('/account/find', { reference: ref, email: 'wrong@example.com' });
+  assert.equal(res.status, 404);
+  res = await other.post('/account/find', { reference: ref.toLowerCase(), email: 'ANA@example.com' });
+  assert.equal(res.status, 303);
+  res = await other.get(`/account/bookings/${ref}`);
+  assert.equal(res.status, 200);
+
+  // Saving to an account links the guest booking
+  res = await guest.post('/account/register', { name: 'Ana Ruiz', email: 'ana@example.com', password: 'ana password', next: `/account/bookings/${ref}` });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), `/account/bookings/${ref}`);
+  const row = db.prepare('SELECT b.customer_id, c.email FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE b.reference = ?').get(ref);
+  assert.equal(row.email, 'ana@example.com');
 });
 
 test('JSON API creates bookings', async (t) => {

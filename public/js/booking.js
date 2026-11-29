@@ -32,6 +32,11 @@
         total += dogs === 0 ? f.single : (heaviest > 20 ? f.petLarge : f.petSmall) + (dogs - 1) * f.extra;
       }
     });
+    var notices = document.getElementById('docs-notices');
+    if (notices) {
+      var dir = (JSON.parse(notices.dataset.legs || '{}'))[fromSel.value + '|' + toSel.value];
+      notices.querySelectorAll('[data-for]').forEach(function (n) { n.hidden = n.dataset.for !== dir; });
+    }
     document.getElementById('journey-kind').textContent = !j0.ok
       ? 'Please choose a leaving stop after your joining stop.'
       : j0.kind === 'full' ? 'Full journey' : 'Half journey: ' + fromSel.value + ' to ' + toSel.value;

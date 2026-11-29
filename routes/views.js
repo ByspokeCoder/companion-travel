@@ -1,0 +1,97 @@
+'use strict';
+// Page fragments shared by the booking pages and My account.
+
+const B = require('../lib/booking');
+const itin = require('../lib/itinerary');
+const { html, raw, fmtDate, fmtTime } = require('../lib/html');
+
+const money = B.formatMoney;
+
+function statusBadge(b) {
+  const label = { reserved: 'Reserved, awaiting payment', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status];
+  return html`<span class="badge badge-${b.status}">${label}</span>`;
+}
+
+/** "3 days, overnight in Peñíscola and Clermont-Ferrand" */
+function tripSummary(t) {
+  const days = itin.parse(t.itinerary);
+  if (days.length < 2) return '';
+  return `${days.length} days, overnight in ${itin.overnights(days).join(' and ')}`;
+}
+
+/** The booking's own stops with their times, e.g. Peñíscola day 2 at 08:00. */
+function legTimes(b) {
+  const pts = B.boardingPoints(b.trip);
+  const find = (name) => pts.find(p => p.location === name);
+  return { from: find(b.from_stop || b.trip.origin), to: find(b.to_stop || b.trip.destination) };
+}
+function dayDate(t, n) {
+  const d = new Date(t.depart_at);
+  if (isNaN(d)) return '';
+  d.setDate(d.getDate() + n - 1);
+  return fmtDate(d.toISOString().slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function bookingSummaryHtml(b) {
+  const t = b.trip, leg = legTimes(b);
+  return html`<div class="card">
+    <h2>${b.from_stop || t.origin} → ${b.to_stop || t.destination}</h2>
+    ${b.journey === 'half' ? html`<p><span class="badge">Half journey</span> on the ${t.origin} to ${t.destination} coach</p>` : ''}
+    <p>${leg.from ? `Departs ${dayDate(t, leg.from.day)} at ${leg.from.time}` : `Departs ${fmtDate(t.depart_at)} at ${fmtTime(t.depart_at)}`}${b.from_stop === t.origin && t.pickup_point ? ` from ${t.pickup_point}` : ''}
+      ${leg.to ? html`<br>Arrives ${dayDate(t, leg.to.day)} around ${leg.to.time}` : ''}
+      ${tripSummary(t) && b.journey === 'full' ? html`<br>${tripSummary(t)}` : ''}</p>
+    <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and kennels</th></tr></thead><tbody>
+      ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}</td>
+        <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: kennel ${d.kennel_label}, ${d.kennel_size}</div>`) : '-'}</td></tr>`)}
+    </tbody></table></div>
+    <p class="total">Total ${money(b.total_cents)}</p>
+  </div>`;
+}
+
+const DOC_BADGE = { approved: 'Approved', pending: 'Being checked', rejected: 'Please re-upload', missing: 'Needed' };
+
+function documentsCardHtml(docs, action = null) {
+  if (!docs.enforced || !docs.pets.length) return '';
+  return html`<div class="card">
+    <h2>Pet documents</h2>
+    <p>${docs.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
+    ${docs.pets.map(({ pet, items }) => html`<h3>${pet.name}</h3><ul class="doc-list">
+      ${items.map(i => html`<li><span>${i.label}</span> <span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${DOC_BADGE[i.status]}</span></li>`)}
+    </ul>`)}
+    ${docs.ok ? '' : action || html`<a class="btn" href="/documents">Upload documents</a>`}
+  </div>`;
+}
+
+/** Opens the documents upload page for this booking without retyping the reference. */
+function uploadButtonHtml(b) {
+  return html`<form method="post" action="/documents/lookup" class="inline">
+    <input type="hidden" name="reference" value="${b.reference}"><input type="hidden" name="email" value="${b.customer_email}">
+    <button class="btn" type="submit">Upload documents</button></form>`;
+}
+
+function docsShort(docs) {
+  if (!docs.enforced || !docs.pets.length) return '';
+  if (docs.ok) return 'Documents approved';
+  const needed = docs.missing.filter(m => m.status === 'missing' || m.status === 'rejected').length;
+  return needed ? `${needed} document${needed === 1 ? '' : 's'} needed` : 'Documents being checked';
+}
+
+function bookingCardHtml(b, docs) {
+  const t = b.trip, d = docsShort(docs);
+  return html`<a class="card trip-card booking-card" href="/account/bookings/${b.reference}">
+    <div class="trip-route">${b.from_stop || t.origin} <span>→</span> ${b.to_stop || t.destination}</div>
+    <div class="trip-meta">${fmtDate(t.depart_at)} · ${b.reference} · ${b.passengers.length} passenger${b.passengers.length === 1 ? '' : 's'}${b.dogs.length ? `, ${b.dogs.length} pet${b.dogs.length === 1 ? '' : 's'}` : ''}</div>
+    <div class="booking-card-status">${statusBadge(b)}${d && b.status !== 'cancelled' ? html` <span class="badge ${docs.ok ? 'badge-approved' : 'badge-pending'}">${d}</span>` : ''}
+      ${b.status === 'paid' && docs.ok ? raw(' <span class="badge badge-paid">Boarding passes ready</span>') : ''}</div>
+  </a>`;
+}
+
+const STEPS = ['Journey', 'Tickets and seats', 'Payment', 'Confirmation'];
+/** Step indicator for the booking flow; `current` counts from 1. */
+function stepsHtml(current) {
+  return html`<ol class="progress-steps" aria-label="Booking steps">
+    ${STEPS.map((s, i) => html`<li class="${i + 1 < current ? 'done' : i + 1 === current ? 'now' : ''}" ${i + 1 === current ? raw('aria-current="step"') : ''}><span>${i + 1}</span> ${s}</li>`)}
+  </ol>`;
+}
+
+module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, documentsCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };
