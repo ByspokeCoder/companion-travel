@@ -1,5 +1,5 @@
 # Publishes the static marketing pages in public/ to GitHub Pages on every push to main.
-# Booking, enquiries and uploads need the Node server, so they won't work on Pages.
+# Booking, enquiries and uploads need the Node server; on Pages, public/demo/ simulates the booking flow in the browser.
 name: Deploy marketing site to GitHub Pages
 on:
   push:

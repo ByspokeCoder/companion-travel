@@ -1,4 +1,5 @@
-// Home page journey search: hands off to the booking server at /book?from=&to=&date=.
+// Home page journey search: hands off to the booking server at /book?from=&to=&date=,
+// or to the in-browser booking demo (demo/) on the static GitHub Pages site.
 (function () {
   var form = document.getElementById('book-search');
   if (!form) return;
@@ -15,10 +16,13 @@
     if (from.value && from.value === to.value) {
       e.preventDefault(); say('Please choose two different stops.'); return;
     }
-    // The static preview on GitHub Pages has no booking server behind it.
-    if (/\.github\.io$/.test(location.hostname)) {
+    // The static site on GitHub Pages has no booking server behind it, so it opens
+    // the booking demo, which runs the same steps in the browser.
+    if (/\.github\.io$/.test(location.hostname) || location.protocol === 'file:') {
       e.preventDefault();
-      say('Online booking opens soon. Journeys run from 1 June 2027.');
+      var q = 'from=' + encodeURIComponent(from.value) + '&to=' + encodeURIComponent(to.value) +
+        '&date=' + encodeURIComponent((form.elements.date && form.elements.date.value) || '');
+      location.href = 'demo/#/book?' + q;
     }
   });
   from.addEventListener('change', function () { say(''); });

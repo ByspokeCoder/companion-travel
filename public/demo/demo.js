@@ -1,0 +1,602 @@
+// Companion Travel booking, simulated entirely in the browser for the static site
+// (GitHub Pages has no server). Mirrors the real booking server's rules: route and
+// stops, fares scaled by stops travelled, seats and kennels, pet document rules,
+// accounts or guest, test card payment, My account and boarding passes.
+// Everything is stored in this browser's localStorage; nothing is sent anywhere.
+(function () {
+  'use strict';
+
+  // ---------- Helpers ----------
+  const app = document.getElementById('app');
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = (cents) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR' }).format(cents / 100).replace(/\.00$/, '');
+  const key = (s) => String(s || '').trim().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const fmtDate = (iso, opts) => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', opts || { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  // Re-render even when the address doesn't change (e.g. signing out on My account).
+  const go = (path) => { if (location.hash === '#' + path) route(); else location.hash = '#' + path; };
+
+  // ---------- The route (same as the server's seed trips) ----------
+  const TIMES = ['08:00', '10:00', '12:30', '15:30', '18:00'];
+  const ACTS = ['Depart', 'Animal welfare stop', 'Lunch', 'Animal welfare stop', 'Overnight stay, pet-friendly hotel'];
+  const SOUTH = [
+    ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peñíscola'],
+    ['Peñíscola', 'Barcelona', 'Perpignan', 'La Canourgue', 'Clermont-Ferrand'],
+    ['Clermont-Ferrand', 'Bourges', 'Versailles', 'Calais', 'Maidstone'],
+  ];
+  const buildDays = (byDay) => byDay.map((places, i) => ({ day: i + 1, stops: places.map((location, j) => ({ time: TIMES[j], location, activity: j === places.length - 1 && i === byDay.length - 1 ? 'Arrive' : ACTS[j] })) }));
+  const TRIPS = [
+    { code: 'MAL-MAI-2027-06-01', origin: 'Malaga', destination: 'Maidstone', date: '2027-06-01', days: buildDays(SOUTH) },
+    { code: 'MAI-MAL-2027-06-08', origin: 'Maidstone', destination: 'Malaga', date: '2027-06-08', days: buildDays(SOUTH.slice().reverse().map((d) => d.slice().reverse())) },
+  ];
+  const tripBy = (code) => TRIPS.find((t) => t.code === code);
+
+  /** Every stop; an overnight town is one stop (arrive 18:00, board again 08:00). */
+  function points(trip) {
+    const pts = [];
+    trip.days.forEach((d) => d.stops.forEach((s, i) => {
+      const prev = pts[pts.length - 1];
+      if (i === 0 && prev && prev.location === s.location) { prev.day = d.day; prev.time = s.time; return; }
+      pts.push({ location: s.location, day: d.day, time: s.time, arriveDay: d.day, arriveTime: s.time });
+    }));
+    return pts;
+  }
+  const dayDate = (trip, n) => fmtDate(addDays(trip.date, n - 1), { weekday: 'short', day: 'numeric', month: 'short' });
+  const canonStop = (trip, v) => (points(trip).find((p) => key(p.location) === key(v)) || {}).location;
+  const allStops = () => { const s = []; TRIPS.forEach((t) => points(t).forEach((p) => { if (!s.includes(p.location)) s.push(p.location); })); return s; };
+
+  // ---------- Fares (cents): whole way, down to one stop, equal steps per stop ----------
+  const FULL = { single: 50000, petLarge: 150000, petSmall: 130000, extra: 60000 };
+  const MIN = { single: 10000, petLarge: 30000, petSmall: 26000, extra: 12000 };
+  function faresFor(stops, total) {
+    if (stops >= total) return FULL;
+    const r = Math.max(0, stops - 1) / (total - 1), f = {};
+    Object.keys(FULL).forEach((k) => { f[k] = Math.round((MIN[k] + (FULL[k] - MIN[k]) * r) / 1000) * 1000; });
+    return f;
+  }
+  const passengerFare = (f, pets) => {
+    if (!pets.length) return f.single;
+    const heaviest = Math.max.apply(null, pets.map((p) => Number(p.weight) || 0));
+    return (heaviest > 20 ? f.petLarge : f.petSmall) + (pets.length - 1) * f.extra;
+  };
+
+  // ---------- Coach: seats upstairs, kennels downstairs ----------
+  const ROWS = 8, LETTERS = ['A', 'B', '-', 'C', 'D'];
+  const KENNELS = [].concat(
+    Array.from({ length: 6 }, (_, i) => ({ label: 'K' + (i + 1), size: 'small' })),
+    Array.from({ length: 6 }, (_, i) => ({ label: 'K' + (i + 7), size: 'medium' })),
+    Array.from({ length: 4 }, (_, i) => ({ label: 'K' + (i + 13), size: 'large' })));
+  const SIZES = ['small', 'medium', 'large'];
+  const sizeFor = (kg) => (kg < 10 ? 'small' : kg <= 25 ? 'medium' : 'large');
+  // A few seats already sold, so the demo coach looks like a real one.
+  const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '2D', '5A', '7C'], kennels: ['K1', 'K7', 'K13'] }, 'MAI-MAL-2027-06-08': { seats: ['3A', '3B', '6D'], kennels: ['K2', 'K8'] } };
+
+  // ---------- Pet document rules (same as the documents module) ----------
+  const COUNTRY = { malaga: 'ES', almeria: 'ES', murcia: 'ES', valencia: 'ES', peniscola: 'ES', barcelona: 'ES', perpignan: 'FR', 'la canourgue': 'FR', 'clermont-ferrand': 'FR', bourges: 'FR', versailles: 'FR', calais: 'FR', maidstone: 'GB' };
+  function legDirection(from, to) {
+    const a = COUNTRY[key(from)], b = COUNTRY[key(to)];
+    if (!a || !b || a === b) return 'domestic';
+    return b === 'GB' ? 'to_gb' : a === 'GB' ? 'to_eu' : 'eu_internal';
+  }
+  const DOC_TYPES = {
+    pet_passport: 'EU pet passport', health_certificate: 'Animal Health Certificate (AHC)', rabies_vaccination: 'Rabies vaccination record',
+    microchip_record: 'Microchip record', tapeworm_treatment: 'Tapeworm treatment', declaration: 'Signed declaration: not for sale and fit to travel', other: 'Other supporting document',
+  };
+  const BOTH = ['to_gb', 'to_eu'];
+  const REQS = [
+    { key: 'eu_passport', label: 'EU pet passport', dirs: ['eu_internal'], accepts: ['pet_passport'] },
+    { key: 'microchip', label: 'Microchip', dirs: BOTH.concat('eu_internal'), accepts: ['microchip_record', 'pet_passport', 'health_certificate'] },
+    { key: 'rabies_eu', label: 'Rabies vaccination', dirs: ['eu_internal'], accepts: ['pet_passport'] },
+    { key: 'rabies', label: 'Rabies vaccination', dirs: BOTH, accepts: ['rabies_vaccination', 'pet_passport', 'health_certificate'] },
+    { key: 'passport_or_ahc', label: 'EU pet passport or Animal Health Certificate', dirs: ['to_gb'], accepts: ['pet_passport', 'health_certificate'] },
+    { key: 'ahc', label: 'Animal Health Certificate (AHC)', dirs: ['to_eu'], accepts: ['health_certificate'] },
+    { key: 'tapeworm', label: 'Tapeworm treatment', dirs: ['to_gb'], species: ['dog'], accepts: ['tapeworm_treatment'] },
+    { key: 'declaration', label: 'Signed declaration', dirs: ['to_gb'], accepts: ['declaration'] },
+  ];
+  const reqsFor = (dir, species) => REQS.filter((r) => r.dirs.includes(dir) && (!r.species || r.species.includes(species || 'dog')));
+  const RANK = { approved: 3, pending: 2, rejected: 1 };
+  const STATUS_LABEL = { approved: 'Approved', pending: 'Being checked', rejected: 'Please re-upload', missing: 'Needed' };
+
+  function docStatus(b) {
+    const dir = legDirection(b.from, b.to), pets = allPets(b);
+    const lists = pets.map((pet) => ({
+      pet,
+      items: reqsFor(dir, pet.species).map((r) => {
+        const best = b.docs.filter((d) => r.accepts.includes(d.type) && (d.pet == null || d.pet === pet.id)).sort((x, y) => (RANK[y.status] || 0) - (RANK[x.status] || 0))[0];
+        return { label: r.label, status: best ? best.status : 'missing' };
+      }),
+    }));
+    const missing = [].concat.apply([], lists.map((l) => l.items.filter((i) => i.status !== 'approved')));
+    return { dir, lists, ok: missing.length === 0, needed: missing.filter((i) => i.status !== 'pending').length };
+  }
+  const allPets = (b) => [].concat.apply([], b.passengers.map((p) => p.pets));
+
+  // ---------- Storage ----------
+  const STORE = 'ct_demo_v1';
+  function load() {
+    try { return Object.assign({ bookings: [], accounts: [], session: null, guest: [] }, JSON.parse(localStorage.getItem(STORE) || '{}')); }
+    catch (e) { return { bookings: [], accounts: [], session: null, guest: [] }; }
+  }
+  let db = load();
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { /* private mode: keeps working for this visit */ } };
+  const me = () => db.accounts.find((a) => a.email === db.session) || null;
+  const myBookings = () => db.bookings.filter((b) => (db.session && b.account === db.session) || (!b.account && db.guest.includes(b.ref)));
+  const owns = (b) => myBookings().includes(b);
+  const bookingBy = (ref) => db.bookings.find((b) => b.ref === String(ref || '').toUpperCase());
+  function takenFor(code) {
+    const pre = PRESOLD[code] || { seats: [], kennels: [] };
+    const live = db.bookings.filter((b) => b.trip === code && b.status !== 'cancelled');
+    return {
+      seats: new Set(pre.seats.concat([].concat.apply([], live.map((b) => b.passengers.map((p) => p.seat))))),
+      kennels: new Set(pre.kennels.concat([].concat.apply([], live.map((b) => allPets(b).map((p) => p.kennel))))),
+    };
+  }
+  async function hash(text) {
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ct-demo:' + text));
+      return Array.from(new Uint8Array(buf)).map((x) => x.toString(16).padStart(2, '0')).join('');
+    } catch (e) { return 'plain:' + text; } // crypto.subtle needs https; fine for a demo
+  }
+  function newRef() {
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let r;
+    do { r = 'CT-' + Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => A[x % A.length]).join(''); } while (bookingBy(r));
+    return r;
+  }
+
+  // ---------- Shared fragments ----------
+  const STEPS = ['Journey', 'Tickets and seats', 'Payment', 'Confirmation'];
+  const steps = (n) => `<ol class="progress-steps" aria-label="Booking steps">${STEPS.map((s, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}"><span>${i + 1}</span> ${s}</li>`).join('')}</ol>`;
+  const badge = (b) => `<span class="badge badge-${b.status}">${{ reserved: 'Reserved, awaiting payment', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status]}</span>`;
+  const legOf = (b) => { const t = tripBy(b.trip), pts = points(t); return { t, from: pts.find((p) => p.location === b.from), to: pts.find((p) => p.location === b.to) }; };
+  function summary(b) {
+    const { t, from, to } = legOf(b);
+    return `<div class="card"><h2>${esc(b.from)} → ${esc(b.to)}</h2>
+      ${b.journey === 'part' ? `<p><span class="badge">${b.stops} stop${b.stops === 1 ? '' : 's'}</span> on the ${esc(t.origin)} to ${esc(t.destination)} coach</p>` : ''}
+      <p>Departs ${dayDate(t, from.day)} at ${from.time}<br>Arrives ${dayDate(t, to.arriveDay)} around ${to.arriveTime}</p>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and kennels</th></tr></thead><tbody>
+      ${b.passengers.map((p) => `<tr><td data-label="Passenger">${esc(p.name)}</td><td data-label="Seat">${p.seat}</td><td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)}${d.breed ? ` (${esc(d.breed)})` : ''}: kennel ${d.kennel}, ${d.kennelSize}</div>`).join('') : '-'}</td></tr>`).join('')}
+      </tbody></table></div><p class="total">Total ${money(b.total)}</p></div>`;
+  }
+  const page = (title, html) => { document.title = title + ' · Companion Travel'; app.innerHTML = html; window.scrollTo(0, 0); };
+
+  // ---------- Step 1: search ----------
+  function viewBook(q) {
+    const stops = allStops();
+    const from = stops.find((s) => key(s) === key(q.from)) || '', to = stops.find((s) => key(s) === key(q.to)) || '';
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(q.date || '') ? q.date : '';
+    const results = [];
+    if (from && to) TRIPS.forEach((t) => {
+      const pts = points(t), i = pts.findIndex((p) => p.location === from), j = pts.findIndex((p) => p.location === to);
+      if (i < 0 || j <= i) return;
+      if (date && addDays(t.date, pts[i].day - 1) < date) return;
+      results.push({ t, a: pts[i], b: pts[j], stops: j - i, f: faresFor(j - i, pts.length - 1), left: ROWS * 4 - takenFor(t.code).seats.size });
+    });
+    const opts = (sel) => stops.map((s) => `<option ${s === sel ? 'selected' : ''}>${esc(s)}</option>`).join('');
+    page('Book a journey', `${steps(1)}
+      <h1>Book a journey</h1>
+      <p class="lead">Choose where you're joining and leaving the coach, and when you'd like to travel.</p>
+      <form class="card search-form" id="search"><div class="grid3">
+        <label>From<select name="from" required><option value="">Choose</option>${opts(from)}</select></label>
+        <label>To<select name="to" required><option value="">Choose</option>${opts(to)}</select></label>
+        <label>Travelling on or after<input type="date" name="date" value="${date}" min="2027-06-01"></label>
+      </div><button class="btn" type="submit">Find journeys</button></form>
+      ${from && to ? `<h2>${results.length ? `${results.length} journey${results.length === 1 ? '' : 's'} from ${esc(from)} to ${esc(to)}` : 'No journeys found'}</h2>
+        ${results.length ? `<div class="trip-list">${results.map((r) => `<div class="card trip-card">
+          <div class="trip-route">${esc(r.a.location)} <span>→</span> ${esc(r.b.location)}</div>
+          <div class="trip-title">${r.stops === points(r.t).length - 1 ? 'Full journey' : `${r.stops} stop${r.stops === 1 ? '' : 's'}`} on the ${esc(r.t.origin)} to ${esc(r.t.destination)} coach</div>
+          <div class="trip-meta">Departs ${dayDate(r.t, r.a.day)} at ${r.a.time} · arrives ${dayDate(r.t, r.b.arriveDay)} around ${r.b.arriveTime}</div>
+          <div class="trip-meta">${money(r.f.single)} per passenger, ${money(r.f.petSmall)} with a small animal, ${money(r.f.petLarge)} with a large animal</div>
+          <div class="trip-seats">${r.left} seats left</div>
+          <a class="btn" href="#/trip/${r.t.code}?from=${encodeURIComponent(r.a.location)}&to=${encodeURIComponent(r.b.location)}">Select</a></div>`).join('')}</div>`
+        : `<div class="card"><p>No coach runs from ${esc(from)} to ${esc(to)}${date ? ` on or after ${fmtDate(date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction.</p></div>`}`
+      : `<h2>Upcoming coaches</h2><div class="trip-list">${TRIPS.map((t) => `<a class="card trip-card" href="#/book?from=${encodeURIComponent(t.origin)}&to=${encodeURIComponent(t.destination)}">
+          <div class="trip-route">${esc(t.origin)} <span>→</span> ${esc(t.destination)}</div>
+          <div class="trip-meta">${fmtDate(t.date)} · departs 08:00 · 3 days, overnight in ${esc(t.days[0].stops[4].location)} and ${esc(t.days[1].stops[4].location)}</div></a>`).join('')}</div>`}`);
+    document.getElementById('search').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      go(`/book?from=${encodeURIComponent(f.get('from'))}&to=${encodeURIComponent(f.get('to'))}&date=${f.get('date') || ''}`);
+    });
+  }
+
+  // ---------- Step 2: tickets, seats, pets, details ----------
+  function viewTrip(code, q, error, values) {
+    const t = tripBy(code);
+    if (!t) return go('/book');
+    const pts = points(t), last = pts.length - 1, taken = takenFor(code), user = me();
+    const v = values || {};
+    const fromSel = v.from || canonStop(t, q.from) || pts[0].location, toSel = v.to || canonStop(t, q.to) || pts[last].location;
+    const seatBtns = (r) => LETTERS.map((L) => L === '-' ? '<span class="aisle"></span>' : `<button type="button" class="seat${taken.seats.has(r + L) ? ' taken' : ''}" data-seat="${r + L}" ${taken.seats.has(r + L) ? 'disabled' : ''}>${r + L}</button>`).join('');
+    const kLeft = (s) => KENNELS.filter((k) => k.size === s && !taken.kennels.has(k.label)).length;
+    const freeSeats = []; for (let r = 1; r <= ROWS; r++) LETTERS.forEach((L) => { if (L !== '-' && !taken.seats.has(r + L)) freeSeats.push(r + L); });
+    const pax = (i) => {
+      const g = (k) => esc(v[`p${i}_${k}`] || '');
+      const pet = (j) => `<div class="dog-fields"><p class="dog-title">Pet ${j + 1}</p><div class="grid4">
+        <label>Name<input name="p${i}_d${j}_name" value="${g(`d${j}_name`)}"></label>
+        <label>Animal<select name="p${i}_d${j}_species">${[['dog', 'Dog'], ['cat', 'Cat'], ['ferret', 'Ferret'], ['other', 'Other']].map(([val, l]) => `<option value="${val}" ${(v[`p${i}_d${j}_species`] || 'dog') === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Breed<input name="p${i}_d${j}_breed" value="${g(`d${j}_breed`)}"></label>
+        <label>Weight (kg)<input name="p${i}_d${j}_weight" type="number" min="0.5" max="120" step="0.1" value="${g(`d${j}_weight`)}" placeholder="for price"></label></div></div>`;
+      return `<fieldset class="card passenger${i === 0 ? ' active' : ''}" data-i="${i}"><legend>${i === 0 ? 'Passenger 1 (you)' : `Passenger ${i + 1} <small>optional</small>`}</legend>
+        <div class="grid2"><label>Full name<input name="p${i}_name" value="${g('name') || (i === 0 && user ? esc(user.name) : '')}" ${i === 0 ? 'required' : ''}></label>
+        <label>Seat<select name="p${i}_seat" class="seat-select"><option value="">Choose a seat</option>${freeSeats.map((s) => `<option ${v[`p${i}_seat`] === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
+        <details class="dog" ${i === 0 || v[`p${i}_d0_name`] ? 'open' : ''}><summary>Pets travelling with ${i === 0 ? 'you' : 'this passenger'} (up to 2)</summary>${pet(0)}${pet(1)}</details></fieldset>`;
+    };
+    const mode = v.account_mode || 'guest';
+    page(`${t.origin} to ${t.destination}`, `${steps(2)}
+      <p><a href="#/book?from=${encodeURIComponent(fromSel)}&to=${encodeURIComponent(toSel)}">← Change journey</a></p>
+      <h1>${esc(t.origin)} → ${esc(t.destination)}</h1>
+      <p class="lead">Departs ${fmtDate(t.date)} at 08:00. Three days through Spain and France, with overnight stays in pet-friendly hotels.</p>
+      ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
+      <form id="book" novalidate>
+        <fieldset class="card journey-pick"><legend>Your journey</legend><div class="grid2">
+          <label>Joining at<select name="from" id="from_stop">${pts.slice(0, -1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k}" ${p.location === fromSel ? 'selected' : ''}>${esc(p.location)}, day ${p.day} at ${p.time}</option>`).join('')}</select></label>
+          <label>Leaving at<select name="to" id="to_stop">${pts.slice(1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k + 1}" ${p.location === toSel ? 'selected' : ''}>${esc(p.location)}, day ${p.arriveDay} around ${p.arriveTime}</option>`).join('')}</select></label>
+        </div><p class="hint" id="journey-kind"></p><div id="docs-hint"></div></fieldset>
+        <div class="book-grid"><div class="book-map">
+          <h2>Choose seats</h2><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
+          <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
+            ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
+            <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
+          <div class="kennels"><h3>Lower deck kennels</h3><p class="hint">Each pet gets its own kennel, sized to fit. We assign kennel numbers when you book.</p>
+            <table class="tbl kennel-tbl"><thead><tr><th>Size</th><th>Left</th></tr></thead><tbody>
+            <tr><td>Small (under 10 kg)</td><td>${kLeft('small')} of 6</td></tr><tr><td>Medium (10 to 25 kg)</td><td>${kLeft('medium')} of 6</td></tr><tr><td>Large (over 25 kg)</td><td>${kLeft('large')} of 4</td></tr></tbody></table></div>
+        </div><div class="book-form">
+          <h2>Who's travelling</h2>${pax(0)}${pax(1)}
+          <details class="more-pax" ${v.p2_name || v.p3_name ? 'open' : ''}><summary>Add more passengers (up to 4)</summary>${pax(2)}${pax(3)}</details>
+          ${user ? `<fieldset class="card"><legend>Your details</legend><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}).</p>
+              <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || user.phone || '')}"></label></fieldset>`
+            : `<fieldset class="card account-pick"><legend>Your details</legend>
+              <p>Already have an account? <a href="#/signin?next=${encodeURIComponent(location.hash.slice(1))}">Sign in</a> first.</p>
+              <div class="grid2"><label>Email<input type="email" name="email" value="${esc(v.email || '')}" required></label>
+              <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || '')}"></label></div>
+              <label class="radio"><input type="radio" name="account_mode" value="guest" ${mode === 'guest' ? 'checked' : ''}> Continue as a guest</label>
+              <label class="radio"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? 'checked' : ''}> Create an account so I can sign in later</label>
+              <label class="account-password">Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8"></label></fieldset>`}
+          <fieldset class="card"><legend>Payment</legend>
+            <label class="radio"><input type="radio" name="mode" value="pay_now" ${(v.mode || 'pay_now') === 'pay_now' ? 'checked' : ''}> Pay now by card</label>
+            <label class="radio"><input type="radio" name="mode" value="reserve" ${v.mode === 'reserve' ? 'checked' : ''}> Reserve now, pay within 48 hours</label>
+            <p class="total">Total: <strong id="total">€0</strong> <span class="hint">Per passenger. The fare depends on how many stops you travel. The fare with a pet covers one animal, priced by weight: large animals are over 20 kg. Each extra pet is charged separately.</span></p>
+            <button class="btn" type="submit">Continue to payment</button></fieldset>
+        </div></div>
+        <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">€0</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
+      </form>`);
+
+    const form = document.getElementById('book'), fromEl = form.from, toEl = form.to;
+    let active = 0;
+    const sets = Array.from(form.querySelectorAll('fieldset.passenger'));
+    sets.forEach((fs, i) => fs.addEventListener('focusin', () => { active = i; sets.forEach((s, k) => s.classList.toggle('active', k === i)); }));
+    form.querySelectorAll('button.seat[data-seat]').forEach((btn) => btn.addEventListener('click', () => {
+      const s = btn.dataset.seat;
+      sets.forEach((fs, k) => { const sel = fs.querySelector('.seat-select'); if (k !== active && sel.value === s) sel.value = ''; });
+      sets[active].querySelector('.seat-select').value = s;
+      if (!sets[active].querySelector('input').value && active > 0) sets[active].querySelector('input').focus();
+      refresh();
+    }));
+    function current() {
+      const a = Number(fromEl.selectedOptions[0].dataset.i), b = Number(toEl.selectedOptions[0].dataset.i);
+      return { a, b, ok: b > a, stops: b - a };
+    }
+    function refresh() {
+      const j = current(), f = faresFor(Math.max(1, j.stops), last);
+      let total = 0; const mine = new Set();
+      sets.forEach((fs, i) => {
+        const name = form[`p${i}_name`].value.trim(), seat = form[`p${i}_seat`].value;
+        if (seat) mine.add(seat);
+        if (!name && !seat) return;
+        const pets = [0, 1].map((k) => ({ name: form[`p${i}_d${k}_name`].value.trim(), weight: form[`p${i}_d${k}_weight`].value })).filter((p) => p.name);
+        total += passengerFare(f, pets);
+      });
+      form.querySelectorAll('button.seat[data-seat]').forEach((btn) => btn.classList.toggle('mine', mine.has(btn.dataset.seat)));
+      document.getElementById('total').textContent = money(total);
+      document.getElementById('total-m').textContent = money(total);
+      document.getElementById('journey-kind').textContent = !j.ok ? 'Please choose a leaving stop after your joining stop.'
+        : j.stops === last ? 'Full journey, the whole way' : `${fromEl.value} to ${toEl.value}: ${j.stops} stop${j.stops === 1 ? '' : 's'}`;
+      const dir = legDirection(fromEl.value, toEl.value), need = reqsFor(dir, 'dog'), cat = new Set(reqsFor(dir, 'cat').map((r) => r.key));
+      const where = { to_gb: 'into the UK', to_eu: 'from the UK into the EU', eu_internal: 'between Spain and France' }[dir];
+      document.getElementById('docs-hint').innerHTML = need.length ? `<div class="alert alert-info">This journey travels ${where}. Every pet needs: ${need.map((r) => esc(r.label) + (cat.has(r.key) ? '' : ' (dogs only)')).join(', ')}. You upload these in My account after booking, and they must be approved before we issue your boarding passes.</div>` : '';
+    }
+    form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      const fail = (msg) => viewTrip(code, q, msg, data);
+      const j = current();
+      if (!j.ok) return fail('Please choose a leaving stop after your joining stop.');
+      const passengers = [];
+      for (let i = 0; i < 4; i++) {
+        const name = (data[`p${i}_name`] || '').trim(), seat = data[`p${i}_seat`] || '';
+        const pets = [];
+        for (let k = 0; k < 2; k++) {
+          const pn = (data[`p${i}_d${k}_name`] || '').trim();
+          if (!pn) continue;
+          const w = Number(data[`p${i}_d${k}_weight`]);
+          if (!(w > 0 && w <= 120)) return fail(`Please enter ${pn}'s weight in kg. We use it for the price and the kennel size.`);
+          pets.push({ name: pn, species: data[`p${i}_d${k}_species`], breed: (data[`p${i}_d${k}_breed`] || '').trim(), weight: w });
+        }
+        if (!name && !seat && !pets.length) continue;
+        if (!name) return fail(`Please enter a name for passenger ${i + 1}.`);
+        if (!seat) return fail(`Please choose a seat for ${name}.`);
+        passengers.push({ name, seat, pets });
+      }
+      if (!passengers.length) return fail('Please add at least one passenger.');
+      const seats = passengers.map((p) => p.seat);
+      if (new Set(seats).size !== seats.length) return fail('Each passenger needs their own seat.');
+      const taken2 = takenFor(code);
+      const clash = seats.filter((s) => taken2.seats.has(s));
+      if (clash.length) return fail(`Sorry, seat ${clash.join(', ')} has just been taken. Please choose another.`);
+      // Kennels: the pet's own size, or the next size up if that size is full.
+      const used = new Set(taken2.kennels);
+      for (const p of passengers) for (const pet of p.pets) {
+        const want = sizeFor(pet.weight);
+        const k = KENNELS.find((x) => SIZES.indexOf(x.size) >= SIZES.indexOf(want) && !used.has(x.label));
+        if (!k) return fail(`Sorry, there are no ${want} kennels left for ${pet.name}.`);
+        used.add(k.label); pet.kennel = k.label; pet.kennelSize = k.size;
+      }
+      let user2 = me();
+      const email = user2 ? user2.email : String(data.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('Please enter a valid email address.');
+      if (!user2 && data.account_mode === 'create') {
+        if (String(data.password || '').length < 8) return fail('Please choose a password of at least 8 characters, or continue as a guest.');
+        if (db.accounts.some((a) => a.email === email)) return fail('An account already uses this email. Please sign in first, or continue as a guest.');
+        user2 = { email, name: passengers[0].name, phone: data.phone || '', hash: await hash(data.password) };
+        db.accounts.push(user2); db.session = email;
+      }
+      const f = faresFor(j.stops, last);
+      let id = 0;
+      passengers.forEach((p) => p.pets.forEach((pet) => { pet.id = ++id; }));
+      const b = {
+        ref: newRef(), trip: code, from: fromEl.value, to: toEl.value, stops: j.stops, journey: j.stops === last ? 'full' : 'part',
+        name: user2 ? user2.name : passengers[0].name, email, phone: data.phone || '', account: user2 ? user2.email : null,
+        passengers, total: passengers.reduce((s, p) => s + passengerFare(f, p.pets), 0),
+        status: 'reserved', mode: data.mode, created: new Date().toISOString(), holdUntil: new Date(Date.now() + 48 * 3600e3).toISOString(), docs: [],
+      };
+      db.bookings.push(b);
+      if (!b.account) db.guest.push(b.ref);
+      save();
+      go(b.mode === 'pay_now' ? `/pay/${b.ref}` : `/confirmed/${b.ref}`);
+    });
+  }
+
+  // ---------- Step 3: test card payment ----------
+  function viewPay(ref, error) {
+    const b = bookingBy(ref);
+    if (!b || !owns(b)) return go('/account');
+    if (b.status !== 'reserved') return go(`/confirmed/${b.ref}`);
+    const { t, from } = legOf(b);
+    page('Payment', `${steps(3)}<h1>Payment</h1><div class="pay-grid">
+      <form class="card pay-card" id="pay" autocomplete="off">
+        <div class="alert alert-info"><strong>Test payment.</strong> No money is taken. Use card number <strong>4242 4242 4242 4242</strong>, any future expiry date and any 3-digit security code. <span class="hint">4000 0000 0000 0002 shows a declined card.</span></div>
+        ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
+        <label>Name on card<input name="name" value="${esc(b.name)}" required></label>
+        <label>Card number<input name="number" inputmode="numeric" placeholder="4242 4242 4242 4242" maxlength="23" required></label>
+        <div class="grid2"><label>Expiry (MM/YY)<input name="exp" placeholder="12/28" maxlength="5" required></label>
+        <label>Security code<input name="cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label></div>
+        <button class="btn btn-big" type="submit">Pay ${money(b.total)}</button>
+        <p class="hint">Or <a href="#/confirmed/${b.ref}">pay later</a>: your seats are held for 48 hours.</p>
+      </form>
+      <div class="card"><h2>Order summary</h2><p>${esc(b.from)} → ${esc(b.to)}<br>Departs ${dayDate(t, from.day)} at ${from.time}</p>
+        <ul class="plain">${b.passengers.map((p) => `<li>${esc(p.name)}, seat ${p.seat}${p.pets.length ? ` with ${p.pets.map((d) => esc(d.name)).join(' and ')}` : ''}</li>`).join('')}</ul>
+        <p class="total">Total ${money(b.total)}</p><p class="hint">Booking ${b.ref}</p></div></div>`);
+    document.getElementById('pay').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target), num = String(f.get('number')).replace(/[\s-]/g, '');
+      const [mm, yy] = String(f.get('exp')).split('/').map(Number);
+      const exp = mm >= 1 && mm <= 12 && yy >= 0 ? new Date(2000 + yy, mm, 1) : null;
+      if (num !== '4242424242424242' && num !== '4000000000000002') return viewPay(ref, 'This is a test payment page. Please use the test card 4242 4242 4242 4242.');
+      if (!exp || exp <= new Date()) return viewPay(ref, 'Please enter an expiry date in the future, as MM/YY.');
+      if (!/^\d{3,4}$/.test(String(f.get('cvc')))) return viewPay(ref, 'Please enter the 3-digit security code.');
+      if (num === '4000000000000002') return viewPay(ref, 'Your card was declined. Please try another card.');
+      b.status = 'paid'; b.paidAt = new Date().toISOString(); save();
+      go(`/confirmed/${b.ref}`);
+    });
+  }
+
+  // ---------- Step 4: confirmation ----------
+  function viewConfirmed(ref) {
+    const b = bookingBy(ref);
+    if (!b || !owns(b)) return go('/account');
+    const st = docStatus(b), needsDocs = st.lists.length && !st.ok;
+    page(`Booking ${b.ref}`, `${steps(4)}
+      <div class="card confirm-hero"><h1>${b.status === 'paid' ? 'Booking confirmed' : 'Seats reserved'}</h1>
+        <p class="lead">Your booking reference is <strong class="ref">${b.ref}</strong>. Keep it safe: you'll need it with ${esc(b.email)} to find your booking.</p><p>${badge(b)}</p></div>
+      ${summary(b)}
+      <div class="card"><h2>What happens next</h2><ol class="next-steps">
+        ${b.status === 'reserved' ? `<li><strong>Pay within 48 hours</strong> to keep your seats. <a href="#/pay/${b.ref}">Pay now</a></li>` : ''}
+        ${needsDocs ? `<li><strong>Upload your pet's documents.</strong> This is required before we can issue your boarding passes, and we check every document.</li>` : ''}
+        <li><strong>Print your boarding passes</strong> from My account once ${b.status !== 'paid' ? 'you have paid and ' : ''}${needsDocs ? 'your documents are approved' : 'everything is confirmed'}.</li>
+        <li><strong>Arrive 30 minutes before departure</strong> so we can check your pet in.</li></ol>
+        <a class="btn" href="#/booking/${b.ref}">Go to My account</a></div>
+      ${!me() ? `<form class="card narrow" id="save-acct"><h2>Save this booking to an account</h2><p class="hint">Optional. Sign in later to upload documents and print your passes.</p>
+        <label>Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8" required></label>
+        <button class="btn btn-light" type="submit">Create account</button></form>` : ''}`);
+    const sf = document.getElementById('save-acct');
+    if (sf) sf.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pw = new FormData(sf).get('password');
+      if (String(pw).length < 8) return;
+      if (db.accounts.some((a) => a.email === b.email)) { alert('An account already uses this email. Please sign in.'); return go(`/signin?next=/booking/${b.ref}`); }
+      db.accounts.push({ email: b.email, name: b.name, phone: b.phone, hash: await hash(pw) });
+      signIn(b.email); go(`/booking/${b.ref}`);
+    });
+  }
+
+  // ---------- Accounts ----------
+  function signIn(email) {
+    db.session = email;
+    db.bookings.forEach((b) => { if (!b.account && db.guest.includes(b.ref)) b.account = email; });
+    db.guest = []; save();
+  }
+  const safeNext = (n) => (/^\/[\w/?=&%.-]*$/.test(n || '') ? n : '/account');
+  function viewSignin(q, error) {
+    const next = safeNext(q.next);
+    page('Sign in', `<h1>My account</h1><p class="lead">Sign in to see your bookings, upload your pet's documents and print your boarding passes.</p>
+      ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
+      <div class="account-options">
+        <form class="card" id="signin"><h2>Sign in</h2>
+          <label>Email<input type="email" name="email" autocomplete="email" required></label>
+          <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+          <button class="btn" type="submit">Sign in</button>
+          <p class="hint">New here? <a href="#/register?next=${encodeURIComponent(next)}">Create an account</a></p></form>
+        <form class="card" id="find"><h2>Booked as a guest?</h2><p class="hint">Open your booking with the reference from your confirmation and the email you booked with.</p>
+          <label>Booking reference<input name="ref" placeholder="CT-XXXXXX" required></label>
+          <label>Email used to book<input type="email" name="email" required></label>
+          <button class="btn btn-light" type="submit">Open booking</button></form></div>`);
+    document.getElementById('signin').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target), email = String(f.get('email')).trim().toLowerCase();
+      const a = db.accounts.find((x) => x.email === email);
+      if (!a || a.hash !== await hash(f.get('password'))) return viewSignin(q, 'That email and password don\'t match an account.');
+      signIn(email); go(next);
+    });
+    document.getElementById('find').addEventListener('submit', findBooking);
+  }
+  function findBooking(e) {
+    e.preventDefault();
+    const f = new FormData(e.target), b = bookingBy(String(f.get('ref')).trim());
+    if (!b || b.email !== String(f.get('email')).trim().toLowerCase()) return viewSignin({}, 'We couldn\'t find a booking with that reference and email.');
+    if (me()) { if (!b.account) b.account = db.session; } else if (!db.guest.includes(b.ref)) db.guest.push(b.ref);
+    save(); go(`/booking/${b.ref}`);
+  }
+  function viewRegister(q, error, v) {
+    const next = safeNext(q.next); v = v || {};
+    page('Create an account', `<h1>Create an account</h1><p class="lead">Keep all your bookings in one place, upload documents and print boarding passes whenever you need them.</p>
+      <form class="card narrow" id="reg">${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
+        <label>Full name<input name="name" value="${esc(v.name)}" required></label>
+        <label>Email<input type="email" name="email" value="${esc(v.email)}" required></label>
+        <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone)}"></label>
+        <label>Password <small>at least 8 characters</small><input type="password" name="password" minlength="8" required></label>
+        <button class="btn" type="submit">Create account</button>
+        <p class="hint">Already have one? <a href="#/signin?next=${encodeURIComponent(next)}">Sign in</a></p></form>`);
+    document.getElementById('reg').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target).entries()), email = String(d.email).trim().toLowerCase();
+      if (!d.name.trim()) return viewRegister(q, 'Please enter your name.', d);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return viewRegister(q, 'Please enter a valid email address.', d);
+      if (String(d.password).length < 8) return viewRegister(q, 'Please choose a password of at least 8 characters.', d);
+      if (db.accounts.some((a) => a.email === email)) return viewRegister(q, 'An account already uses this email. Please sign in instead.', d);
+      db.accounts.push({ email, name: d.name.trim(), phone: d.phone || '', hash: await hash(d.password) });
+      signIn(email); go(next);
+    });
+  }
+
+  // ---------- My account ----------
+  function viewAccount() {
+    const user = me(), list = myBookings();
+    if (!user && !list.length) return viewSignin({});
+    const card = (b) => {
+      const st = docStatus(b);
+      const d = !st.lists.length ? '' : st.ok ? 'Documents approved' : st.needed ? `${st.needed} document${st.needed === 1 ? '' : 's'} needed` : 'Documents being checked';
+      return `<a class="card trip-card booking-card" href="#/booking/${b.ref}"><div class="trip-route">${esc(b.from)} <span>→</span> ${esc(b.to)}</div>
+        <div class="trip-meta">${fmtDate(tripBy(b.trip).date)} · ${b.ref} · ${b.passengers.length} passenger${b.passengers.length === 1 ? '' : 's'}${allPets(b).length ? `, ${allPets(b).length} pet${allPets(b).length === 1 ? '' : 's'}` : ''}</div>
+        <div class="booking-card-status">${badge(b)}${d ? ` <span class="badge ${st.ok ? 'badge-approved' : 'badge-pending'}">${d}</span>` : ''}${b.status === 'paid' && st.ok ? ' <span class="badge badge-paid">Boarding passes ready</span>' : ''}</div></a>`;
+    };
+    page('My account', `<div class="account-head"><div><h1>My account</h1>
+        <p class="lead">${user ? `Signed in as <strong>${esc(user.name)}</strong> (${esc(user.email)})` : 'You are using a guest booking on this device.'}</p></div>
+        ${user ? '<button class="btn btn-light" id="signout">Sign out</button>' : ''}</div>
+      ${!user ? '<div class="card guest-prompt"><p><strong>Save your bookings to an account</strong> so you can sign in again later. <a class="btn btn-small" href="#/register">Create an account</a> or <a href="#/signin">sign in</a>.</p></div>' : ''}
+      <h2>Your bookings</h2>
+      ${list.length ? `<div class="trip-list">${list.map(card).join('')}</div>` : '<div class="card"><p>No bookings yet. <a class="btn btn-small" href="#/book">Book a journey</a></p></div>'}
+      <details class="card add-booking"><summary>Add a booking made with a different email</summary>
+        <form id="find" class="grid2"><label>Booking reference<input name="ref" placeholder="CT-XXXXXX" required></label>
+        <label>Email used to book<input type="email" name="email" required></label><button class="btn btn-light" type="submit">Add booking</button></form></details>`);
+    const so = document.getElementById('signout');
+    if (so) so.addEventListener('click', () => { db.session = null; save(); go('/account'); });
+    document.getElementById('find').addEventListener('submit', findBooking);
+  }
+
+  function viewBooking(ref, notice) {
+    const b = bookingBy(ref);
+    if (!b || !owns(b)) return go(`/signin?next=/booking/${encodeURIComponent(ref)}`);
+    const st = docStatus(b), ready = b.status === 'paid' && st.ok, pets = allPets(b);
+    page(`Booking ${b.ref}`, `<p><a href="#/account">← My account</a></p><h1>Booking ${b.ref}</h1><p>${badge(b)}</p>
+      <ol class="progress-steps"><li class="${b.status === 'paid' ? 'done' : 'now'}"><span>1</span> Payment</li>
+        <li class="${st.ok ? 'done' : 'now'}"><span>2</span> Documents approved</li><li class="${ready ? 'done' : ''}"><span>3</span> Print boarding passes</li></ol>
+      ${notice ? `<div class="alert alert-ok" role="status">${esc(notice)}</div>` : ''}
+      ${summary(b)}
+      ${b.status === 'reserved' ? `<div class="card"><h2>Payment</h2><p>Your seats are held for 48 hours from booking.</p><a class="btn" href="#/pay/${b.ref}">Pay ${money(b.total)} now</a></div>` : ''}
+      ${pets.length && st.lists[0] && st.lists[0].items.length ? `<div class="card"><h2>Pet documents</h2>
+        <p>${st.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
+        ${st.lists.map((l) => `<h3>${esc(l.pet.name)}</h3><ul class="doc-list">${l.items.map((i) => `<li><span>${esc(i.label)}</span> <span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${STATUS_LABEL[i.status]}</span></li>`).join('')}</ul>`).join('')}
+        <form id="upload" class="doc-upload">
+          <label>Document type<select name="type" required>${Object.keys(DOC_TYPES).map((k) => `<option value="${k}">${esc(DOC_TYPES[k])}</option>`).join('')}</select></label>
+          ${pets.length > 1 ? `<label>Which pet?<select name="pet"><option value="">All pets on this booking</option>${pets.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+          <label>File (PDF or photo)<input type="file" name="file" accept="application/pdf,image/*" required></label>
+          <button class="btn" type="submit">Upload</button></form>
+        ${b.docs.length ? `<div class="tbl-wrap"><table class="tbl doc-table"><thead><tr><th>File</th><th>Type</th><th>Pet</th><th>Status</th></tr></thead><tbody>
+          ${b.docs.map((d) => `<tr><td>${esc(d.file)}</td><td>${esc(DOC_TYPES[d.type])}</td><td>${d.pet ? esc((pets.find((p) => p.id === d.pet) || {}).name) : 'All pets'}</td><td><span class="badge badge-${d.status}">${STATUS_LABEL[d.status]}</span></td></tr>`).join('')}
+          </tbody></table></div>` : ''}
+      </div>
+      ${b.docs.some((d) => d.status === 'pending') ? `<div class="card demo-admin"><h2>Demo only: our document check</h2>
+        <p class="hint">In the real service, Companion Travel checks each document and approves it. Here you can play that part.</p>
+        <button class="btn btn-light" id="approve">Approve the uploaded documents</button></div>` : ''}` : ''}
+      <div class="card"><h2>Boarding passes</h2>
+        ${ready ? `<p>One pass per passenger, showing your seat and kennel numbers. Print them or save them as a PDF.</p><a class="btn" href="#/pass/${b.ref}">Show boarding passes</a>`
+          : `<p>Your boarding passes appear here once ${b.status !== 'paid' ? 'your booking is paid and ' : ''}${pets.length && !st.ok ? 'all your pet documents are approved' : 'everything is confirmed'}.</p>`}</div>`);
+    const up = document.getElementById('upload');
+    if (up) up.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(up), file = f.get('file');
+      if (!file || !file.name) return;
+      // Only the file's name is kept: the demo doesn't store your documents.
+      b.docs.push({ id: Date.now(), type: f.get('type'), pet: f.get('pet') ? Number(f.get('pet')) : null, file: file.name, status: 'pending' });
+      save(); viewBooking(ref, 'Thanks, your document is uploaded and waiting for review.');
+    });
+    const ap = document.getElementById('approve');
+    if (ap) ap.addEventListener('click', () => { b.docs.forEach((d) => { if (d.status === 'pending') d.status = 'approved'; }); save(); viewBooking(ref, 'Documents approved.'); });
+  }
+
+  // ---------- Boarding passes ----------
+  function viewPass(ref) {
+    const b = bookingBy(ref);
+    if (!b || !owns(b)) return go('/account');
+    if (b.status !== 'paid' || !docStatus(b).ok) return go(`/booking/${b.ref}`);
+    const { t, from, to } = legOf(b);
+    page(`Boarding passes ${b.ref}`, `<p class="print-hide"><a href="#/booking/${b.ref}">← Back to your booking</a></p>
+      <h1 class="print-hide">Boarding passes</h1>
+      <p class="print-hide"><button class="btn" id="print">Print or save as PDF</button></p>
+      <div class="passes">${b.passengers.map((p, i) => `<section class="pass">
+        <div class="pass-head"><div><b>Companion Travel</b><br><small>BOARDING PASS</small></div><span class="ref">${b.ref}</span></div>
+        <div class="pass-body">
+          <div class="pass-route">${esc(b.from)} <span>→</span> ${esc(b.to)}</div>
+          <div class="pass-field"><small>Passenger</small><strong>${esc(p.name)}</strong></div>
+          <div class="pass-field"><small>Seat (upper deck)</small><strong>${p.seat}</strong></div>
+          <div class="pass-qr"><div id="qr-${i}"></div>Show this code at boarding</div>
+          <div class="pass-field"><small>Departs</small><strong>${dayDate(t, from.day)}, ${from.time}</strong></div>
+          <div class="pass-field"><small>Arrives</small><strong>${dayDate(t, to.arriveDay)}, ${to.arriveTime}</strong></div>
+          <div class="pass-field"><small>Pick-up point</small><strong>${esc(b.from)}</strong></div>
+          <div class="pass-field"><small>${p.pets.length > 1 ? 'Pets and kennels' : 'Pet and kennel'}</small><strong>${p.pets.length ? p.pets.map((d) => `${esc(d.name)}: ${d.kennel}`).join('<br>') : 'No pet'}</strong></div>
+        </div>
+        <div class="pass-foot">Arrive 30 minutes before departure so a Kennel Host can check your pet in. Bring the originals of your approved documents. Passenger ${i + 1} of ${b.passengers.length}.</div>
+      </section>`).join('')}</div>`);
+    document.getElementById('print').addEventListener('click', () => window.print());
+    b.passengers.forEach((p, i) => {
+      const el = document.getElementById('qr-' + i);
+      if (window.QRCode) new window.QRCode(el, { text: `CT|${b.ref}|${p.seat}|${p.name}`, width: 140, height: 140 });
+      else el.textContent = b.ref + ' ' + p.seat;
+    });
+  }
+
+  // ---------- Router ----------
+  function route() {
+    db = load();
+    const h = location.hash.replace(/^#/, '') || '/book';
+    const [path, qs] = h.split('?');
+    const q = Object.fromEntries(new URLSearchParams(qs || ''));
+    const parts = path.split('/').filter(Boolean);
+    document.getElementById('nav-toggle').checked = false;
+    switch (parts[0]) {
+      case 'trip': return viewTrip(parts[1], q);
+      case 'pay': return viewPay(parts[1]);
+      case 'confirmed': return viewConfirmed(parts[1]);
+      case 'account': return viewAccount();
+      case 'signin': return viewSignin(q);
+      case 'register': return viewRegister(q);
+      case 'booking': return viewBooking(parts[1]);
+      case 'pass': return viewPass(parts[1]);
+      default: return viewBook(q);
+    }
+  }
+  window.addEventListener('hashchange', route);
+  route();
+})();

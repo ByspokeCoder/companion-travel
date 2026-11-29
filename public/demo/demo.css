@@ -1,0 +1,29 @@
+/* Demo booking (GitHub Pages): extras on top of site.css and booking.css. */
+.demo-note { background: #E3F0EC; color: #155E3A; font-size: .9rem; padding: 8px 0; border-bottom: 1px solid #C6E0D6; }
+.seat-row { justify-content: flex-start; }
+.passenger.active { border-color: var(--bk-ink); box-shadow: 0 0 0 2px rgba(18,63,58,.15); }
+.doc-upload { display: grid; gap: 0 16px; grid-template-columns: 1fr; }
+@media (min-width: 760px) { .doc-upload { grid-template-columns: 1fr 1fr 1fr; align-items: end; } }
+.doc-table td, .doc-table th { font-size: .95rem; }
+.demo-admin { border: 2px dashed #C6E0D6; background: #F4FAF7; }
+.demo-admin h2 { font-size: 1.1rem; margin-top: 0; }
+/* Boarding passes: one per passenger, printable */
+.passes { display: grid; gap: 24px; }
+.pass { background: #fff; border: 1px solid var(--bk-line); border-radius: 18px; overflow: hidden; max-width: 760px; break-inside: avoid; page-break-after: always; }
+.pass-head { background: #123F3A; color: #fff; display: flex; justify-content: space-between; align-items: center; padding: 16px 22px; }
+.pass-head b { font-family: Fraunces, Georgia, serif; font-size: 1.3rem; }
+.pass-head .ref { color: #E8A33D; font-weight: 700; }
+.pass-body { display: grid; grid-template-columns: 1fr; gap: 16px; padding: 20px 22px; }
+@media (min-width: 640px) { .pass-body { grid-template-columns: 1fr 1fr 170px; } }
+.pass-route { grid-column: 1 / -1; font-family: Fraunces, Georgia, serif; font-size: 1.8rem; color: #123F3A; }
+.pass-route span { color: #E8A33D; }
+.pass-field small { display: block; text-transform: uppercase; letter-spacing: .06em; font-size: .7rem; color: var(--bk-muted); }
+.pass-field strong { font-size: 1.1rem; }
+.pass-qr { grid-row: span 3; text-align: center; font-size: .75rem; color: var(--bk-muted); }
+.pass-qr img, .pass-qr canvas { margin: 0 auto 6px; }
+.pass-foot { border-top: 1px dashed var(--bk-line); padding: 12px 22px; font-size: .85rem; color: var(--bk-muted); }
+@media print {
+  .site-header, .demo-note, .site-footer, .print-hide { display: none !important; }
+  body { background: #fff; }
+  .pass { border: 1px solid #999; }
+}
