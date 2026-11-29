@@ -185,11 +185,11 @@ module.exports = function createEnquiriesDocsRouter({
       <div class="card"><h3>${esc(dog.name)}</h3><ul class="checklist">
       ${items.map((i) => `<li><span>${esc(i.label)}<small class="hint">${esc(i.hint)}</small></span>${badge(i.status)}</li>`).join('')}</ul></div>`).join('');
     const rows = docs.map((d) => `<tr>
-        <td><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
-        <td>${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</td><td>${esc(dogName(d.booking_dog_id))}</td>
-        <td>${esc(d.expires_on || '')}</td><td>${badge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
+        <td data-label="File" class="file"><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
+        <td data-label="Type">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</td><td data-label="Pet">${esc(dogName(d.booking_dog_id))}</td>
+        <td data-label="Expires">${esc(d.expires_on || '-')}</td><td data-label="Status">${badge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
     return page('Your documents', `
-      <div class="row"><h1>Documents for ${esc(booking.reference)}</h1>
+      <div class="row"><h1>Documents for <span class="nowrap">${esc(booking.reference)}</span></h1>
         <form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form></div>
       ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
       <h2>What we still need</h2>
@@ -208,7 +208,7 @@ module.exports = function createEnquiriesDocsRouter({
         <button type="submit">Upload</button>
       </form>
       <h2>Uploaded</h2>
-      ${docs.length ? `<div class="table-wrap"><table><thead><tr><th>File</th><th>Type</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      ${docs.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>File</th><th>Type</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
         : '<p class="muted">Nothing uploaded yet.</p>'}`);
   }
 
@@ -314,10 +314,10 @@ module.exports = function createEnquiriesDocsRouter({
       WHERE (? = 'all' OR d.status = ?) ORDER BY d.uploaded_at ${status === 'pending' ? 'ASC' : 'DESC'}, d.id LIMIT 300`).all(status, status);
     res.set('Cache-Control', 'no-store').send(page('Documents', `
       <h1>Pet documents</h1>${STATUS_TABS('/admin/documents', status, ['pending', 'approved', 'rejected', 'all'])}
-      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Uploaded</th><th>Booking</th><th>Customer</th><th>Pet</th><th>Type</th><th>Expires</th><th>Status</th></tr></thead><tbody>
-      ${rows.map((d) => `<tr><td>${esc(d.uploaded_at)}</td><td>${esc(d.reference)}</td><td>${esc(d.customer_name)}</td><td>${esc(d.dog_name || 'All')}</td>
-        <td><a href="/admin/documents/${d.id}">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</a></td>
-        <td class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '')}</td><td>${badge(d.status)}</td></tr>`).join('')}
+      ${rows.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>Type</th><th>Uploaded</th><th>Booking</th><th>Customer</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>
+      ${rows.map((d) => `<tr><td data-label="Type" class="primary"><a href="/admin/documents/${d.id}">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</a></td>
+        <td data-label="Uploaded">${esc(d.uploaded_at)}</td><td data-label="Booking">${esc(d.reference)}</td><td data-label="Customer">${esc(d.customer_name)}</td><td data-label="Pet">${esc(d.dog_name || 'All')}</td>
+        <td data-label="Expires" class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '-')}</td><td data-label="Status">${badge(d.status)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Nothing here.</p>'}`, { admin: true }));
   });
 
@@ -325,7 +325,10 @@ module.exports = function createEnquiriesDocsRouter({
     const d = q.doc.get(Number(req.params.id));
     if (!d) return res.status(404).send('Not found.');
     const fileUrl = `/admin/documents/${d.id}/file`;
-    const preview = d.mime_type === 'application/pdf' ? `<iframe src="${fileUrl}" title="Document preview" class="preview"></iframe>`
+    // Phones often can't show a PDF inside a page, so there is always an
+    // "open" button, and the inline PDF preview is hidden on small screens.
+    const preview = d.mime_type === 'application/pdf' ? `<p><a class="button-link" href="${fileUrl}" target="_blank" rel="noopener">Open document</a></p>
+      <iframe src="${fileUrl}" title="Document preview" class="preview pdf"></iframe>`
       : d.mime_type === 'image/heic' ? '<p class="muted">HEIC images cannot be previewed in most browsers. Download to view.</p>'
         : `<img src="${fileUrl}" alt="Uploaded document" class="preview">`;
     const expired = d.expires_on && d.expires_on < today();
