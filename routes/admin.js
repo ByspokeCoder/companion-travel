@@ -14,12 +14,17 @@ const B = require('../lib/booking');
 const itin = require('../lib/itinerary');
 const { parsePassengerToken, verifyPassengerToken } = require('../lib/security');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
+const { documentStatus } = require('../lib/documentsGate');
+const { renderBoardingPasses } = require('../lib/boardingPass');
+
+const direction = (t) => t.travel_direction || 'domestic';
+const DOC_STATUS = { approved: 'approved', pending: 'waiting for review', rejected: 'rejected', missing: 'not uploaded' };
 
 const money = B.formatMoney;
 const badge = (s) => html`<span class="badge badge-${s}">${s}</span>`;
 const dogText = (d) => `${d.name}${d.breed ? ` (${d.breed})` : ''}, kennel ${d.kennel_label} ${d.kennel_size}${d.weight_kg ? `, ${d.weight_kg} kg` : ''}`;
 
-module.exports = function adminRoutes({ db, requireAdmin }) {
+module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
   if (typeof requireAdmin !== 'function') throw new Error('adminRoutes needs requireAdmin');
   const r = express.Router();
   const form = express.urlencoded({ extended: false, limit: '50kb' });
@@ -127,6 +132,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       try { return db.prepare('SELECT id, doc_type, status, original_name FROM pet_documents WHERE booking_id = ? ORDER BY id').all(b.id); }
       catch { return null; } // documents module not installed
     })();
+    const gate = documentStatus(db, b, direction(t));
     res.send(page(`Booking ${b.reference}`, html`
       <p><a href="/admin">← All bookings</a></p>
       <h1>${b.reference} ${badge(b.status)}</h1>
@@ -154,8 +160,13 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
             <td>${p.checked_in_at ? fmtDateTime(p.checked_in_at) : '-'}</td></tr>`)}
         </tbody></table>
       </div>
+      ${gate.enforced && gate.pets.length ? html`<div class="card"><h2>Boarding pass</h2>
+        ${gate.ok ? html`<p>All pet documents are approved${b.status === 'paid' ? ', so the customer can print their boarding passes.' : '. Boarding passes unlock once the booking is paid.'}</p>`
+          : html`<p>Not issued yet. Still outstanding:</p><ul>${gate.missing.map(m => html`<li>${m.pet.name}: ${m.label} (${DOC_STATUS[m.status]})</li>`)}</ul>`}
+      </div>` : ''}
       ${docs ? html`<div class="card"><h2>Documents</h2>${docs.length === 0 ? html`<p>None uploaded yet.</p>` : html`<ul>${docs.map(d => html`<li><a href="/admin/documents/${d.id}">${d.doc_type}</a>: ${d.original_name} ${badge(d.status)}</li>`)}</ul>`}</div>` : ''}
       <div class="card actions">
+        ${b.status === 'paid' ? html`<a class="btn btn-light" href="/admin/bookings/${b.reference}/boarding-pass.pdf" target="_blank" rel="noopener">Download boarding passes${gate.ok ? '' : ' (documents not yet approved)'}</a>` : ''}
         ${b.status === 'reserved' ? html`<form method="post" action="/admin/bookings/${b.reference}/paid" class="inline">
           <label>Payment note<input name="payment_ref" placeholder="e.g. bank transfer 12 Mar"></label>
           <button class="btn" type="submit">Mark as paid</button></form>` : ''}
@@ -163,6 +174,16 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
           <label>Reason<input name="reason" placeholder="optional"></label>
           <button class="btn btn-danger" type="submit">Cancel booking and release seats</button></form>` : ''}
       </div>`));
+  });
+
+  // Staff can print a paid booking's passes even before documents are approved,
+  // e.g. when the documents were checked in person.
+  r.get('/admin/bookings/:ref/boarding-pass.pdf', loadBooking, async (req, res) => {
+    const b = req.booking;
+    if (b.status !== 'paid') return res.status(409).send(page('Not paid', html`<h1>Boarding passes need a paid booking</h1><p><a href="/admin/bookings/${b.reference}">Back</a></p>`));
+    const pdf = await renderBoardingPasses(b, { baseUrl: baseUrl || `${req.protocol}://${req.get('host')}` });
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="boarding-pass-${b.reference}.pdf"` });
+    res.send(pdf);
   });
 
   r.post('/admin/bookings/:ref/paid', loadBooking, form, (req, res) => {
@@ -353,6 +374,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
         <p>${b.trip.origin} → ${b.trip.destination}, ${fmtDate(b.trip.depart_at)} ${fmtTime(b.trip.depart_at)}</p>
         ${pax.dogs.length ? pax.dogs.map(d => html`<p class="checkin-dog">${d.name}${d.breed ? ` (${d.breed})` : ''} → kennel <strong>${d.kennel_label}</strong>${docSummary(d.id) ? html`<br><small>Documents: ${docSummary(d.id)}</small>` : ''}</p>`) : html`<p>No pets</p>`}
         <p>Booking <a href="/admin/bookings/${b.reference}">${b.reference}</a> ${badge(b.status)}</p>
+        ${(() => { const g = documentStatus(db, b, direction(b.trip)); return g.ok ? '' : html`<div class="alert">Pet documents not all approved: ${g.missing.map(m => `${m.pet.name} ${m.label.toLowerCase()}`).join(', ')}.</div>`; })()}
         ${!ok ? html`<div class="alert">Do not board: this booking is ${b.status}${pax.active ? '' : ' and the seat was released'}.</div>`
           : pax.checked_in_at ? html`<p class="checkin-done">Already checked in at ${fmtTime(pax.checked_in_at)}</p>`
           : html`<form method="post"><button class="btn btn-big" type="submit">Check in</button></form>`}

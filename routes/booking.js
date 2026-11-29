@@ -14,10 +14,11 @@ const express = require('express');
 const B = require('../lib/booking');
 const payments = require('../lib/payments');
 const { renderBoardingPasses } = require('../lib/boardingPass');
+const { documentStatus } = require('../lib/documentsGate');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 const itin = require('../lib/itinerary');
 
-/** "3 days, overnight in Peniscola and Clermont-Ferrand" */
+/** "3 days, overnight in Peñíscola and Clermont-Ferrand" */
 function tripSummary(t) {
   const days = itin.parse(t.itinerary);
   if (days.length < 2) return '';
@@ -179,6 +180,21 @@ function publicBooking(b) {
   };
 }
 
+const direction = (t) => t.travel_direction || 'domestic';
+const DOC_BADGE = { approved: 'Approved', pending: 'Being checked', rejected: 'Please re-upload', missing: 'Needed' };
+
+function documentsCardHtml(docs) {
+  if (!docs.enforced || !docs.pets.length) return '';
+  return html`<div class="card">
+    <h2>Pet documents</h2>
+    <p>${docs.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
+    ${docs.pets.map(({ pet, items }) => html`<h3>${pet.name}</h3><ul class="doc-list">
+      ${items.map(i => html`<li><span>${i.label}</span> <span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${DOC_BADGE[i.status]}</span></li>`)}
+    </ul>`)}
+    ${docs.ok ? '' : html`<a class="btn" href="/documents">Upload documents</a>`}
+  </div>`;
+}
+
 module.exports = function bookingRoutes({ db, baseUrl }) {
   const r = express.Router();
   const form = express.urlencoded({ extended: false, limit: '50kb' });
@@ -316,6 +332,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
   r.get('/booking/:ref', withBooking, (req, res) => {
     const b = req.booking, t = b.trip;
     const pay = b.status === 'reserved' ? payments.checkoutUrl(b) : null;
+    const docs = documentStatus(db, b, direction(t));
     res.send(layout({ title: `Booking ${b.reference}`, body: html`
       <h1>Booking ${b.reference}</h1>
       <p>${statusBadge(b)}</p>
@@ -330,14 +347,15 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
         </tbody></table>
         <p class="total">Total ${money(b.total_cents)}</p>
       </div>
-      ${b.status === 'paid' ? html`
+      ${b.status !== 'cancelled' ? documentsCardHtml(docs) : ''}
+      ${b.status === 'paid' && docs.ok ? html`
         <div class="card actions">
           <a class="btn" href="/booking/${b.reference}/boarding-pass.pdf?t=${b.access_token}" target="_blank" rel="noopener">Print boarding passes (PDF)</a>
           <a class="btn btn-light" href="/documents">Upload your pet's travel documents</a>
         </div>` : ''}
       ${b.status === 'reserved' ? html`
         <div class="card">
-          <p>Your seats are held until <strong>${fmtDateTime(b.hold_expires_at)}</strong>. Boarding passes are available once the booking is paid.</p>
+          <p>Your seats are held until <strong>${fmtDateTime(b.hold_expires_at)}</strong>. Boarding passes are issued once the booking is paid and your pet documents are approved.</p>
           ${pay ? html`<a class="btn" href="${pay}">Pay ${money(b.total_cents)} now</a>`
                 : html`<p>We'll be in touch to take payment. Questions? <a href="/enquire?topic=booking">Send us a message</a> quoting ${b.reference}.</p>`}
           <p><a href="/documents">Upload your pet's travel documents</a> while you wait.</p>
@@ -348,7 +366,12 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
 
   r.get('/booking/:ref/boarding-pass.pdf', withBooking, async (req, res) => {
     const b = req.booking;
-    if (b.status !== 'paid') return res.status(403).send(layout({ title: 'Not yet available', body: html`<h1>Boarding passes aren't ready yet</h1><p>They're available once your booking is paid. <a href="/booking/${b.reference}?t=${b.access_token}">Back to your booking</a></p>` }));
+    const docs = documentStatus(db, b, direction(b.trip));
+    if (b.status !== 'paid' || !docs.ok) {
+      return res.status(403).send(layout({ title: 'Not yet available', body: html`<h1>Boarding passes aren't ready yet</h1>
+        <p>${b.status !== 'paid' ? 'They are issued once your booking is paid and your pet documents are approved.' : 'They are issued once your pet documents are approved.'}
+        <a href="/booking/${b.reference}?t=${b.access_token}">Back to your booking</a></p>` }));
+    }
     const pdf = await renderBoardingPasses(b, { baseUrl: base(req) });
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="boarding-pass-${b.reference}.pdf"`, 'Cache-Control': 'private, no-store' });
     res.send(pdf);
