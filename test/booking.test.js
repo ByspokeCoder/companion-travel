@@ -42,13 +42,13 @@ test('creates a booking with the right price and a CT- reference', () => {
   assert.equal(cat.total_cents, 130000); // small animal
 });
 
-test('upper deck is 2+1 with 23 seats and no 6C (stairs)', () => {
+test('upper deck is 2+1 with 22 seats, no 6B and no 6C (stairs)', () => {
   const db = freshDb();
   const trip = B.getTripByCode(db, TRIP);
   const seats = B.allSeatLabels(trip);
-  assert.equal(seats.length, 23);
+  assert.equal(seats.length, 22);
   assert.deepEqual(seats.slice(0, 3), ['1A', '1B', '1C']);
-  assert.ok(!seats.includes('6C') && !seats.includes('1D'));
+  assert.ok(!seats.includes('6B') && !seats.includes('6C') && !seats.includes('1D'));
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '6C' }] })));
   assert.equal(B.seatMap(db, trip).rows[5].cells.filter(c => c.stairs).length, 1);
 });
@@ -386,7 +386,7 @@ test('guest booking shows in My account on the same device only, and can be save
   const { db, base, close } = await startServer();
   t.after(close);
   const guest = browser(base), other = browser(base);
-  let res = await guest.post(`/trips/${TRIP}/book`, { p0_name: 'Ana Ruiz', p0_seat: '6B', customer_email: 'ana@example.com', payment_mode: 'reserve', account_mode: 'guest' });
+  let res = await guest.post(`/trips/${TRIP}/book`, { p0_name: 'Ana Ruiz', p0_seat: '6A', customer_email: 'ana@example.com', payment_mode: 'reserve', account_mode: 'guest' });
   assert.equal(res.status, 303);
   assert.match(res.headers.get('location'), /\/confirmed\?t=/);
   assert.ok(guest.jar.has('ct_guest'));

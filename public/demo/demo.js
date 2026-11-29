@@ -62,8 +62,8 @@
   };
 
   // ---------- Coach: seats upstairs, kennels downstairs ----------
-  // Upper deck 2+1 (A B | C), 8 rows. No seat at 6C: the stairs arrive there. 23 seats.
-  const ROWS = 8, LETTERS = ['A', 'B', '-', 'C'], NO_SEAT = new Set(['6C']);
+  // Upper deck 2+1 (A B | C), 8 rows. No seat at 6C (the stairs arrive there) or 6B (too tight beside them). 22 seats.
+  const ROWS = 8, LETTERS = ['A', 'B', '-', 'C'], NO_SEAT = new Set(['6B', '6C']), STAIRS = '6C';
   const ALL_SEATS = []; for (let r = 1; r <= ROWS; r++) LETTERS.forEach((L) => { if (L !== '-' && !NO_SEAT.has(r + L)) ALL_SEATS.push(r + L); });
   const KENNELS = [].concat(
     Array.from({ length: 6 }, (_, i) => ({ label: 'K' + (i + 1), size: 'small' })),
@@ -213,7 +213,7 @@
     const pts = points(t), last = pts.length - 1, taken = takenFor(code), user = me();
     const v = values || {};
     const fromSel = v.from || canonStop(t, q.from) || pts[0].location, toSel = v.to || canonStop(t, q.to) || pts[last].location;
-    const seatBtns = (r) => LETTERS.map((L) => L === '-' ? '<span class="aisle"></span>' : NO_SEAT.has(r + L) ? '<span class="seat-stairs" title="Stairs">Stairs</span>' : `<button type="button" class="seat${taken.seats.has(r + L) ? ' taken' : ''}" data-seat="${r + L}" ${taken.seats.has(r + L) ? 'disabled' : ''}>${r + L}</button>`).join('');
+    const seatBtns = (r) => LETTERS.map((L) => L === '-' ? '<span class="aisle"></span>' : r + L === STAIRS ? '<span class="seat-stairs" title="Stairs">Stairs</span>' : NO_SEAT.has(r + L) ? '<span class="seat-none" title="No seat"></span>' : `<button type="button" class="seat${taken.seats.has(r + L) ? ' taken' : ''}" data-seat="${r + L}" ${taken.seats.has(r + L) ? 'disabled' : ''}>${r + L}</button>`).join('');
     const kLeft = (s) => KENNELS.filter((k) => k.size === s && !taken.kennels.has(k.label)).length;
     const freeSeats = ALL_SEATS.filter((x) => !taken.seats.has(x));
     const pax = (i) => {
