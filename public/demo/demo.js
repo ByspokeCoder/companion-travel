@@ -81,32 +81,37 @@
     if (!a || !b || a === b) return 'domestic';
     return b === 'GB' ? 'to_gb' : a === 'GB' ? 'to_eu' : 'eu_internal';
   }
-  const DOC_TYPES = {
-    pet_passport: 'EU pet passport', health_certificate: 'Animal Health Certificate (AHC)', rabies_vaccination: 'Rabies vaccination record',
-    microchip_record: 'Microchip record', tapeworm_treatment: 'Tapeworm treatment', declaration: 'Signed declaration: not for sale and fit to travel', other: 'Other supporting document',
-  };
   const BOTH = ['to_gb', 'to_eu'];
+  // One row per requirement per pet; each upload is tagged with its row (`req`). An EU pet passport
+  // uploaded for the passport row also covers microchip and rabies. Same rules as enquiries-docs.
   const REQS = [
-    { key: 'eu_passport', label: 'EU pet passport', dirs: ['eu_internal'], accepts: ['pet_passport'] },
-    { key: 'microchip', label: 'Microchip', dirs: BOTH.concat('eu_internal'), accepts: ['microchip_record', 'pet_passport', 'health_certificate'] },
-    { key: 'rabies_eu', label: 'Rabies vaccination', dirs: ['eu_internal'], accepts: ['pet_passport'] },
-    { key: 'rabies', label: 'Rabies vaccination', dirs: BOTH, accepts: ['rabies_vaccination', 'pet_passport', 'health_certificate'] },
-    { key: 'passport_or_ahc', label: 'EU pet passport or Animal Health Certificate', dirs: ['to_gb'], accepts: ['pet_passport', 'health_certificate'] },
-    { key: 'ahc', label: 'Animal Health Certificate (AHC)', dirs: ['to_eu'], accepts: ['health_certificate'] },
-    { key: 'tapeworm', label: 'Tapeworm treatment', dirs: ['to_gb'], species: ['dog'], accepts: ['tapeworm_treatment'] },
-    { key: 'declaration', label: 'Signed declaration', dirs: ['to_gb'], accepts: ['declaration'] },
+    { key: 'eu_passport', label: 'EU pet passport', hint: 'Upload a photo or scan of the passport pages with your pet\'s details, microchip and rabies vaccination', dirs: ['eu_internal'], accepts: ['pet_passport'], type: 'pet_passport' },
+    { key: 'microchip', label: 'Microchip', hint: 'Upload a photo or scan of your pet\'s microchip record, or the passport page that shows it', dirs: BOTH.concat('eu_internal'), accepts: ['microchip_record', 'pet_passport', 'health_certificate'], type: 'microchip_record' },
+    { key: 'rabies_eu', label: 'Rabies vaccination', hint: 'Upload the vaccination record, or the passport page that shows it', dirs: ['eu_internal'], accepts: ['pet_passport'], type: 'pet_passport' },
+    { key: 'rabies', label: 'Rabies vaccination', hint: 'Upload the vaccination record, or the passport page that shows it', dirs: BOTH, accepts: ['rabies_vaccination', 'pet_passport', 'health_certificate'], type: 'rabies_vaccination' },
+    { key: 'passport_or_ahc', label: 'EU pet passport or Animal Health Certificate', hint: 'Upload the passport pages with your pet\'s details, or the full Animal Health Certificate', dirs: ['to_gb'], accepts: ['pet_passport', 'health_certificate'], type: 'pet_passport' },
+    { key: 'ahc', label: 'Animal Health Certificate (AHC)', hint: 'Upload every page of the certificate your vet issued', dirs: ['to_eu'], accepts: ['health_certificate'], type: 'health_certificate' },
+    { key: 'tapeworm', label: 'Tapeworm treatment', hint: 'Upload the vet\'s record of the treatment, given 1 to 5 days before arriving in the UK', dirs: ['to_gb'], species: ['dog'], accepts: ['tapeworm_treatment'], type: 'tapeworm_treatment' },
+    { key: 'declaration', label: 'Signed declaration', hint: 'Upload the signed declaration that your pet is not for sale and is fit to travel', dirs: ['to_gb'], accepts: ['declaration'], type: 'declaration' },
   ];
   const reqsFor = (dir, species) => REQS.filter((r) => r.dirs.includes(dir) && (!r.species || r.species.includes(species || 'dog')));
   const RANK = { approved: 3, pending: 2, rejected: 1 };
-  const STATUS_LABEL = { approved: 'Approved', pending: 'Being checked', rejected: 'Please re-upload', missing: 'Needed' };
+  const STATUS_LABEL = { approved: 'Approved', pending: 'Pending review', rejected: 'Please re-upload', missing: 'Needed' };
+  const PASSPORT_COVERS = ['microchip', 'rabies', 'rabies_eu'];
 
   function docStatus(b) {
     const dir = legDirection(b.from, b.to), pets = allPets(b);
     const lists = pets.map((pet) => ({
       pet,
       items: reqsFor(dir, pet.species).map((r) => {
-        const best = b.docs.filter((d) => r.accepts.includes(d.type) && (d.pet == null || d.pet === pet.id)).sort((x, y) => (RANK[y.status] || 0) - (RANK[x.status] || 0))[0];
-        return { label: r.label, status: best ? best.status : 'missing' };
+        const forPet = b.docs.filter((d) => d.pet == null || d.pet === pet.id);
+        // Its own uploads (older demo uploads have no row: match those by document type).
+        const own = forPet.filter((d) => d.req ? d.req === r.key : r.accepts.includes(d.type));
+        const viaPassport = PASSPORT_COVERS.includes(r.key) ? forPet.filter((d) => d.req === 'eu_passport' && d.status === 'approved') : [];
+        const best = own.concat(viaPassport).sort((x, y) => (RANK[y.status] || 0) - (RANK[x.status] || 0))[0];
+        const latest = own[own.length - 1];
+        return { key: r.key, label: r.label, hint: r.hint, type: r.type, pet: pet.id, status: best ? best.status : 'missing',
+          file: latest ? latest.file : best ? 'Covered by the EU pet passport' : '', note: best && best.status === 'rejected' ? best.note || '' : '' };
       }),
     }));
     const missing = [].concat.apply([], lists.map((l) => l.items.filter((i) => i.status !== 'approved')));
@@ -569,15 +574,13 @@
       ${b.status === 'reserved' ? `<div class="card"><h2>Payment</h2><p>Your seats are held for 48 hours from booking.</p><a class="btn" href="#/pay/${b.ref}">Pay ${money(b.total)} now</a></div>` : ''}
       ${pets.length && st.lists[0] && st.lists[0].items.length ? `<div class="card"><h2>Pet documents</h2>
         <p>${st.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
-        ${st.lists.map((l) => `<h3>${esc(l.pet.name)}</h3><ul class="doc-list">${l.items.map((i) => `<li><span>${esc(i.label)}</span> <span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${STATUS_LABEL[i.status]}</span></li>`).join('')}</ul>`).join('')}
-        <form id="upload" class="doc-upload">
-          <label>Document type<select name="type" required>${Object.keys(DOC_TYPES).map((k) => `<option value="${k}">${esc(DOC_TYPES[k])}</option>`).join('')}</select></label>
-          ${pets.length > 1 ? `<label>Which pet?<select name="pet"><option value="">All pets on this booking</option>${pets.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
-          <label>File (PDF or photo)<input type="file" name="file" accept="application/pdf,image/*" required></label>
-          <button class="btn" type="submit">Upload</button></form>
-        ${b.docs.length ? `<div class="tbl-wrap"><table class="tbl doc-table"><thead><tr><th>File</th><th>Type</th><th>Pet</th><th>Status</th></tr></thead><tbody>
-          ${b.docs.map((d) => `<tr><td>${esc(d.file)}</td><td>${esc(DOC_TYPES[d.type])}</td><td>${d.pet ? esc((pets.find((p) => p.id === d.pet) || {}).name) : 'All pets'}</td><td><span class="badge badge-${d.status}">${STATUS_LABEL[d.status]}</span></td></tr>`).join('')}
-          </tbody></table></div>` : ''}
+        ${st.lists.map((l) => `<h3>${esc(l.pet.name)}</h3><ul class="doc-rows">${l.items.map((i) => `<li class="doc-row">
+          <div class="doc-what"><strong>${esc(i.label)}</strong><span class="hint">${esc(i.hint)}</span></div>
+          <div class="doc-file">${i.status === 'approved' && !i.file ? '' : `<label class="btn btn-small${i.file ? ' btn-light' : ''}">${i.file && i.file !== 'Covered by the EU pet passport' ? 'Replace' : 'Upload'}<input type="file" class="doc-input" accept="image/*,application/pdf" data-req="${i.key}" data-type="${i.type}" data-pet="${i.pet}" hidden></label>`}
+            <span class="doc-name">${i.file ? esc(i.file) : 'No file yet'}</span></div>
+          <div class="doc-state"><span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${STATUS_LABEL[i.status]}</span>${i.note ? `<small class="doc-note">${esc(i.note)}</small>` : ''}</div>
+        </li>`).join('')}</ul>`).join('')}
+        <p class="hint">PDF or photo. On a phone you can take a picture or choose a file.</p>
       </div>
       ${b.docs.some((d) => d.status === 'pending') ? `<div class="card demo-admin"><h2>Demo only: our document check</h2>
         <p class="hint">In the real service, Companion Travel checks each document and approves it. Here you can play that part.</p>
@@ -585,15 +588,13 @@
       <div class="card"><h2>Boarding passes</h2>
         ${ready ? `<p>One pass per passenger, showing your seat and pet bay numbers. Print them or save them as a PDF.</p><a class="btn" href="#/pass/${b.ref}">Show boarding passes</a>`
           : `<p>Your boarding passes appear here once ${b.status !== 'paid' ? 'your booking is paid and ' : ''}${pets.length && !st.ok ? 'all your pet documents are approved' : 'everything is confirmed'}.</p>`}</div>`);
-    const up = document.getElementById('upload');
-    if (up) up.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = new FormData(up), file = f.get('file');
-      if (!file || !file.name) return;
+    app.querySelectorAll('.doc-input').forEach((inp) => inp.addEventListener('change', () => {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
       // Only the file's name is kept: the demo doesn't store your documents.
-      b.docs.push({ id: Date.now(), type: f.get('type'), pet: f.get('pet') ? Number(f.get('pet')) : null, file: file.name, status: 'pending' });
+      b.docs.push({ id: Date.now(), req: inp.dataset.req, type: inp.dataset.type, pet: Number(inp.dataset.pet), file: file.name, status: 'pending' });
       save(); viewBooking(ref, 'Thanks, your document is uploaded and waiting for review.');
-    });
+    }));
     const ap = document.getElementById('approve');
     if (ap) ap.addEventListener('click', () => { b.docs.forEach((d) => { if (d.status === 'pending') d.status = 'approved'; }); save(); viewBooking(ref, 'Documents approved.'); });
   }
