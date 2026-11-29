@@ -1,53 +1,53 @@
 // Document rules for the Malaga <-> Maidstone coach route (Spain, France,
-// Great Britain). Based on the non-commercial pet travel rules for dogs and cats moving
-// between the EU and Great Britain; ASSUMPTION: Andrew to confirm, and to
-// re-check if a UK-EU veterinary (SPS) agreement changes them.
-//
+// Great Britain).
+// Rules come from Andrew's "How it works" wording (2026-11-29): when departure
+// and destination are in different countries every pet needs a microchip, a
+// rabies vaccination, a pet passport and a vet health certificate issued less
+// than 48 hours before departure; dogs entering the UK also need tapeworm
+// treatment 1 to 5 days before arrival. All must be approved before a
+// boarding pass is issued. Trips within one country need no documents.
+
 // Document types a customer can upload.
 const DOC_TYPES = {
-  pet_passport:       { label: 'EU pet passport' },
+  pet_passport:       { label: 'Pet passport' },
   health_certificate: { label: 'Animal Health Certificate (AHC)' },
+  fit_to_travel:      { label: 'Vet health certificate (fit to travel, under 48 hours old)' },
   rabies_vaccination: { label: 'Rabies vaccination record' },
   microchip_record:   { label: 'Microchip record' },
-  tapeworm_treatment: { label: 'Tapeworm treatment (vet-signed passport page or AHC entry)' },
-  vaccination_record: { label: 'Other vaccinations (distemper, parvovirus, kennel cough)' },
+  tapeworm_treatment: { label: 'Tapeworm treatment (vet-signed passport page or certificate entry)' },
+  vaccination_record: { label: 'Other vaccinations' },
   vet_letter:         { label: 'Vet letter (medical condition or medication)' },
   other:              { label: 'Other supporting document' },
 };
 
 // What each animal needs. A requirement is met by any of its `accepts` types,
-// because an EU pet passport also records the microchip and rabies jab.
-//   directions: 'to_gb' (Spain to UK), 'to_eu' (UK to Spain), 'domestic' (UK only)
+// because a pet passport also records the microchip and rabies vaccination.
+//   directions: 'to_gb' (Spain to UK), 'to_eu' (UK to Spain); 'domestic' needs none.
+const INTERNATIONAL = ['to_gb', 'to_eu'];
 const REQUIREMENTS = [
-  { key: 'travel_document', label: 'EU pet passport or Animal Health Certificate',
-    accepts: ['pet_passport', 'health_certificate'], directions: ['to_gb', 'to_eu'],
-    hint: { to_gb: 'Pets that live in Spain or elsewhere in the EU usually have an EU pet passport.',
-            to_eu: 'A UK vet must issue the AHC no more than 10 days before we reach France. A valid EU pet passport also works.' } },
-  { key: 'microchip', label: 'Microchip record',
-    accepts: ['microchip_record', 'pet_passport', 'health_certificate'], directions: ['to_gb', 'to_eu', 'domestic'],
-    hint: 'The chip must be fitted before (or on the same day as) the rabies vaccination.' },
+  { key: 'microchip', label: 'Microchip',
+    accepts: ['microchip_record', 'pet_passport', 'health_certificate'], directions: INTERNATIONAL,
+    hint: 'Your pet passport shows this, or upload the microchip record.' },
   { key: 'rabies', label: 'Rabies vaccination',
-    accepts: ['rabies_vaccination', 'pet_passport'], directions: ['to_gb', 'to_eu'],
-    hint: 'Given at least 21 days before travel, when your pet was at least 12 weeks old.' },
+    accepts: ['rabies_vaccination', 'pet_passport'], directions: INTERNATIONAL,
+    hint: 'Usually given at least 21 days before travel. Your pet passport may already show it.' },
+  { key: 'passport', label: 'Pet passport',
+    accepts: ['pet_passport', 'health_certificate'], directions: INTERNATIONAL,
+    hint: 'Pets that live in Great Britain can use an Animal Health Certificate instead.' },
+  { key: 'fit_to_travel', label: 'Vet health certificate',
+    accepts: ['fit_to_travel'], directions: INTERNATIONAL,
+    hint: 'Issued by a vet less than 48 hours before departure.' },
   { key: 'tapeworm', label: 'Tapeworm treatment',
     accepts: ['tapeworm_treatment'], directions: ['to_gb'], species: ['dog'],
-    hint: 'Dogs only, to enter Great Britain. A vet must give and record it 1 to 5 days (24 to 120 hours) before we arrive in the UK.' },
-  // ASSUMPTION: Companion Travel's own rule because animals share the lower deck.
-  { key: 'vaccinations', label: 'Other vaccinations up to date',
-    accepts: ['vaccination_record', 'pet_passport'], directions: ['to_gb', 'to_eu', 'domestic'],
-    hint: { dog: 'Our own rule, as animals travel together: distemper, parvovirus and kennel cough.',
-            cat: 'Our own rule, as animals travel together: cat flu and feline enteritis.',
-            other: 'Our own rule, as animals travel together: the usual vaccinations your vet recommends.' } },
+    hint: 'Dogs entering the UK only. A vet must give and record it 1 to 5 days before arrival.' },
 ];
 
-// Unknown direction shows the Spain-to-UK list, which is the fuller one.
 // species: 'dog', 'cat' or anything else; unknown is treated as a dog, the
-// stricter case (only dogs need tapeworm treatment to enter Great Britain).
+// stricter case (only dogs need tapeworm treatment to enter the UK).
 const requirementsFor = (direction, species) => {
   const d = ['to_eu', 'domestic'].includes(direction) ? direction : 'to_gb';
   const sp = ['dog', 'cat'].includes(species) ? species : species ? 'other' : 'dog';
-  return REQUIREMENTS.filter((r) => r.directions.includes(d) && (!r.species || r.species.includes(sp)))
-    .map((r) => ({ ...r, hint: typeof r.hint === 'string' ? r.hint : r.hint[d] || r.hint[sp] || '' }));
+  return REQUIREMENTS.filter((r) => r.directions.includes(d) && (!r.species || r.species.includes(sp)));
 };
 
 const SPECIES = { dog: 'Dog', cat: 'Cat', other: 'Other' };

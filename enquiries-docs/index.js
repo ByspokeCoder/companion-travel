@@ -6,7 +6,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { migrate } = require('./db');
-const { DOC_TYPES, requirementsFor, SPECIES, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
+const { checklist, documentStatus } = require('./checklist');
+const { DOC_TYPES, SPECIES, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
 const sec = require('./security');
 const { esc, page, options, errors, badge } = require('./views');
 
@@ -158,30 +159,12 @@ module.exports = function createEnquiriesDocsRouter({
     res.redirect(303, '/documents');
   });
 
-  // Required-document checklist: for each animal, the best status among the
-  // documents that satisfy each requirement. A document uploaded without a
-  // specific animal counts for every animal on the booking.
-  // (Animals live in the booking module's booking_dogs table; an optional
-  // species column there makes the list species-aware.)
-  function checklist(dogs, docs, direction) {
-    const rank = { approved: 3, pending: 2, rejected: 1 };
-    const targets = dogs.length ? dogs : [{ id: null, name: 'Your pet' }];
-    return targets.map((dog) => ({
-      dog,
-      items: requirementsFor(direction, dog.species).map((r) => {
-        const best = docs.filter((d) => r.accepts.includes(d.doc_type) && (d.booking_dog_id == null || d.booking_dog_id === dog.id))
-          .sort((a, b) => (rank[b.status] || 0) - (rank[a.status] || 0))[0];
-        return { key: r.key, label: r.label, hint: r.hint, status: best ? best.status : 'missing' };
-      }),
-    }));
-  }
-
   function bookingPage(booking, { errs = [], ok } = {}) {
     const dogs = q.dogs.all(booking.id);
     const docs = q.docsForBooking.all(booking.id);
     const dogName = (id) => dogs.find((d) => d.id === id)?.name || 'All pets';
     const direction = travelDirection(booking);
-    const lists = checklist(dogs, docs, direction).map(({ dog, items }) => `
+    const lists = checklist(dogs, docs, direction).map(({ pet: dog, items }) => `
       <div class="card"><h3>${esc(dog.name)}</h3><ul class="checklist">
       ${items.map((i) => `<li><span>${esc(i.label)}<small class="hint">${esc(i.hint)}</small></span>${badge(i.status)}</li>`).join('')}</ul></div>`).join('');
     const rows = docs.map((d) => `<tr>
@@ -193,10 +176,13 @@ module.exports = function createEnquiriesDocsRouter({
         <form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form></div>
       ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
       <h2>What we still need</h2>
-      <p class="muted">${{ to_eu: 'You are travelling from the UK to Spain through France.', domestic: 'This trip stays within the UK.' }[direction] || 'You are travelling from Spain to the UK through France.'}
-        An EU pet passport covers several items at once, so upload its photo and rabies pages. We check every document before the journey,
-        and your boarding pass is issued once they are approved.</p>
-      <div class="grid">${lists}</div>
+      ${direction === 'domestic'
+        ? '<p class="muted">This trip stays within one country, so no travel documents are needed. You can still upload anything you would like us to see, such as a vet letter.</p>'
+        : `<p class="muted">${direction === 'to_eu' ? 'You are travelling from the UK to Spain through France.' : 'You are travelling from Spain to the UK through France.'}
+        Because you are crossing borders, every pet needs the documents below. A pet passport usually covers the microchip and rabies vaccination too,
+        so upload its photo and rabies pages. Check the latest rules with your vet. We check every document before the journey,
+        and your boarding pass is issued only once they are all approved.</p>
+      <div class="grid">${lists}</div>`}
       <h2>Upload a document</h2>
       <form method="post" action="/documents/upload" enctype="multipart/form-data" class="card">
         <label>Document type<select name="doc_type" required>${options(DOC_TYPES)}</select></label>
@@ -397,5 +383,7 @@ module.exports = function createEnquiriesDocsRouter({
   });
 
   router.requireAdmin = requireAdmin; // so other modules can reuse the same admin sign-in
+  // { cleared, outstanding }: boarding passes are only issued once cleared.
+  router.documentStatus = (booking) => documentStatus(db, booking, travelDirection(booking));
   return router;
 };
