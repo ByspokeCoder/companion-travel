@@ -8,6 +8,7 @@ const path = require('node:path');
 process.env.PAYMENT_PROVIDER = 'demo';
 const { openDb, seedDemoTrips } = require('../lib/db');
 const B = require('../lib/booking');
+const itin = require('../lib/itinerary');
 const { createApp } = require('../server');
 
 const TRIP = 'MAL-MAI-2027-06-01'; // euro cents: full 500 / dog >20kg 1,500 / dog <=20kg 1,300 / extra 600; half 250 / 1,000 / 800 / 300
@@ -70,14 +71,14 @@ test('half journeys: joining or leaving at a midway stop', () => {
   const one = (over) => req({ passengers: [{ name: 'Jo', seat: '5A', dogs: [{ name: 'Rex', size: 'medium', weight_kg: 15 }] }], ...over });
   const h = B.createBooking(db, TRIP, one({ from_stop: 'peniscola', to_stop: 'Maidstone' }));
   assert.equal(h.journey, 'half');
-  assert.equal(h.from_stop, 'Peniscola');
+  assert.equal(h.from_stop, 'Peñíscola');
   assert.equal(h.total_cents, 80000); // half journey, 15 kg dog
   const h2 = B.createBooking(db, TRIP, req({ from_stop: 'Malaga', to_stop: 'Clermont-Ferrand', passengers: [{ name: 'Al', seat: '5B' }] }));
   assert.equal(h2.total_cents, 25000);
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Maidstone', to_stop: 'Malaga' })), /not a stop where you can join/);
-  assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Clermont-Ferrand', to_stop: 'Peniscola' })), /after your joining stop/);
+  assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Clermont-Ferrand', to_stop: 'Peñíscola' })), /after your joining stop/);
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Paris' })), /not a stop/);
-  assert.deepEqual(B.boardingPoints(B.getTripByCode(db, TRIP)).map(p => p.location), ['Malaga', 'Peniscola', 'Clermont-Ferrand', 'Maidstone']);
+  assert.deepEqual(B.boardingPoints(B.getTripByCode(db, TRIP)).map(p => p.location), ['Malaga', 'Peñíscola', 'Clermont-Ferrand', 'Maidstone']);
 });
 
 test('first dog priced by weight; heavier dog counts as the first', () => {
@@ -122,16 +123,18 @@ test('customer lookup needs matching reference and email', () => {
 // ---------- HTTP, end to end ----------
 async function startServer() {
   const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-up-'));
-  const app = createApp({ db: openDb(':memory:'), baseUrl: 'http://pass.test', adminPassword: 'pw', enquiriesDocs: { uploadDir, secret: 's', adminPassword: 'pw' } });
+  const db = openDb(':memory:');
+  const app = createApp({ db, baseUrl: 'http://pass.test', adminPassword: 'pw', enquiriesDocs: { uploadDir, secret: 's', adminPassword: 'pw' } });
   const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
-  return { base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+  return { db, base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 const adminHeaders = (cookie) => (cookie ? { cookie } : { authorization: `Basic ${Buffer.from('admin:pw').toString('base64')}` });
 const post = (url, body, headers = {}) => fetch(url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(body) });
 
 test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
-  const { base, close } = await startServer();
+  const { db, base, close } = await startServer();
   t.after(close);
+  const hasDocs = fs.existsSync(path.join(__dirname, '..', 'enquiries-docs'));
 
   let res = await fetch(`${base}/trips`);
   assert.equal(res.status, 200);
@@ -156,7 +159,24 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   res = await post(`${base}${payUrl}`, {});
   assert.equal(res.status, 303);
   res = await fetch(`${base}${res.headers.get('location')}`);
-  assert.match(await res.text(), /Paid and confirmed/);
+  const paidPage = await res.text();
+  assert.match(paidPage, /Paid and confirmed/);
+
+  if (hasDocs) {
+    // Paid, but the pass stays locked until every pet document is approved
+    assert.match(paidPage, /Pet documents/);
+    assert.doesNotMatch(paidPage, /Print boarding passes/);
+    res = await fetch(`${base}/booking/${ref}/boarding-pass.pdf?t=${token}`);
+    assert.equal(res.status, 403);
+    assert.match(await res.text(), /pet documents are approved/);
+    // Approve a full set for Biscuit (a dog going to the UK, so tapeworm too)
+    const { id: bid } = db.prepare('SELECT id FROM bookings WHERE reference = ?').get(ref);
+    const ins = db.prepare(`INSERT INTO pet_documents (booking_id, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, status)
+      VALUES (?, ?, 'x.pdf', ?, 'application/pdf', 1, 'x', 'approved')`);
+    for (const type of ['pet_passport', 'rabies_vaccination', 'microchip_record', 'health_certificate', 'declaration', 'tapeworm_treatment']) ins.run(bid, type, `${ref}-${type}`);
+    res = await fetch(`${base}/booking/${ref}?t=${token}`);
+    assert.match(await res.text(), /Print boarding passes/);
+  }
 
   res = await fetch(`${base}/booking/${ref}/boarding-pass.pdf?t=${token}`);
   assert.equal(res.status, 200);
@@ -177,7 +197,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   // Admin is behind the shared sign-in
   res = await fetch(`${base}/admin`, { redirect: 'manual' });
   let cookie;
-  if (fs.existsSync(path.join(__dirname, '..', 'enquiries-docs'))) {
+  if (hasDocs) {
     // Shared sign-in from the enquiries/documents module
     assert.match(res.headers.get('location'), /^\/admin\/login/);
     res = await post(`${base}/admin/login`, { password: 'pw', next: '/admin' });
@@ -231,15 +251,24 @@ test('JSON API creates bookings', async (t) => {
   assert.equal(res.status, 409);
 });
 
+test('document rules follow the booking leg', () => {
+  const trip = { origin: 'Malaga', destination: 'Maidstone', travel_direction: 'to_gb' };
+  assert.equal(itin.legDirection(trip), 'to_gb');
+  assert.equal(itin.legDirection(trip, 'Peniscola', 'Clermont-Ferrand'), 'eu_internal');
+  assert.equal(itin.legDirection(trip, 'Malaga', 'Peñíscola'), 'domestic');
+  assert.equal(itin.legDirection(trip, 'Clermont-Ferrand', 'Maidstone'), 'to_gb');
+  assert.equal(itin.legDirection({ origin: 'Maidstone', destination: 'Malaga' }, 'Maidstone', 'Clermont-Ferrand'), 'to_eu');
+  assert.equal(itin.legDirection({ origin: 'Edinburgh', destination: 'London', travel_direction: null }), 'domestic');
+});
+
 test('itinerary: real route, reverse, and admin text format', async (t) => {
-  const itin = require('../lib/itinerary');
   const out = itin.MALAGA_TO_MAIDSTONE, back = itin.MAIDSTONE_TO_MALAGA;
   assert.equal(out.length, 3);
-  assert.deepEqual(out[0].stops.map(s => s.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peniscola']);
-  assert.deepEqual(itin.overnights(out), ['Peniscola', 'Clermont-Ferrand']);
+  assert.deepEqual(out[0].stops.map(s => s.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peñíscola']);
+  assert.deepEqual(itin.overnights(out), ['Peñíscola', 'Clermont-Ferrand']);
   assert.deepEqual(back[0].stops.map(s => s.location), ['Maidstone', 'Calais', 'Versailles', 'Bourges', 'Clermont-Ferrand']);
   assert.equal(back[0].stops[0].time, '08:00');
-  assert.deepEqual(itin.overnights(back), ['Clermont-Ferrand', 'Peniscola']);
+  assert.deepEqual(itin.overnights(back), ['Clermont-Ferrand', 'Peñíscola']);
   assert.deepEqual(itin.fromText(itin.toText(out)), out);
   assert.throws(() => itin.fromText('Day 1\n8am | Depart | Malaga'), /time should look like/);
   assert.throws(() => itin.fromText('Day 1\n08:00 Depart Malaga'), /time \| activity \| place/);
@@ -250,5 +279,5 @@ test('itinerary: real route, reverse, and admin text format', async (t) => {
   assert.match(page, /Clermont-Ferrand/);
   assert.match(page, /Animal welfare stop/);
   const list = await (await fetch(`${base}/trips`)).text();
-  assert.match(list, /3 days, overnight in Peniscola and Clermont-Ferrand/);
+  assert.match(list, /3 days, overnight in Peñíscola and Clermont-Ferrand/);
 });

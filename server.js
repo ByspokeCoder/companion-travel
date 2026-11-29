@@ -26,10 +26,10 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
   if (hasModule('./enquiries-docs')) {
     const enquiriesDocs = require('./enquiries-docs')({
       db,
-      // 'to_gb' (e.g. Spain to UK), 'to_eu' (UK to Spain) or 'domestic': decides which pet documents are required.
+      // 'to_gb', 'to_eu', 'eu_internal' or 'domestic' for the booking's own leg: decides which pet documents are required.
       travelDirection: (booking) => {
-        const t = db.prepare('SELECT travel_direction FROM trips WHERE id = ?').get(booking.trip_id);
-        return (t && t.travel_direction) || 'domestic';
+        const t = db.prepare('SELECT origin, destination, travel_direction FROM trips WHERE id = ?').get(booking.trip_id);
+        return t ? require('./lib/itinerary').legDirection(t, booking.from_stop, booking.to_stop) : 'domestic';
       },
       ...opts.enquiriesDocs,
     });
@@ -38,7 +38,7 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
   }
 
   app.use(require('./routes/booking')({ db, baseUrl }));
-  app.use(require('./routes/admin')({ db, requireAdmin }));
+  app.use(require('./routes/admin')({ db, requireAdmin, baseUrl }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use((req, res) => res.status(404).sendFile(path.join(__dirname, 'public', '404.html'), (err) => err && res.send('Page not found')));
