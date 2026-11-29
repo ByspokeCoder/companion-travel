@@ -36,7 +36,7 @@ function bookingSummaryHtml(b) {
   const t = b.trip, leg = legTimes(b);
   return html`<div class="card">
     <h2>${b.from_stop || t.origin} → ${b.to_stop || t.destination}</h2>
-    ${b.journey === 'half' ? html`<p><span class="badge">Half journey</span> on the ${t.origin} to ${t.destination} coach</p>` : ''}
+    ${b.journey === 'half' ? html`<p><span class="badge">Part journey</span> on the ${t.origin} to ${t.destination} coach</p>` : ''}
     <p>${leg.from ? `Departs ${dayDate(t, leg.from.day)} at ${leg.from.time}` : `Departs ${fmtDate(t.depart_at)} at ${fmtTime(t.depart_at)}`}${b.from_stop === t.origin && t.pickup_point ? ` from ${t.pickup_point}` : ''}
       ${leg.to ? html`<br>Arrives ${dayDate(t, leg.to.arriveDay)} around ${leg.to.arriveTime}` : ''}
       ${tripSummary(t) && b.journey === 'full' ? html`<br>${tripSummary(t)}` : ''}</p>

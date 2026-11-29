@@ -8,7 +8,7 @@
   var fmt = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR' });
   function journey() {
     var f = Number(fromSel.selectedOptions[0].dataset.i), t = Number(toSel.selectedOptions[0].dataset.i);
-    return { kind: f === 0 && t === lastStop ? 'full' : 'half', ok: t > f };
+    return { kind: f === 0 && t === lastStop ? 'full' : 'half', ok: t > f, stops: t - f };
   }
   var sets = Array.prototype.slice.call(form.querySelectorAll('fieldset.passenger'));
   var active = 0;
@@ -19,7 +19,7 @@
     sets.forEach(function (fs, j) { fs.classList.toggle('active', j === i); });
   }
   function refresh() {
-    var chosen = {}, total = 0, j0 = journey(), f = fares[j0.kind];
+    var chosen = {}, total = 0, j0 = journey(), f = fares[Math.max(0, Math.min(fares.length, j0.stops) - 1)] || fares[fares.length - 1];
     sets.forEach(function (fs) {
       var seat = q(fs, 'seat').value, name = q(fs, 'name').value.trim();
       if (seat) chosen[seat] = true;
@@ -39,7 +39,7 @@
     }
     document.getElementById('journey-kind').textContent = !j0.ok
       ? 'Please choose a leaving stop after your joining stop.'
-      : j0.kind === 'full' ? 'Full journey' : 'Half journey: ' + fromSel.value + ' to ' + toSel.value;
+      : j0.kind === 'full' ? 'Full journey, the whole way' : fromSel.value + ' to ' + toSel.value + ': ' + j0.stops + (j0.stops === 1 ? ' stop' : ' stops');
     form.querySelectorAll('.seat[data-seat]').forEach(function (b) { b.classList.toggle('mine', !!chosen[b.dataset.seat]); });
     var txt = fmt.format(total / 100).replace(/\.00$/, '');
     document.getElementById('total').textContent = txt;

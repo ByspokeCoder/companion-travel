@@ -17,7 +17,7 @@ const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/htm
 const { documentStatus } = require('../lib/documentsGate');
 const { renderBoardingPasses } = require('../lib/boardingPass');
 
-// Document rules follow the booking's own leg (a half journey may stay within the EU).
+// Document rules follow the booking's own leg (a part journey may stay within the EU).
 const direction = (b) => require('../lib/itinerary').legDirection(b.trip, b.from_stop, b.to_stop);
 const DOC_STATUS = { approved: 'approved', pending: 'waiting for review', rejected: 'rejected', missing: 'not uploaded' };
 
@@ -149,7 +149,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
         <div class="card">
           <h2>Trip</h2>
           <p><a href="/admin/trips/${t.code}/manifest">${t.origin} → ${t.destination}</a><br>${fmtDate(t.depart_at)}, ${fmtTime(t.depart_at)}</p>
-          <p>${b.journey === 'half' ? 'Half journey' : 'Full journey'}: ${b.from_stop || t.origin} to ${b.to_stop || t.destination}</p>
+          <p>${b.journey === 'half' ? 'Part journey' : 'Full journey'}: ${b.from_stop || t.origin} to ${b.to_stop || t.destination}</p>
           <p class="total">${money(b.total_cents)}</p>
         </div>
       </div>
@@ -208,7 +208,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
         <td>${t.origin} → ${t.destination}<br><small>${t.code}</small></td>
         <td>${m.total - m.available} / ${m.total}</td>
         <td>${m.kennels.filter(k => !k.available).length} / ${m.kennels.length}</td>
-        <td>${money(B.fares(t, 'full').single)} · ${money(B.fares(t, 'full').petSmall)}–${money(B.fares(t, 'full').petLarge)} with pet<br><small>Half ${money(B.fares(t, 'half').single)} · ${money(B.fares(t, 'half').petSmall)}–${money(B.fares(t, 'half').petLarge)}</small></td>
+        <td>${money(B.fares(t, 'full').single)} · ${money(B.fares(t, 'full').petSmall)}–${money(B.fares(t, 'full').petLarge)} with pet<br><small>Shortest hop ${money(B.fares(t, 'half').single)} · ${money(B.fares(t, 'half').petSmall)}–${money(B.fares(t, 'half').petLarge)}</small></td>
         <td>${badge(t.status)}</td>
         <td><a href="/admin/trips/${t.code}/manifest">Manifest</a> · <a href="/admin/trips/${t.code}">Edit</a> · <a href="/admin?trip=${encodeURIComponent(t.code)}">Bookings</a></td></tr>`; })}
       </tbody></table></div>`));
@@ -217,8 +217,8 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
   const FARES = [
     ['full_single', 'Full journey, 1 person'], ['full_pet_large', 'Full journey, with a large animal (over 20 kg)'],
     ['full_pet_small', 'Full journey, with a small animal (20 kg or under)'], ['full_extra_pet', 'Full journey, each extra pet'],
-    ['half_single', 'Half journey, 1 person'], ['half_pet_large', 'Half journey, with a large animal (over 20 kg)'],
-    ['half_pet_small', 'Half journey, with a small animal (20 kg or under)'], ['half_extra_pet', 'Half journey, each extra pet'],
+    ['half_single', 'Shortest hop (one stop), 1 person'], ['half_pet_large', 'Shortest hop, with a large animal (over 20 kg)'],
+    ['half_pet_small', 'Shortest hop, with a small animal (20 kg or under)'], ['half_extra_pet', 'Shortest hop, each extra pet'],
   ];
   const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout',
     'travel_direction', 'status', 'notes', 'itinerary_text', ...FARES.map(([k]) => `fare_${k}`)];
@@ -253,7 +253,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           <label>Lower deck kennels<input name="kennel_layout" value="${v('kennel_layout') || 'S6,M6,L4'}" placeholder="S6,M6,L4"><small>S, M, L and how many of each</small></label>
         </div>
         <label>Notes for customers<textarea name="notes" rows="3">${v('notes')}</textarea></label>
-        <label>Itinerary <small>one stop per line as "time | activity | place", with a "Day 1", "Day 2" line before each day. Passengers can join at the start of any day; joining or leaving midway is a half journey.</small>
+        <label>Itinerary <small>one stop per line as "time | activity | place", with a "Day 1", "Day 2" line before each day. Passengers can join and leave at any stop. Fares scale in equal steps per stop from the shortest-hop fares to the full fares.</small>
           <textarea name="itinerary_text" rows="16" class="mono" placeholder="Day 1&#10;08:00 | Depart | Malaga&#10;10:00-10:30 | Animal welfare stop | Almeria">${trip.itinerary_text ?? itin.toText(itin.parse(trip.itinerary))}</textarea></label>
         <button class="btn" type="submit">${isNew ? 'Add trip' : 'Save changes'}</button>
       </form>`));
@@ -337,7 +337,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
       <h2>Upper deck: passengers</h2>
       <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Seat</th><th>Passenger</th><th>Joins → leaves</th><th>Pets</th><th>Booking</th><th>Phone</th><th>Checked in</th></tr></thead><tbody>
         ${pax.map(p => html`<tr><td>${p.seat_label}</td><td>${p.name}</td>
-          <td>${p.from_stop || trip.origin} → ${p.to_stop || trip.destination}${p.journey === 'half' ? raw(' <small>(half)</small>') : ''}</td>
+          <td>${p.from_stop || trip.origin} → ${p.to_stop || trip.destination}${p.journey === 'half' ? raw(' <small>(part)</small>') : ''}</td>
           <td>${dogs.filter(d => d.passenger_id === p.id).map(d => html`<div>${d.name} → ${d.kennel_label}</div>`)}</td>
           <td><a href="/admin/bookings/${p.reference}">${p.reference}</a> ${badge(p.status)}</td><td>${p.customer_phone || ''}</td>
           <td>${p.checked_in_at ? fmtTime(p.checked_in_at) : '-'}</td></tr>`)}

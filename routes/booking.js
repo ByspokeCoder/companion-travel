@@ -72,14 +72,17 @@ function kennelPanelHtml(trip, map, { detailed = false } = {}) {
   </div>`;
 }
 
+/** Fares by how far you travel: a few sample trips from the trip's own stops. */
 function faresTableHtml(trip) {
-  const full = B.fares(trip, 'full'), half = B.fares(trip, 'half');
-  return html`<table class="tbl fares-tbl"><thead><tr><th>Per passenger</th><th>Full journey</th><th>Half journey</th></tr></thead><tbody>
-    <tr><td>1 person, no pet</td><td>${money(full.single)}</td><td>${money(half.single)}</td></tr>
-    <tr><td>1 person with a large animal (over ${B.LARGE_PET_KG} kg)</td><td>${money(full.petLarge)}</td><td>${money(half.petLarge)}</td></tr>
-    <tr><td>1 person with a small animal (${B.LARGE_PET_KG} kg or under)</td><td>${money(full.petSmall)}</td><td>${money(half.petSmall)}</td></tr>
-    <tr><td>Each extra pet</td><td>${money(full.extra)}</td><td>${money(half.extra)}</td></tr>
-  </tbody></table>`;
+  const pts = B.boardingPoints(trip), steps = B.fareSteps(trip), n = steps.length;
+  // Shortest hop, about a third, about two thirds, and the whole way.
+  const picks = [...new Set([1, Math.round(n / 3), Math.round((2 * n) / 3), n])].filter(k => k >= 1);
+  return html`<div class="tbl-wrap"><table class="tbl fares-tbl"><thead><tr><th>Per passenger</th>${picks.map(k => html`<th>${k === n ? 'Whole way' : `${k} stop${k === 1 ? '' : 's'}`}<br><small>e.g. ${pts[0].location} to ${pts[k].location}</small></th>`)}</tr></thead><tbody>
+    <tr><td>With a large animal (over ${B.LARGE_PET_KG} kg)</td>${picks.map(k => html`<td>${money(steps[k - 1].petLarge)}</td>`)}</tr>
+    <tr><td>With a small animal (${B.LARGE_PET_KG} kg or under)</td>${picks.map(k => html`<td>${money(steps[k - 1].petSmall)}</td>`)}</tr>
+    <tr><td>Each extra pet</td>${picks.map(k => html`<td>${money(steps[k - 1].extra)}</td>`)}</tr>
+    <tr><td>1 person, no pet</td>${picks.map(k => html`<td>${money(steps[k - 1].single)}</td>`)}</tr>
+  </tbody></table></div>`;
 }
 
 function dogFields(i, j, v) {
@@ -145,7 +148,7 @@ function publicTrip(t, map) {
     pickup_point: t.pickup_point, depart_at: t.depart_at, arrive_at: t.arrive_at,
     international: !!t.international, travel_direction: t.travel_direction, notes: t.notes, itinerary: itin.parse(t.itinerary),
     currency: B.CURRENCY,
-    fares_cents: { full: B.fares(t, 'full'), half: B.fares(t, 'half') },
+    fares_cents: { full: B.fares(t, 'full'), by_stops: B.fareSteps(t) },
     boarding_points: B.boardingPoints(t),
     seats_total: map.total, seats_available: map.available,
     kennels: map.kennelsBySize,
@@ -164,7 +167,7 @@ function publicBooking(b) {
   };
 }
 
-// Document rules follow the booking's own leg (a half journey may stay within the EU).
+// Document rules follow the booking's own leg (a part journey may stay within the EU).
 const direction = (b) => require('../lib/itinerary').legDirection(b.trip, b.from_stop, b.to_stop);
 let docsConfig = null;
 try { docsConfig = require('../enquiries-docs/config'); } catch { /* documents module not installed */ }
@@ -235,7 +238,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       const leaves = new Date(t.depart_at); leaves.setDate(leaves.getDate() + pts[i].day - 1);
       if (date && leaves.toISOString().slice(0, 10) < date) continue;
       const journey = i === 0 && j === pts.length - 1 ? 'full' : 'half';
-      out.push({ t, from: pts[i], to: pts[j], journey, map: B.seatMap(db, t) });
+      out.push({ t, from: pts[i], to: pts[j], journey, stops: j - i, map: B.seatMap(db, t) });
     }
     return out;
   }
@@ -266,12 +269,12 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <button class="btn" type="submit">Find journeys</button>
       </form>
       ${searched ? html`<h2>${results.length ? `${results.length} journey${results.length === 1 ? '' : 's'} from ${q.from} to ${q.to}` : 'No journeys found'}</h2>
-        ${results.length ? html`<div class="trip-list">${results.map(({ t, from, to, journey, map }) => html`
+        ${results.length ? html`<div class="trip-list">${results.map(({ t, from, to, journey, stops, map }) => html`
           <div class="card trip-card">
             <div class="trip-route">${from.location} <span>→</span> ${to.location}</div>
-            <div class="trip-title">${journey === 'full' ? 'Full journey' : 'Half journey'} on the ${t.origin} to ${t.destination} coach</div>
+            <div class="trip-title">${journey === 'full' ? 'Full journey' : `${stops} stop${stops === 1 ? '' : 's'}`} on the ${t.origin} to ${t.destination} coach</div>
             <div class="trip-meta">Departs ${dayDate(t, from.day)} at ${from.time} · arrives ${dayDate(t, to.arriveDay)} around ${to.arriveTime}</div>
-            <div class="trip-meta">From ${B.formatMoney(B.fares(t, journey).single)} per passenger, ${B.formatMoney(B.fares(t, journey).petSmall)} with a pet</div>
+            <div class="trip-meta">${B.formatMoney(B.legFares(t, from.location, to.location).single)} per passenger, ${B.formatMoney(B.legFares(t, from.location, to.location).petSmall)} with a small animal, ${B.formatMoney(B.legFares(t, from.location, to.location).petLarge)} with a large animal</div>
             <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} kennels left`}</div>
             ${map.available ? html`<a class="btn" href="/trips/${t.code}?from=${encodeURIComponent(from.location)}&to=${encodeURIComponent(to.location)}">Select</a>` : ''}
           </div>`)}</div>`
@@ -313,9 +316,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         })}</div>`;
       })()}
       <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
-        <p class="hint">You can join and leave at any stop on the journey planner. Travelling the whole way from ${points[0].location} to ${points[points.length - 1].location} is a full journey; anything shorter is a half journey.</p></section>
+        <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel, from ${money(B.fareSteps(trip)[0].petLarge)} for one stop to ${money(B.fares(trip, 'full').petLarge)} for the whole way from ${points[0].location} to ${points[points.length - 1].location} (with a large animal). The total updates as you choose.</p></section>
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
-            data-fares="${JSON.stringify({ full: B.fares(trip, 'full'), half: B.fares(trip, 'half') })}" data-stops="${points.length}">
+            data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}">
           <fieldset class="card journey-pick">
             <legend>Your journey</legend>
             <div class="grid2">
@@ -466,7 +469,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       <p class="hint">Bookmark this page: it's your link to manage the booking and print boarding passes.</p>
       <div class="card">
         <h2>${b.from_stop || t.origin} → ${b.to_stop || t.destination}</h2>
-        ${b.journey === 'half' ? html`<p><span class="badge">Half journey</span> on the ${t.origin} to ${t.destination} trip</p>` : ''}
+        ${b.journey === 'half' ? html`<p><span class="badge">Part journey</span> on the ${t.origin} to ${t.destination} trip</p>` : ''}
         <p>Departs ${fmtDate(t.depart_at)} at ${fmtTime(t.depart_at)}${t.pickup_point ? ` from ${t.pickup_point}` : ''}${t.arrive_at ? html`<br>Arrives ${fmtDate(t.arrive_at)} around ${fmtTime(t.arrive_at)}` : ''}${tripSummary(t) ? html`<br>${tripSummary(t)}` : ''}</p>
         <table class="tbl"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and kennels</th></tr></thead><tbody>
           ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}</td>
@@ -525,7 +528,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           </form>
           <div class="card">
             <h2>Order summary</h2>
-            <p>${b.from_stop} → ${b.to_stop}<br>${(() => { const l = views.legTimes(b); return l.from ? `Departs ${dayDate(b.trip, l.from.day)} at ${l.from.time}` : fmtDate(b.trip.depart_at); })()} · ${b.journey === 'half' ? 'Half journey' : 'Full journey'}</p>
+            <p>${b.from_stop} → ${b.to_stop}<br>${(() => { const l = views.legTimes(b); return l.from ? `Departs ${dayDate(b.trip, l.from.day)} at ${l.from.time}` : fmtDate(b.trip.depart_at); })()} · ${b.journey === 'half' ? 'Part journey' : 'Full journey'}</p>
             <ul class="plain">${b.passengers.map(p => html`<li>${p.name}, seat ${p.seat_label}${p.dogs.length ? ` with ${p.dogs.map(d => d.name).join(' and ')}` : ''}</li>`)}</ul>
             <p class="total">Total ${money(b.total_cents)}</p>
             <p class="hint">Booking ${b.reference}</p>
