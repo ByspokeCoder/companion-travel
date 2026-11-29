@@ -212,3 +212,11 @@ fieldset.passenger { position: relative; }
 .add-pax { margin-bottom: 6px; }
 .btn-small { padding: 7px 14px; font-size: .9rem; }
 [hidden] { display: none !important; }
+/* Register / sign in / guest, at the top of the booking form */
+.account-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.account-choices .choice { position: relative; display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 6px; margin: 0; border: 1px solid var(--bk-line); border-radius: 12px; font-weight: 600; font-size: .92rem; line-height: 1.2; color: var(--bk-ink); text-decoration: none; cursor: pointer; background: #fff; text-align: center; }
+.account-choices .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.account-choices .choice:has(input:checked) { border-color: var(--bk-ink); background: var(--bk-ink); color: #fff; }
+.account-choices .choice:has(input:focus-visible), .account-choices a.choice:focus-visible { outline: 3px solid rgba(18,63,58,.35); outline-offset: 2px; }
+.account-choices a.choice:hover { border-color: var(--bk-ink); }
+.account-top.signed-in p { margin-top: 0; }

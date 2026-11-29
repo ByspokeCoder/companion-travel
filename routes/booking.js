@@ -85,7 +85,8 @@ function faresTableHtml(trip) {
 
 function dogFields(i, j, v) {
   const k = (f) => `p${i}_d${j}_${f}`;
-  const shown = !!(v(`d${j}_name`) || v(`d${j}_weight_kg`));
+  const shown = !!(v(`d${j}_name`) || v(`d${j}_size`));
+  const other = v(`d${j}_species`) === 'other';
   return html`<div class="dog-fields pet-slot" data-pet="${j}" ${shown ? '' : raw('hidden')}>
     <div class="slot-head"><p class="dog-title">Pet ${j + 1}</p><button type="button" class="link remove-pet">Remove</button></div>
     <div class="grid4">
@@ -93,11 +94,10 @@ function dogFields(i, j, v) {
       <label>Animal<select name="${k('species')}">
         ${[['dog', 'Dog'], ['cat', 'Cat'], ['other', 'Other']].map(([val, label]) => html`<option value="${val}" ${(v(`d${j}_species`) || 'dog') === val ? raw('selected') : ''}>${label}</option>`)}
       </select></label>
-      <label>Breed<input name="${k('breed')}" value="${v(`d${j}_breed`)}"></label>
-      <label>Weight (kg)<input name="${k('weight_kg')}" type="number" min="0.5" max="120" step="0.1" value="${v(`d${j}_weight_kg`)}" placeholder="for price"></label>
-      <label>Kennel size<select name="${k('size')}" class="dog-size">
+      <label><span class="breed-label">${other ? 'What animal?' : 'Breed'}</span><input name="${k('breed')}" value="${v(`d${j}_breed`)}" placeholder="${other ? 'e.g. rabbit' : 'optional'}"></label>
+      <label>Weight<select name="${k('size')}" class="dog-size">
         <option value="">Choose</option>
-        ${B.DOG_SIZES.map(s => html`<option value="${s}" ${v(`d${j}_size`) === s ? raw('selected') : ''}>${B.SIZE_LABEL[s]}</option>`)}
+        ${B.WEIGHT_CHOICES.map(([s, label]) => html`<option value="${s}" ${v(`d${j}_size`) === s ? raw('selected') : ''}>${label}</option>`)}
       </select></label>
     </div>
   </div>`;
@@ -129,7 +129,7 @@ function formToRequest(body) {
     const dogs = [];
     for (let j = 0; j < B.MAX_DOGS_PER_PASSENGER; j++) {
       const f = (k) => body[`p${i}_d${j}_${k}`];
-      dogs.push({ name: f('name'), species: f('species'), breed: f('breed'), size: f('size'), weight_kg: f('weight_kg') });
+      dogs.push({ name: f('name'), species: f('species'), breed: f('breed'), size: f('size') });
     }
     passengers.push({ name: body[`p${i}_name`], seat: body[`p${i}_seat`], dogs });
   }
@@ -185,26 +185,29 @@ function documentsNoticeHtml(dir) {
 
 /** Contact step: signed in, sign in, create an account, or continue as a guest. */
 function contactFieldsetHtml(customer, values, nextUrl) {
+  // Sits at the top of the booking form (Andrew, 29 Nov 2026): register, sign in or continue as a guest.
   if (customer) {
-    return html`<fieldset class="card">
-      <legend>Your details</legend>
+    return html`<div class="card account-top signed-in">
       <p>Booking as <strong>${customer.name}</strong> (${customer.email}). It will appear in <a href="/account">My account</a>.</p>
       <input type="hidden" name="customer_email" value="${customer.email}">
       <label>Phone <small>optional</small><input type="tel" name="customer_phone" value="${values.customer_phone || customer.phone || ''}" autocomplete="tel"></label>
-    </fieldset>`;
+    </div>`;
   }
-  const mode = values.account_mode || 'guest';
-  return html`<fieldset class="card account-pick">
-    <legend>Your details</legend>
-    <p>Already have an account? <a href="/account/signin?next=${encodeURIComponent(nextUrl)}">Sign in</a> first to keep this booking with your others.</p>
+  const mode = values.account_mode === 'create' ? 'create' : 'guest';
+  return html`<fieldset class="card account-pick account-top">
+    <legend>Register, sign in or continue as a guest</legend>
+    <div class="account-choices">
+      <label class="choice"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? raw('checked') : ''}> Register</label>
+      <a class="choice" href="/account/signin?next=${encodeURIComponent(nextUrl)}">Sign in</a>
+      <label class="choice"><input type="radio" name="account_mode" value="guest" ${mode === 'guest' ? raw('checked') : ''}> Continue as guest</label>
+    </div>
     <div class="grid2">
       <label>Email<input type="email" name="customer_email" value="${values.customer_email || ''}" autocomplete="email" required></label>
       <label>Phone <small>optional</small><input type="tel" name="customer_phone" value="${values.customer_phone || ''}" autocomplete="tel"></label>
     </div>
-    <label class="radio"><input type="radio" name="account_mode" value="guest" ${mode === 'guest' ? raw('checked') : ''}> Continue as a guest</label>
-    <label class="radio"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? raw('checked') : ''}> Create an account so I can sign in later</label>
     <label class="account-password">Choose a password <small>at least ${A.MIN_PASSWORD} characters</small>
       <input type="password" name="account_password" minlength="${A.MIN_PASSWORD}" autocomplete="new-password"></label>
+    <p class="hint account-hint">Registering keeps your bookings, documents and boarding passes together in My account.</p>
   </fieldset>`;
 }
 
@@ -319,6 +322,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       })()}
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}">
+          ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}
           <fieldset class="card journey-pick">
             <legend>Your journey</legend>
             ${(() => {
@@ -343,12 +347,11 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           ${Array.from({ length: B.MAX_PASSENGERS }, (_, i) => passengerFieldset(i, map, values))}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint">Up to ${B.MAX_PASSENGERS} passengers, each with up to ${B.MAX_DOGS_PER_PASSENGER} pets.</p>
-          ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}
           <fieldset class="card">
             <legend>Payment</legend>
             <label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay === 'pay_now' ? raw('checked') : ''}> Pay now by card</label>
             <label class="radio"><input type="radio" name="payment_mode" value="reserve" ${pay === 'reserve' ? raw('checked') : ''}> Reserve now, pay within ${B.RESERVE_HOLD_HOURS} hours</label>
-            <p class="total">Total: <strong id="total">${money(0)}</strong> <span class="hint">One way, per passenger. The fare with a pet covers one animal, priced by its weight: large animals are over 20 kg, small animals 20 kg or under. Each extra pet is charged separately.</span></p>
+            <p class="total">Total: <strong id="total">${money(0)}</strong> <span class="hint">One way, per passenger. The fare with a pet covers one animal: the large animal fare is for pets over 20 kg, the small animal fare for 20 kg or under. Each extra pet is charged separately.</span></p>
             <button class="btn" type="submit">Continue to payment</button>
           </fieldset>
         </div>

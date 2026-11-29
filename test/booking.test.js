@@ -73,8 +73,10 @@ test('kennels: own size first, then the next size up at the same price, then sol
     { name: 'B', seat: '8C', dogs: [{ name: 'L3', size: 'large', weight_kg: 30 }, { name: 'L4', size: 'large', weight_kg: 30 }] }] }));
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'L5', size: 'large', weight_kg: 30 }] }] })), /no large kennels left/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', size: 'small', weight_kg: 6 }, { name: 'b', size: 'small', weight_kg: 6 }, { name: 'c', size: 'small', weight_kg: 6 }] }] })), /up to 2 pets/);
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', weight_kg: 5 }] }] })), /kennel size/);
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', size: 'small' }] }] })), /weight/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', weight_kg: 5 }] }] })), /weight: over 20 kg/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', species: 'other', size: 'small' }] }] })), /what kind of animal/);
+  assert.equal(B.passengerFare(B.fares(B.getTripByCode(db, TRIP), 'full'), [{ size: 'medium' }]), 130000); // 10 to 20 kg: small animal fare
+  assert.equal(B.passengerFare(B.fares(B.getTripByCode(db, TRIP), 'full'), [{ size: 'large' }]), 150000);
 });
 
 test('part journeys: any stop, priced by stops travelled', () => {
@@ -174,7 +176,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
 
   // Book via the form
   res = await post(`${base}/trips/${TRIP}/book`, {
-    p0_name: 'Sam Walker', p0_seat: '2C', p0_d0_name: 'Biscuit', p0_d0_species: 'dog', p0_d0_size: 'medium', p0_d0_breed: 'Spaniel', p0_d0_weight_kg: '14',
+    p0_name: 'Sam Walker', p0_seat: '2C', p0_d0_name: 'Biscuit', p0_d0_species: 'dog', p0_d0_size: 'medium', p0_d0_breed: 'Spaniel', 
     customer_email: 'sam@example.com', payment_mode: 'pay_now',
   });
   assert.equal(res.status, 303);
@@ -323,7 +325,7 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   assert.match(await res.text(), /<option value="Peñíscola" data-i="4" selected>/);
 
   // Step 2: tickets and seats, creating an account on the way
-  const form = { p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', p0_d0_weight_kg: '8',
+  const form = { p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', 
     from_stop: 'Peñíscola', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create' };
   res = await me.post(`/trips/${TRIP}/book`, { ...form, account_password: 'short' });
   assert.equal(res.status, 400);

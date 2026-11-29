@@ -24,12 +24,12 @@
       var seat = q(fs, 'seat').value, name = q(fs, 'name').value.trim();
       if (seat) chosen[seat] = true;
       if (name || seat) {
-        var dogs = 0, heaviest = 0;
+        var dogs = 0, large = false;
         for (var j = 0; j < 2; j++) {
-          var dn = q(fs, 'd' + j + '_name'), dw = q(fs, 'd' + j + '_weight_kg');
-          if (dn && dn.value.trim()) { dogs++; heaviest = Math.max(heaviest, parseFloat(dw && dw.value) || 0); }
+          var dn = q(fs, 'd' + j + '_name'), ds = q(fs, 'd' + j + '_size');
+          if (dn && dn.value.trim()) { dogs++; if (ds && ds.value === 'large') large = true; }
         }
-        total += dogs === 0 ? f.single : (heaviest > 20 ? f.petLarge : f.petSmall) + (dogs - 1) * f.extra;
+        total += dogs === 0 ? f.single : (large ? f.petLarge : f.petSmall) + (dogs - 1) * f.extra;
       }
     });
     var notices = document.getElementById('docs-notices');
@@ -49,12 +49,15 @@
     fs.addEventListener('focusin', function () { setActive(i); });
     fs.addEventListener('click', function () { setActive(i); });
   });
-  // Suggest a kennel size from the dog's weight (small < 10 kg, medium 10-25 kg, large > 25 kg).
-  form.addEventListener('input', function (e) {
-    var m = /^p(\d+)_d(\d+)_weight_kg$/.exec(e.target.name || '');
+  // "Other" animal: the breed box becomes "What animal?".
+  form.addEventListener('change', function (e) {
+    var m = /^p(\d+)_d(\d+)_species$/.exec(e.target.name || '');
     if (!m) return;
-    var w = parseFloat(e.target.value), size = form.querySelector('[name="p' + m[1] + '_d' + m[2] + '_size"]');
-    if (size && w > 0) size.value = w < 10 ? 'small' : w <= 25 ? 'medium' : 'large';
+    var slot = e.target.closest('.pet-slot'), other = e.target.value === 'other';
+    slot.querySelector('.breed-label').textContent = other ? 'What animal?' : 'Breed';
+    var box = slot.querySelector('[name$="_breed"]');
+    box.placeholder = other ? 'e.g. rabbit' : 'optional';
+    if (other) box.focus();
   });
   form.addEventListener('input', refresh);
   form.addEventListener('change', refresh);

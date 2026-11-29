@@ -49,7 +49,7 @@ Each trip also has a border crossing setting: `to_gb` for Spain to UK, `to_eu` f
 ## Assumptions to confirm
 These follow the coach and routes pages. All the numbers are per-trip settings in the admin.
 - **Coach layout:** owners on the upper deck, 8 rows of A B | C, 2+1 (22 seats: no 6C, where the stairs arrive, and no 6B, too tight beside them). Pets on the lower deck in 16 kennels: 6 small, 6 medium, 4 large.
-- **Kennel sizes:** small under 10 kg, medium 10 to 25 kg, large over 25 kg. The form suggests a size from the weight.
+- **Pet weight:** the form asks for a category: over 20 kg (large animal fare, large kennel), 10 to 20 kg (small animal fare, medium kennel) or under 10 kg (small animal fare, small kennel). Animal is Dog, Cat or Other; for Other the breed box asks "What animal?" and is required.
 - **Kennels:** assigned automatically. If a size is sold out, the pet gets the next size up at no extra cost.
 - **Per booking:** 1 to 6 passengers, up to 2 pets each.
 - **Prices (Andrew, in euros, per passenger), in three bands by stops travelled:** 1 to 6 stops is 50% of the full fare, 7 to 8 stops 75%, and 9 to 12 stops (up to the whole way Malaga to Maidstone) 100%. With a large animal (over 20 kg) that's €750 / €1,125 / €1,500. With a small animal (20 kg or under) it's €650 / €975 / €1,300. Each extra pet is €300 / €450 / €600, and 1 person with no pet €250 / €375 / €500. In admin, the full fares and the 1 to 6 stop fares are set per trip, and the middle band is halfway between them. An animal of exactly 20 kg is small. With two pets, the heavier one is priced as the first. Pet weight is required at booking. Kennel size doesn't change the price.

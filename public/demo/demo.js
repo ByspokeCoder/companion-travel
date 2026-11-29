@@ -57,8 +57,8 @@
   }
   const passengerFare = (f, pets) => {
     if (!pets.length) return f.single;
-    const heaviest = Math.max.apply(null, pets.map((p) => Number(p.weight) || 0));
-    return (heaviest > 20 ? f.petLarge : f.petSmall) + (pets.length - 1) * f.extra;
+    // Weight categories: over 20 kg pays the large animal fare; 10 to 20 kg and under 10 kg the small one.
+    return (pets.some((p) => p.size === 'large') ? f.petLarge : f.petSmall) + (pets.length - 1) * f.extra;
   };
 
   // ---------- Coach: seats upstairs, kennels downstairs ----------
@@ -70,7 +70,7 @@
     Array.from({ length: 6 }, (_, i) => ({ label: 'K' + (i + 7), size: 'medium' })),
     Array.from({ length: 4 }, (_, i) => ({ label: 'K' + (i + 13), size: 'large' })));
   const SIZES = ['small', 'medium', 'large'];
-  const sizeFor = (kg) => (kg < 10 ? 'small' : kg <= 25 ? 'medium' : 'large');
+  const WEIGHTS = [['large', 'Over 20 kg'], ['medium', '10 to 20 kg'], ['small', 'Under 10 kg']];
   // A few seats already sold, so the demo coach looks like a real one.
   const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '5A', '7C'], kennels: ['K1', 'K7', 'K13'] }, 'MAI-MAL-2027-06-08': { seats: ['3A', '3B', '8C'], kennels: ['K2', 'K8'] } };
 
@@ -218,12 +218,12 @@
     const freeSeats = ALL_SEATS.filter((x) => !taken.seats.has(x));
     const pax = (i) => {
       const g = (k) => esc(v[`p${i}_${k}`] || '');
-      const pet = (j) => `<div class="dog-fields pet-slot" data-pet="${j}" ${v[`p${i}_d${j}_name`] || v[`p${i}_d${j}_weight`] ? '' : 'hidden'}>
+      const pet = (j) => `<div class="dog-fields pet-slot" data-pet="${j}" ${v[`p${i}_d${j}_name`] || v[`p${i}_d${j}_size`] ? '' : 'hidden'}>
         <div class="slot-head"><p class="dog-title">Pet ${j + 1}</p><button type="button" class="link remove-pet">Remove</button></div><div class="grid4">
         <label>Name<input name="p${i}_d${j}_name" value="${g(`d${j}_name`)}"></label>
-        <label>Animal<select name="p${i}_d${j}_species">${[['dog', 'Dog'], ['cat', 'Cat'], ['ferret', 'Ferret'], ['other', 'Other']].map(([val, l]) => `<option value="${val}" ${(v[`p${i}_d${j}_species`] || 'dog') === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label>Breed<input name="p${i}_d${j}_breed" value="${g(`d${j}_breed`)}"></label>
-        <label>Weight (kg)<input name="p${i}_d${j}_weight" type="number" min="0.5" max="120" step="0.1" value="${g(`d${j}_weight`)}" placeholder="for price"></label></div></div>`;
+        <label>Animal<select name="p${i}_d${j}_species">${[['dog', 'Dog'], ['cat', 'Cat'], ['other', 'Other']].map(([val, l]) => `<option value="${val}" ${(v[`p${i}_d${j}_species`] || 'dog') === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label><span class="breed-label">${v[`p${i}_d${j}_species`] === 'other' ? 'What animal?' : 'Breed'}</span><input name="p${i}_d${j}_breed" value="${g(`d${j}_breed`)}" placeholder="${v[`p${i}_d${j}_species`] === 'other' ? 'e.g. rabbit' : 'optional'}"></label>
+        <label>Weight<select name="p${i}_d${j}_size"><option value="">Choose</option>${WEIGHTS.map(([val, l]) => `<option value="${val}" ${v[`p${i}_d${j}_size`] === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div></div>`;
       const shown = i === 0 || v[`p${i}_name`] || v[`p${i}_seat`] || v[`p${i}_d0_name`];
       return `<fieldset class="card passenger${i === 0 ? ' active' : ''}" data-i="${i}" ${shown ? '' : 'hidden'}><legend>${i === 0 ? 'Passenger 1 (you)' : `Passenger ${i + 1}`}</legend>
         ${i > 0 ? '<button type="button" class="link remove-pax">Remove passenger</button>' : ''}
@@ -237,6 +237,18 @@
       <p class="lead">Departs ${fmtDate(t.date)} at 08:00. Three days through Spain and France, with overnight stays in pet-friendly hotels.</p>
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
       <form id="book" novalidate>
+        ${user ? `<div class="card account-top signed-in"><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}). It will appear in <a href="#/account">My account</a>.</p>
+            <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || user.phone || '')}"></label></div>`
+          : `<fieldset class="card account-pick account-top"><legend>Register, sign in or continue as a guest</legend>
+            <div class="account-choices">
+              <label class="choice"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? 'checked' : ''}> Register</label>
+              <a class="choice" href="#/signin?next=${encodeURIComponent(location.hash.slice(1))}">Sign in</a>
+              <label class="choice"><input type="radio" name="account_mode" value="guest" ${mode === 'guest' ? 'checked' : ''}> Continue as guest</label>
+            </div>
+            <div class="grid2"><label>Email<input type="email" name="email" value="${esc(v.email || '')}" required></label>
+            <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || '')}"></label></div>
+            <label class="account-password">Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8"></label>
+            <p class="hint account-hint">Registering keeps your bookings, documents and boarding passes together in My account.</p></fieldset>`}
         <fieldset class="card journey-pick"><legend>Your journey</legend>
           <label>Coach<select id="trip_pick">${TRIPS.map((o) => `<option value="${o.code}" ${o.code === t.code ? 'selected' : ''}>${esc(o.origin)} → ${esc(o.destination)}, departs ${fmtDate(o.date)}</option>`).join('')}</select></label>
           <div class="grid2">
@@ -247,19 +259,10 @@
           <h2>Who's travelling</h2>${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
-          ${user ? `<fieldset class="card"><legend>Your details</legend><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}).</p>
-              <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || user.phone || '')}"></label></fieldset>`
-            : `<fieldset class="card account-pick"><legend>Your details</legend>
-              <p>Already have an account? <a href="#/signin?next=${encodeURIComponent(location.hash.slice(1))}">Sign in</a> first.</p>
-              <div class="grid2"><label>Email<input type="email" name="email" value="${esc(v.email || '')}" required></label>
-              <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || '')}"></label></div>
-              <label class="radio"><input type="radio" name="account_mode" value="guest" ${mode === 'guest' ? 'checked' : ''}> Continue as a guest</label>
-              <label class="radio"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? 'checked' : ''}> Create an account so I can sign in later</label>
-              <label class="account-password">Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8"></label></fieldset>`}
           <fieldset class="card"><legend>Payment</legend>
             <label class="radio"><input type="radio" name="mode" value="pay_now" ${(v.mode || 'pay_now') === 'pay_now' ? 'checked' : ''}> Pay now by card</label>
             <label class="radio"><input type="radio" name="mode" value="reserve" ${v.mode === 'reserve' ? 'checked' : ''}> Reserve now, pay within 48 hours</label>
-            <p class="total">Total: <strong id="total">€0</strong> <span class="hint">Per passenger. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12. The fare with a pet covers one animal, priced by weight: large animals are over 20 kg. Each extra pet is charged separately.</span></p>
+            <p class="total">Total: <strong id="total">€0</strong> <span class="hint">Per passenger. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12. The fare with a pet covers one animal: the large animal fare is for pets over 20 kg, the small animal fare for 20 kg or under. Each extra pet is charged separately.</span></p>
             <button class="btn" type="submit">Continue to payment</button></fieldset>
         </div><div class="book-map">
           <h2>Choose seats</h2><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
@@ -268,7 +271,7 @@
             <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
           <div class="kennels"><h3>Lower deck kennels</h3><p class="hint">Each pet gets its own kennel, sized to fit. We assign kennel numbers when you book.</p>
             <table class="tbl kennel-tbl"><thead><tr><th>Size</th><th>Left</th></tr></thead><tbody>
-            <tr><td>Small (under 10 kg)</td><td>${kLeft('small')} of 6</td></tr><tr><td>Medium (10 to 25 kg)</td><td>${kLeft('medium')} of 6</td></tr><tr><td>Large (over 25 kg)</td><td>${kLeft('large')} of 4</td></tr></tbody></table></div>
+            <tr><td>Small (under 10 kg)</td><td>${kLeft('small')} of 6</td></tr><tr><td>Medium (10 to 20 kg)</td><td>${kLeft('medium')} of 6</td></tr><tr><td>Large (over 20 kg)</td><td>${kLeft('large')} of 4</td></tr></tbody></table></div>
         </div>
         </div>
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">€0</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
@@ -296,7 +299,7 @@
         const name = form[`p${i}_name`].value.trim(), seat = form[`p${i}_seat`].value;
         if (seat) mine.add(seat);
         if (!name && !seat) return;
-        const pets = [0, 1].map((k) => ({ name: form[`p${i}_d${k}_name`].value.trim(), weight: form[`p${i}_d${k}_weight`].value })).filter((p) => p.name);
+        const pets = [0, 1].map((k) => ({ name: form[`p${i}_d${k}_name`].value.trim(), size: form[`p${i}_d${k}_size`].value })).filter((p) => p.name);
         total += passengerFare(f, pets);
       });
       form.querySelectorAll('button.seat[data-seat]').forEach((btn) => btn.classList.toggle('mine', mine.has(btn.dataset.seat)));
@@ -334,6 +337,13 @@
       } else return;
       syncButtons(); refresh();
     });
+    form.addEventListener('change', (e) => {
+      if (!/_species$/.test(e.target.name || '')) return;
+      const slot = e.target.closest('.pet-slot'), other = e.target.value === 'other', box = slot.querySelector('[name$="_breed"]');
+      slot.querySelector('.breed-label').textContent = other ? 'What animal?' : 'Breed';
+      box.placeholder = other ? 'e.g. rabbit' : 'optional';
+      if (other) box.focus();
+    });
     document.getElementById('trip_pick').addEventListener('change', (e) => go(`/trip/${e.target.value}`));
     form.addEventListener('input', refresh); form.addEventListener('change', refresh); syncButtons(); refresh();
 
@@ -350,9 +360,10 @@
         for (let k = 0; k < 2; k++) {
           const pn = (data[`p${i}_d${k}_name`] || '').trim();
           if (!pn) continue;
-          const w = Number(data[`p${i}_d${k}_weight`]);
-          if (!(w > 0 && w <= 120)) return fail(`Please enter ${pn}'s weight in kg. We use it for the price and the kennel size.`);
-          pets.push({ name: pn, species: data[`p${i}_d${k}_species`], breed: (data[`p${i}_d${k}_breed`] || '').trim(), weight: w });
+          const size = data[`p${i}_d${k}_size`], species = data[`p${i}_d${k}_species`], breed = (data[`p${i}_d${k}_breed`] || '').trim();
+          if (!SIZES.includes(size)) return fail(`Please choose ${pn}'s weight: over 20 kg, 10 to 20 kg or under 10 kg. It sets the price and the kennel size.`);
+          if (species === 'other' && !breed) return fail(`Please tell us what kind of animal ${pn} is.`);
+          pets.push({ name: pn, species, breed, size });
         }
         if (!name && !seat && !pets.length) continue;
         if (!name) return fail(`Please enter a name for passenger ${i + 1}.`);
@@ -368,7 +379,7 @@
       // Kennels: the pet's own size, or the next size up if that size is full.
       const used = new Set(taken2.kennels);
       for (const p of passengers) for (const pet of p.pets) {
-        const want = sizeFor(pet.weight);
+        const want = pet.size;
         const k = KENNELS.find((x) => SIZES.indexOf(x.size) >= SIZES.indexOf(want) && !used.has(x.label));
         if (!k) return fail(`Sorry, there are no ${want} kennels left for ${pet.name}.`);
         used.add(k.label); pet.kennel = k.label; pet.kennelSize = k.size;
