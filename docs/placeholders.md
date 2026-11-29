@@ -54,14 +54,10 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 ## routes.html
 - +44 0000 000000
 - Company registration details to add.
-- Dates to be announced
 - Kennel Host care throughout
 - Not sure your dog is ready for a long journey? Book a one-to-one session with our travel coach before you go.
-- Return fares save 10%. Hotel nights in Peñíscola and Clermont-Ferrand, and meals, are still to be confirmed as included or extra.
 - Stop times are assumed to mirror the northbound journey.
 - Taking a group of dog owners to a show, a training weekend or a holiday? Hire the whole coach.
-- from £245
-- from £395
 - hello@companiontravel.example
 - in early 2027
 
