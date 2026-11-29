@@ -34,7 +34,7 @@ test('creates a booking with the right price and a CT- reference', () => {
   assert.equal(b.from_stop, 'Malaga');
   assert.equal(b.to_stop, 'Maidstone');
   assert.equal(b.passengers.length, 2);
-  assert.deepEqual(b.passengers[0].dogs.map(d => [d.name, d.kennel_label, d.weight_kg]), [['Biscuit', 'K13', 32], ['Pip', 'K1', 6]]);
+  assert.deepEqual(b.passengers[0].dogs.map(d => [d.name, d.kennel_label, d.weight_kg]), [['Biscuit', 'Bay 1', 32], ['Pip', 'Bay 10', 6]]);
   assert.equal(b.passengers[1].dogs.length, 0);
   assert.equal(b.dogs[0].species, 'dog');
   const cat = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Mo', seat: '7A', dogs: [{ name: 'Tom', species: 'cat', size: 'small', weight_kg: 4 }] }] }));
@@ -65,13 +65,14 @@ test('kennels: own size first, then the next size up at the same price, then sol
   const smalls = Array.from({ length: 6 }, (_, i) => ({ name: `P${i}`, seat: `${i + 2}A`, dogs: [{ name: `S${i}`, size: 'small', weight_kg: 6 }] }));
   B.createBooking(db, TRIP, req({ passengers: smalls }));
   const up = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '8A', dogs: [{ name: 'Tiny', size: 'small', weight_kg: 6 }] }] }));
-  assert.equal(up.dogs[0].kennel_label, 'K7');
+  assert.equal(up.dogs[0].kennel_label, 'Bay 16');
   assert.equal(up.dogs[0].kennel_size, 'medium');
   assert.equal(up.total_cents, 130000); // 6 kg dog in a medium kennel: priced by weight, not kennel
-  // 4 large kennels: fill them, then a 5th large dog has nowhere to go
-  B.createBooking(db, TRIP, req({ passengers: [{ name: 'A', seat: '8B', dogs: [{ name: 'L1', size: 'large', weight_kg: 30 }, { name: 'L2', size: 'large', weight_kg: 30 }] },
-    { name: 'B', seat: '8C', dogs: [{ name: 'L3', size: 'large', weight_kg: 30 }, { name: 'L4', size: 'large', weight_kg: 30 }] }] }));
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'L5', size: 'large', weight_kg: 30 }] }] })), /no large kennels left/);
+  // 9 large bays (1 to 9): fill them, then a 10th large pet has nowhere to go
+  const L = (n) => ({ name: `L${n}`, size: 'large' });
+  B.createBooking(db, TRIP, req({ passengers: [{ name: 'A', seat: '1A', dogs: [L(1), L(2)] }, { name: 'B', seat: '1B', dogs: [L(3), L(4)] }, { name: 'C', seat: '1C', dogs: [L(5), L(6)] }] }));
+  B.createBooking(db, TRIP, req({ passengers: [{ name: 'D', seat: '2B', dogs: [L(7), L(8)] }, { name: 'E', seat: '2C', dogs: [L(9)] }] }));
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'F', seat: '3B', dogs: [L(10)] }] })), /no large pet bays left/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', size: 'small', weight_kg: 6 }, { name: 'b', size: 'small', weight_kg: 6 }, { name: 'c', size: 'small', weight_kg: 6 }] }] })), /up to 2 pets/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', weight_kg: 5 }] }] })), /weight: over 20 kg/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', species: 'other', size: 'small' }] }] })), /what kind of animal/);
@@ -258,7 +259,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   res = await fetch(`${base}/admin/trips/${TRIP}/manifest`, { headers: adminHeaders(cookie) });
   const manifest = await res.text();
   assert.match(manifest, /Biscuit/);
-  assert.match(manifest, /K7/);
+  assert.match(manifest, /Bay 16/);
 
   // QR check-in: build the token the PDF encodes
   const B2 = require('../lib/security');
@@ -271,7 +272,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   res = await fetch(`${base}/admin/checkin/${qr}`, { headers: adminHeaders(cookie) });
   const checkin = await res.text();
   assert.match(checkin, /Check in/);
-  assert.match(checkin, /kennel <strong>K7/);
+  assert.match(checkin, /<strong>Bay 16/);
   res = await fetch(`${base}/admin/checkin/${qr}`, { method: 'POST', headers: adminHeaders(cookie), redirect: 'manual' });
   assert.equal(res.status, 303);
   res = await fetch(`${base}/admin/checkin/${qr}`, { headers: adminHeaders(cookie) });
@@ -432,7 +433,7 @@ test('JSON API creates bookings', async (t) => {
   assert.equal(res.status, 201);
   const b = await res.json();
   assert.equal(b.status, 'reserved');
-  assert.equal(b.passengers[0].dogs[0].kennel, 'K13');
+  assert.equal(b.passengers[0].dogs[0].kennel, 'Bay 1');
   assert.equal(b.checkout_url, null);
   res = await fetch(`${base}/api/bookings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip: TRIP, ...req() }) });
   assert.equal(res.status, 409);

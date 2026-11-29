@@ -40,9 +40,9 @@ function bookingSummaryHtml(b) {
     <p>${leg.from ? `Departs ${dayDate(t, leg.from.day)} at ${leg.from.time}` : `Departs ${fmtDate(t.depart_at)} at ${fmtTime(t.depart_at)}`}${b.from_stop === t.origin && t.pickup_point ? ` from ${t.pickup_point}` : ''}
       ${leg.to ? html`<br>Arrives ${dayDate(t, leg.to.arriveDay)} around ${leg.to.arriveTime}` : ''}
       ${tripSummary(t) && b.journey === 'full' ? html`<br>${tripSummary(t)}` : ''}</p>
-    <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and kennels</th></tr></thead><tbody>
+    <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
       ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}</td>
-        <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: kennel ${d.kennel_label}, ${d.kennel_size}</div>`) : '-'}</td></tr>`)}
+        <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: <strong>${d.kennel_label}</strong> (${d.kennel_size})</div>`) : '-'}</td></tr>`)}
     </tbody></table></div>
     <p class="total">Total ${money(b.total_cents)}</p>
   </div>`;

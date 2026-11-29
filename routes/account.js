@@ -233,7 +233,7 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
       ${b.status !== 'cancelled' ? (panel || views.documentsCardHtml(st, views.uploadButtonHtml(b))) : ''}
       ${b.status !== 'cancelled' ? html`<div class="card">
         <h2>Boarding passes</h2>
-        ${ticketsReady ? html`<p>One pass per passenger, showing your seat and kennel numbers. Print them or save the PDF to your phone.</p>
+        ${ticketsReady ? html`<p>One pass per passenger, showing your seat and pet bay numbers. Print them or save the PDF to your phone.</p>
           <a class="btn" href="${here}/boarding-pass.pdf" target="_blank" rel="noopener">Print boarding passes (PDF)</a>`
           : html`<p>Your boarding passes appear here once ${b.status !== 'paid' ? 'your booking is paid and ' : ''}${st.enforced && st.pets.length ? 'all your pet documents are approved' : 'everything is confirmed'}.</p>`}
       </div>` : html`<div class="card"><p>This booking was cancelled${b.cancel_reason ? `: ${b.cancel_reason}` : ''}. <a href="/book">Book again</a></p></div>`}

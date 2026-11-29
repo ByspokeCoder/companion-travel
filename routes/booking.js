@@ -60,12 +60,18 @@ function seatMapHtml(map, { interactive = false, mine = new Set() } = {}) {
   </div>`;
 }
 
+/** ' (bays 1 to 9)' for a size, from the trip's layout. */
+function bayRange(map, size) {
+  const ns = map.kennels.filter(k => k.size === size).map(k => k.n);
+  return ns.length ? ` (bay${ns.length > 1 ? 's' : ''} ${Math.min(...ns)}${ns.length > 1 ? ` to ${Math.max(...ns)}` : ''})` : '';
+}
+
 function kennelPanelHtml(trip, map, { detailed = false } = {}) {
   return html`<div class="kennels">
-    <h3>Lower deck kennels</h3>
-    <p class="hint">Each pet gets its own kennel, sized to fit. We assign kennel numbers when you book.</p>
-    <table class="tbl kennel-tbl"><thead><tr><th>Size</th><th>Left</th></tr></thead><tbody>
-      ${B.DOG_SIZES.map(s => html`<tr><td>${B.SIZE_LABEL[s]}</td>
+    <h3>Lower deck pet bays</h3>
+    <p class="hint">Each pet gets its own bay, sized by weight. Your bay number is confirmed with your seat when you book.</p>
+    <table class="tbl kennel-tbl"><thead><tr><th>Bays</th><th>Left</th></tr></thead><tbody>
+      ${[...B.DOG_SIZES].reverse().map(s => html`<tr><td>${B.SIZE_LABEL[s]}${bayRange(map, s)}</td>
         <td>${map.kennelsBySize[s].available} of ${map.kennelsBySize[s].total}</td></tr>`)}
     </tbody></table>
     ${detailed ? html`<div class="kennel-grid">${map.kennels.map(k => html`<span class="kennel k-${k.size}${k.available ? '' : ' taken'}" title="${k.label} ${k.size}${k.available ? '' : ' (taken)'}">${k.label}</span>`)}</div>` : ''}
@@ -282,7 +288,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <div class="trip-title">${journey === 'full' ? 'Full journey' : `${stops} stop${stops === 1 ? '' : 's'}`} on the ${t.origin} to ${t.destination} coach</div>
             <div class="trip-meta">Departs ${dayDate(t, from.day)} at ${from.time} · arrives ${dayDate(t, to.arriveDay)} around ${to.arriveTime}</div>
             <div class="trip-meta">${B.formatMoney(B.legFares(t, from.location, to.location).single)} per passenger, ${B.formatMoney(B.legFares(t, from.location, to.location).petSmall)} with a small animal, ${B.formatMoney(B.legFares(t, from.location, to.location).petLarge)} with a large animal</div>
-            <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} kennels left`}</div>
+            <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} pet bays left`}</div>
             ${map.available ? html`<a class="btn" href="/trips/${t.code}?from=${encodeURIComponent(from.location)}&to=${encodeURIComponent(to.location)}">Select</a>` : ''}
           </div>`)}</div>`
         : html`<div class="card"><p>No coach runs from ${q.from} to ${q.to}${q.date ? ` on or after ${fmtDate(q.date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction, or <a href="/book">see all journeys</a>. <a href="/enquire?topic=booking">Ask us</a> if you need another date.</p></div>`}`
@@ -482,9 +488,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <h2>${b.from_stop || t.origin} → ${b.to_stop || t.destination}</h2>
         ${b.journey === 'half' ? html`<p><span class="badge">Part journey</span> on the ${t.origin} to ${t.destination} trip</p>` : ''}
         <p>Departs ${fmtDate(t.depart_at)} at ${fmtTime(t.depart_at)}${t.pickup_point ? ` from ${t.pickup_point}` : ''}${t.arrive_at ? html`<br>Arrives ${fmtDate(t.arrive_at)} around ${fmtTime(t.arrive_at)}` : ''}${tripSummary(t) ? html`<br>${tripSummary(t)}` : ''}</p>
-        <table class="tbl"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and kennels</th></tr></thead><tbody>
+        <table class="tbl"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
           ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}</td>
-            <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: kennel ${d.kennel_label}, ${d.kennel_size}</div>`) : '-'}</td></tr>`)}
+            <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: <strong>${d.kennel_label}</strong> (${d.kennel_size})</div>`) : '-'}</td></tr>`)}
         </tbody></table>
         <p class="total">Total ${money(b.total_cents)}</p>
       </div>
@@ -540,7 +546,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           <div class="card">
             <h2>Order summary</h2>
             <p>${b.from_stop} → ${b.to_stop}<br>${(() => { const l = views.legTimes(b); return l.from ? `Departs ${dayDate(b.trip, l.from.day)} at ${l.from.time}` : fmtDate(b.trip.depart_at); })()} · ${b.journey === 'half' ? 'Part journey' : 'Full journey'}</p>
-            <ul class="plain">${b.passengers.map(p => html`<li>${p.name}, seat ${p.seat_label}${p.dogs.length ? ` with ${p.dogs.map(d => d.name).join(' and ')}` : ''}</li>`)}</ul>
+            <ul class="plain">${b.passengers.map(p => html`<li>${p.name}, seat ${p.seat_label}${p.dogs.length ? ` with ${p.dogs.map(d => `${d.name} (${d.kennel_label})`).join(' and ')}` : ''}</li>`)}</ul>
             <p class="total">Total ${money(b.total_cents)}</p>
             <p class="hint">Booking ${b.reference}</p>
           </div>

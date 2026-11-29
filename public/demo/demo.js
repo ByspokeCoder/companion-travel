@@ -65,14 +65,14 @@
   // Upper deck 2+1 (A B | C), 8 rows. No seat at 6C (the stairs arrive there) or 6B (too tight beside them). 22 seats.
   const ROWS = 8, LETTERS = ['A', 'B', '-', 'C'], NO_SEAT = new Set(['6B', '6C']), STAIRS = '6C';
   const ALL_SEATS = []; for (let r = 1; r <= ROWS; r++) LETTERS.forEach((L) => { if (L !== '-' && !NO_SEAT.has(r + L)) ALL_SEATS.push(r + L); });
-  const KENNELS = [].concat(
-    Array.from({ length: 6 }, (_, i) => ({ label: 'K' + (i + 1), size: 'small' })),
-    Array.from({ length: 6 }, (_, i) => ({ label: 'K' + (i + 7), size: 'medium' })),
-    Array.from({ length: 4 }, (_, i) => ({ label: 'K' + (i + 13), size: 'large' })));
+  // Lower deck pet bays, from the coach plan: 1-9 floor tier for pets over 20 kg, 10-15 the 50 cm
+  // cat bays for pets under 10 kg, 16-24 upper tier for pets 10 to 20 kg.
+  const bay = (from, to, size) => Array.from({ length: to - from + 1 }, (_, i) => ({ label: 'Bay ' + (from + i), size }));
+  const KENNELS = [].concat(bay(1, 9, 'large'), bay(10, 15, 'small'), bay(16, 24, 'medium'));
   const SIZES = ['small', 'medium', 'large'];
   const WEIGHTS = [['large', 'Over 20 kg'], ['medium', '10 to 20 kg'], ['small', 'Under 10 kg']];
   // A few seats already sold, so the demo coach looks like a real one.
-  const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '5A', '7C'], kennels: ['K1', 'K7', 'K13'] }, 'MAI-MAL-2027-06-08': { seats: ['3A', '3B', '8C'], kennels: ['K2', 'K8'] } };
+  const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '5A', '7C'], kennels: ['Bay 1', 'Bay 10', 'Bay 16'] }, 'MAI-MAL-2027-06-08': { seats: ['3A', '3B', '8C'], kennels: ['Bay 2', 'Bay 17'] } };
 
   // ---------- Pet document rules (same as the documents module) ----------
   const COUNTRY = { malaga: 'ES', almeria: 'ES', murcia: 'ES', valencia: 'ES', peniscola: 'ES', barcelona: 'ES', perpignan: 'FR', 'la canourgue': 'FR', 'clermont-ferrand': 'FR', bourges: 'FR', versailles: 'FR', calais: 'FR', maidstone: 'GB' };
@@ -157,8 +157,8 @@
     return `<div class="card"><h2>${esc(b.from)} → ${esc(b.to)}</h2>
       ${b.journey === 'part' ? `<p><span class="badge">${b.stops} stop${b.stops === 1 ? '' : 's'}</span> on the ${esc(t.origin)} to ${esc(t.destination)} coach</p>` : ''}
       <p>Departs ${dayDate(t, from.day)} at ${from.time}<br>Arrives ${dayDate(t, to.arriveDay)} around ${to.arriveTime}</p>
-      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and kennels</th></tr></thead><tbody>
-      ${b.passengers.map((p) => `<tr><td data-label="Passenger">${esc(p.name)}</td><td data-label="Seat">${p.seat}</td><td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)}${d.breed ? ` (${esc(d.breed)})` : ''}: kennel ${d.kennel}, ${d.kennelSize}</div>`).join('') : '-'}</td></tr>`).join('')}
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
+      ${b.passengers.map((p) => `<tr><td data-label="Passenger">${esc(p.name)}</td><td data-label="Seat">${p.seat}</td><td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)}${d.breed ? ` (${esc(d.breed)})` : ''}: <strong>${d.kennel}</strong> (${d.kennelSize})</div>`).join('') : '-'}</td></tr>`).join('')}
       </tbody></table></div><p class="total">Total ${money(b.total)}</p></div>`;
   }
   const page = (title, html) => { document.title = title + ' · Companion Travel'; app.innerHTML = html; window.scrollTo(0, 0); };
@@ -269,9 +269,9 @@
           <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
             ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
             <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
-          <div class="kennels"><h3>Lower deck kennels</h3><p class="hint">Each pet gets its own kennel, sized to fit. We assign kennel numbers when you book.</p>
-            <table class="tbl kennel-tbl"><thead><tr><th>Size</th><th>Left</th></tr></thead><tbody>
-            <tr><td>Small (under 10 kg)</td><td>${kLeft('small')} of 6</td></tr><tr><td>Medium (10 to 20 kg)</td><td>${kLeft('medium')} of 6</td></tr><tr><td>Large (over 20 kg)</td><td>${kLeft('large')} of 4</td></tr></tbody></table></div>
+          <div class="kennels"><h3>Lower deck pet bays</h3><p class="hint">Each pet gets its own bay, sized by weight. Your bay number is confirmed with your seat when you book.</p>
+            <table class="tbl kennel-tbl"><thead><tr><th>Bays</th><th>Left</th></tr></thead><tbody>
+            <tr><td>Large, over 20 kg (bays 1 to 9)</td><td>${kLeft('large')} of 9</td></tr><tr><td>Medium, 10 to 20 kg (bays 16 to 24)</td><td>${kLeft('medium')} of 9</td></tr><tr><td>Small, under 10 kg (bays 10 to 15)</td><td>${kLeft('small')} of 6</td></tr></tbody></table></div>
         </div>
         </div>
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">€0</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
@@ -361,7 +361,7 @@
           const pn = (data[`p${i}_d${k}_name`] || '').trim();
           if (!pn) continue;
           const size = data[`p${i}_d${k}_size`], species = data[`p${i}_d${k}_species`], breed = (data[`p${i}_d${k}_breed`] || '').trim();
-          if (!SIZES.includes(size)) return fail(`Please choose ${pn}'s weight: over 20 kg, 10 to 20 kg or under 10 kg. It sets the price and the kennel size.`);
+          if (!SIZES.includes(size)) return fail(`Please choose ${pn}'s weight: over 20 kg, 10 to 20 kg or under 10 kg. It sets the price and the size of the bay.`);
           if (species === 'other' && !breed) return fail(`Please tell us what kind of animal ${pn} is.`);
           pets.push({ name: pn, species, breed, size });
         }
@@ -376,12 +376,13 @@
       const taken2 = takenFor(code);
       const clash = seats.filter((s) => taken2.seats.has(s));
       if (clash.length) return fail(`Sorry, seat ${clash.join(', ')} has just been taken. Please choose another.`);
-      // Kennels: the pet's own size, or the next size up if that size is full.
+      // Pet bays: the pet's own size, or the next size up if that size is full. Largest pets first.
       const used = new Set(taken2.kennels);
-      for (const p of passengers) for (const pet of p.pets) {
+      const allPetsNow = [].concat.apply([], passengers.map((p) => p.pets)).sort((a, b) => SIZES.indexOf(b.size) - SIZES.indexOf(a.size));
+      for (const pet of allPetsNow) {
         const want = pet.size;
-        const k = KENNELS.find((x) => SIZES.indexOf(x.size) >= SIZES.indexOf(want) && !used.has(x.label));
-        if (!k) return fail(`Sorry, there are no ${want} kennels left for ${pet.name}.`);
+        const k = SIZES.slice(SIZES.indexOf(want)).map((sz) => KENNELS.find((x) => x.size === sz && !used.has(x.label))).find(Boolean);
+        if (!k) return fail(`Sorry, there are no ${want} pet bays left for ${pet.name}.`);
         used.add(k.label); pet.kennel = k.label; pet.kennelSize = k.size;
       }
       let user2 = me();
@@ -427,7 +428,7 @@
         <p class="hint">Or <a href="#/confirmed/${b.ref}">pay later</a>: your seats are held for 48 hours.</p>
       </form>
       <div class="card"><h2>Order summary</h2><p>${esc(b.from)} → ${esc(b.to)}<br>Departs ${dayDate(t, from.day)} at ${from.time}</p>
-        <ul class="plain">${b.passengers.map((p) => `<li>${esc(p.name)}, seat ${p.seat}${p.pets.length ? ` with ${p.pets.map((d) => esc(d.name)).join(' and ')}` : ''}</li>`).join('')}</ul>
+        <ul class="plain">${b.passengers.map((p) => `<li>${esc(p.name)}, seat ${p.seat}${p.pets.length ? ` with ${p.pets.map((d) => `${esc(d.name)} (${d.kennel})`).join(' and ')}` : ''}</li>`).join('')}</ul>
         <p class="total">Total ${money(b.total)}</p><p class="hint">Booking ${b.ref}</p></div></div>`);
     document.getElementById('pay').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -582,7 +583,7 @@
         <p class="hint">In the real service, Companion Travel checks each document and approves it. Here you can play that part.</p>
         <button class="btn btn-light" id="approve">Approve the uploaded documents</button></div>` : ''}` : ''}
       <div class="card"><h2>Boarding passes</h2>
-        ${ready ? `<p>One pass per passenger, showing your seat and kennel numbers. Print them or save them as a PDF.</p><a class="btn" href="#/pass/${b.ref}">Show boarding passes</a>`
+        ${ready ? `<p>One pass per passenger, showing your seat and pet bay numbers. Print them or save them as a PDF.</p><a class="btn" href="#/pass/${b.ref}">Show boarding passes</a>`
           : `<p>Your boarding passes appear here once ${b.status !== 'paid' ? 'your booking is paid and ' : ''}${pets.length && !st.ok ? 'all your pet documents are approved' : 'everything is confirmed'}.</p>`}</div>`);
     const up = document.getElementById('upload');
     if (up) up.addEventListener('submit', (e) => {
@@ -616,7 +617,7 @@
           <div class="pass-field"><small>Departs</small><strong>${dayDate(t, from.day)}, ${from.time}</strong></div>
           <div class="pass-field"><small>Arrives</small><strong>${dayDate(t, to.arriveDay)}, ${to.arriveTime}</strong></div>
           <div class="pass-field"><small>Pick-up point</small><strong>${esc(b.from)}</strong></div>
-          <div class="pass-field"><small>${p.pets.length > 1 ? 'Pets and kennels' : 'Pet and kennel'}</small><strong>${p.pets.length ? p.pets.map((d) => `${esc(d.name)}: ${d.kennel}`).join('<br>') : 'No pet'}</strong></div>
+          <div class="pass-field"><small>${p.pets.length > 1 ? 'Pets and bays' : 'Pet and bay'}</small><strong>${p.pets.length ? p.pets.map((d) => `${esc(d.name)}: ${d.kennel}`).join('<br>') : 'No pet'}</strong></div>
         </div>
         <div class="pass-foot">Arrive 30 minutes before departure so a Kennel Host can check your pet in. Bring the originals of your approved documents. Passenger ${i + 1} of ${b.passengers.length}.</div>
       </section>`).join('')}</div>`);

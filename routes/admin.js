@@ -23,7 +23,7 @@ const DOC_STATUS = { approved: 'approved', pending: 'waiting for review', reject
 
 const money = B.formatMoney;
 const badge = (s) => html`<span class="badge badge-${s}">${s}</span>`;
-const dogText = (d) => `${d.name}${d.breed ? ` (${d.breed})` : ''}, kennel ${d.kennel_label} ${d.kennel_size}${d.weight_kg ? `, ${d.weight_kg} kg` : ''}`;
+const dogText = (d) => `${d.name}${d.breed ? ` (${d.breed})` : ''}, ${d.kennel_label} ${d.kennel_size}${d.weight_kg ? `, ${d.weight_kg} kg` : ''}`;
 
 module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
   if (typeof requireAdmin !== 'function') throw new Error('adminRoutes needs requireAdmin');
@@ -202,7 +202,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
     const trips = db.prepare('SELECT * FROM trips ORDER BY depart_at DESC').all();
     res.send(page('Trips', html`
       <h1>Trips</h1><p><a class="btn" href="/admin/trips/new">Add a trip</a></p>
-      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Date</th><th>Route</th><th>Seats sold</th><th>Kennels sold</th><th>Fares</th><th>Status</th><th></th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Date</th><th>Route</th><th>Seats sold</th><th>Pet bays sold</th><th>Fares</th><th>Status</th><th></th></tr></thead><tbody>
       ${trips.map(t => { const m = B.seatMap(db, t); return html`<tr>
         <td>${fmtDate(t.depart_at)}<br><small>${fmtTime(t.depart_at)}</small></td>
         <td>${t.origin} → ${t.destination}<br><small>${t.code}</small></td>
@@ -250,7 +250,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           ${FARES.map(([k, label]) => html`<label>${label} (€)<input type="number" step="0.01" min="0" name="fare_${k}" value="${trip[`fare_${k}`] ?? euros(trip[`fare_${k}_cents`])}" required></label>`)}
           <label>Upper deck seat rows<input type="number" min="1" max="20" name="seat_rows" value="${v('seat_rows') || 8}"></label>
           <label>Seat letters per row (- is the aisle, then / and any places with no seat, * for the stairs)<input name="seat_letters" value="${v('seat_letters') || 'AB-C/6B,6C*'}" pattern="[A-Za-z\-]+(/[0-9]+[A-Za-z]\*?(,[0-9]+[A-Za-z]\*?)*)?"></label>
-          <label>Lower deck kennels<input name="kennel_layout" value="${v('kennel_layout') || 'S6,M6,L4'}" placeholder="S6,M6,L4"><small>S, M, L and how many of each</small></label>
+          <label>Lower deck pet bays<input name="kennel_layout" value="${v('kennel_layout') || 'L1-9,S10-15,M16-24'}" placeholder="L1-9,S10-15,M16-24"><small>S, M or L and the bay numbers, e.g. L1-9 (or S6 for six numbered K1 on)</small></label>
         </div>
         <label>Notes for customers<textarea name="notes" rows="3">${v('notes')}</textarea></label>
         <label>Itinerary <small>one stop per line as "time | activity | place", with a "Day 1", "Day 2" line before each day. Passengers can join and leave at any stop. Fares come in three bands: 1 to 6 stops, 7 to 8 stops (halfway between) and 9 to 12 stops (the full fares).</small>
@@ -265,8 +265,8 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
     t.seat_rows = Math.max(1, Math.min(20, parseInt(t.seat_rows, 10) || 8));
     t.seat_letters = String(t.seat_letters || 'AB-C/6B,6C*').toUpperCase().replace(/\s+/g, '');
     if (!/^[A-Z-]*[A-Z][A-Z-]*(\/\d+[A-Z]\*?(,\d+[A-Z]\*?)*)?$/.test(t.seat_letters)) throw new B.BookingError('Seat letters should look like AB-C, or AB-C/6B,6C* where 6B and 6C have no seat and * marks the stairs');
-    t.kennel_layout = (t.kennel_layout || 'S6,M6,L4').toUpperCase().replace(/\s+/g, '');
-    if (!B.validKennelLayout(t.kennel_layout)) throw new B.BookingError('Kennels should look like S6,M6,L4');
+    t.kennel_layout = (t.kennel_layout || 'L1-9,S10-15,M16-24').toUpperCase().replace(/\s+/g, '');
+    if (!B.validKennelLayout(t.kennel_layout)) throw new B.BookingError('Pet bays should look like L1-9,S10-15,M16-24');
     t.travel_direction = ['to_gb', 'to_eu'].includes(t.travel_direction) ? t.travel_direction : null;
     t.international = t.travel_direction ? 1 : 0;
     for (const [k, label] of FARES) {
@@ -310,7 +310,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
       const kennels = new Map(B.parseKennelLayout(t.kennel_layout).map(k => [k.label, k.size]));
       const soldK = db.prepare('SELECT kennel_label, kennel_size FROM booking_dogs WHERE trip_id = ? AND active = 1').all(trip.id);
       const lostK = soldK.filter(k => kennels.get(k.kennel_label) !== k.kennel_size).map(k => k.kennel_label);
-      if (lostK.length) throw new B.BookingError(`That kennel layout would change sold kennels: ${lostK.join(', ')}`);
+      if (lostK.length) throw new B.BookingError(`That bay layout would change sold pet bays: ${lostK.join(', ')}`);
       db.prepare(`UPDATE trips SET ${COLS.map(c => `${c} = ?`).join(', ')} WHERE id = ?`).run(...colValues(t), trip.id);
     } catch (err) {
       if (!(err instanceof B.BookingError)) throw err;
@@ -325,7 +325,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
     const pax = db.prepare(`SELECT p.*, b.reference, b.status, b.customer_phone, b.from_stop, b.to_stop, b.journey
       FROM booking_passengers p JOIN bookings b ON b.id = p.booking_id
       WHERE p.trip_id = ? AND p.active = 1 ORDER BY CAST(p.seat_label AS INTEGER), p.seat_label`).all(trip.id);
-    const dogs = db.prepare(`SELECT * FROM booking_dogs WHERE trip_id = ? AND active = 1 ORDER BY CAST(substr(kennel_label, 2) AS INTEGER)`).all(trip.id);
+    const dogs = db.prepare(`SELECT * FROM booking_dogs WHERE trip_id = ? AND active = 1 ORDER BY CAST(replace(replace(kennel_label, 'Bay ', ''), 'K', '') AS INTEGER)`).all(trip.id);
     const owner = new Map(pax.map(p => [p.id, p]));
     const map = B.seatMap(db, trip);
     const checked = pax.filter(p => p.checked_in_at).length;
@@ -343,7 +343,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           <td>${p.checked_in_at ? fmtTime(p.checked_in_at) : '-'}</td></tr>`)}
       </tbody></table></div>
       <h2>Lower deck: kennels</h2>
-      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Kennel</th><th>Pet</th><th>Animal, breed, weight</th><th>Owner (seat)</th><th>Documents</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Bay</th><th>Pet</th><th>Animal, breed, weight</th><th>Owner (seat)</th><th>Documents</th></tr></thead><tbody>
         ${dogs.map(d => { const o = owner.get(d.passenger_id); return html`<tr><td>${d.kennel_label} <small>${d.kennel_size}</small></td><td>${d.name}</td>
           <td>${[d.species !== 'dog' ? d.species : 'dog', d.breed, d.weight_kg && `${d.weight_kg} kg`].filter(Boolean).join(', ')}${d.notes ? html`<br><small>${d.notes}</small>` : ''}</td>
           <td>${o ? `${o.name} (${o.seat_label})` : '-'}</td><td>${docSummary(d.id) ?? '-'}</td></tr>`; })}
@@ -373,7 +373,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
         <h1>${pax.name}</h1>
         <p class="checkin-seat">Seat ${pax.seat_label}</p>
         <p>${b.trip.origin} → ${b.trip.destination}, ${fmtDate(b.trip.depart_at)} ${fmtTime(b.trip.depart_at)}</p>
-        ${pax.dogs.length ? pax.dogs.map(d => html`<p class="checkin-dog">${d.name}${d.breed ? ` (${d.breed})` : ''} → kennel <strong>${d.kennel_label}</strong>${docSummary(d.id) ? html`<br><small>Documents: ${docSummary(d.id)}</small>` : ''}</p>`) : html`<p>No pets</p>`}
+        ${pax.dogs.length ? pax.dogs.map(d => html`<p class="checkin-dog">${d.name}${d.breed ? ` (${d.breed})` : ''} → <strong>${d.kennel_label}</strong>${docSummary(d.id) ? html`<br><small>Documents: ${docSummary(d.id)}</small>` : ''}</p>`) : html`<p>No pets</p>`}
         <p>Booking <a href="/admin/bookings/${b.reference}">${b.reference}</a> ${badge(b.status)}</p>
         ${(() => { const g = documentStatus(db, b, direction(b)); return g.ok ? '' : html`<div class="alert">Pet documents not all approved: ${g.missing.map(m => `${m.pet.name} ${m.label.toLowerCase()}`).join(', ')}.</div>`; })()}
         ${!ok ? html`<div class="alert">Do not board: this booking is ${b.status}${pax.active ? '' : ' and the seat was released'}.</div>`
