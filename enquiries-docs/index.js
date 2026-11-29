@@ -48,7 +48,9 @@ module.exports = function createEnquiriesDocsRouter({
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`),
     findBooking: db.prepare(`SELECT * FROM bookings WHERE reference = ? COLLATE NOCASE AND lower(customer_email) = lower(?)`),
     bookingById: db.prepare(`SELECT * FROM bookings WHERE id = ?`),
-    dogs: db.prepare(`SELECT * FROM booking_dogs WHERE booking_id = ? ORDER BY id`),
+    // Skip dogs removed from a booking (the booking module sets active = 0).
+    dogs: db.prepare(`SELECT * FROM booking_dogs WHERE booking_id = ?${
+      db.prepare(`SELECT 1 FROM pragma_table_info('booking_dogs') WHERE name = 'active'`).get() ? ' AND active = 1' : ''} ORDER BY id`),
     docsForBooking: db.prepare(`SELECT * FROM pet_documents WHERE booking_id = ? ORDER BY uploaded_at DESC, id DESC`),
     insertDoc: db.prepare(`INSERT INTO pet_documents (booking_id,booking_dog_id,doc_type,original_name,stored_name,mime_type,size_bytes,sha256,expires_on,customer_note)
       VALUES (?,?,?,?,?,?,?,?,?,?)`),

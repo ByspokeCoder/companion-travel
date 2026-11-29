@@ -150,3 +150,21 @@ test('international bookings also require the AHC and rabies record', async () =
     }
   } finally { domestic.server.close(); intl.server.close(); }
 });
+
+test('dogs removed from a booking drop off the checklist', async () => {
+  // Matches the booking module's newer schema, which has booking_dogs.active.
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT UNIQUE, customer_name TEXT, customer_email TEXT, status TEXT);
+    CREATE TABLE booking_dogs (id INTEGER PRIMARY KEY, booking_id INTEGER, name TEXT, active INTEGER NOT NULL DEFAULT 1);
+    INSERT INTO bookings VALUES (1,'CT-ABC123','Jo','jo@example.com','paid');
+    INSERT INTO booking_dogs (id, booking_id, name, active) VALUES (1,1,'Biscuit',1),(2,1,'Pepper',0);`);
+  const app = express();
+  app.use(createRouter({ db, uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ed-')), secret: 's', adminPassword: 'pw', notify() {} }));
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const c = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
+    const html = await (await fetch(`${base}/documents/booking`, { headers: { cookie: c } })).text();
+    assert.match(html, /Biscuit/); assert.doesNotMatch(html, /Pepper/);
+  } finally { server.close(); }
+});
