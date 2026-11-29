@@ -195,3 +195,10 @@ td strong { color: var(--ink); }
   .card-photo { margin-top: 0; }
 }
 .doc-heading { font-family: var(--body); font-size: 1rem; font-weight: 600; color: var(--ink); margin: 18px 0 10px; }
+.doc-group { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; background: var(--paper); }
+.doc-group summary { cursor: pointer; list-style: none; padding: 12px 16px; font-weight: 600; color: var(--ink); display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; }
+.doc-group summary::-webkit-details-marker { display: none; }
+.doc-group summary::after { content: "+"; font-size: 1.3rem; line-height: 1; color: var(--ink-2); flex: none; }
+.doc-group[open] summary::after { content: "–"; }
+.doc-group .ticks { padding: 0 16px 6px; }
+.doc-group + p { margin-top: 16px; }
