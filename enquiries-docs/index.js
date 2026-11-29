@@ -7,10 +7,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { migrate } = require('./db');
 const { checklist, documentStatus } = require('./checklist');
-const { DOC_TYPES, SPECIES, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
+const { DOC_TYPES, REQUIREMENTS, SPECIES, requirementsFor, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
 const sec = require('./security');
 const { esc, page, options, errors, badge } = require('./views');
 
+// What a document is for: the checklist row it was uploaded on, else its type.
+const docLabel = (d) => REQUIREMENTS.find((r) => r.key === d.requirement_key)?.label || DOC_TYPES[d.doc_type]?.label || d.doc_type;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const trim = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -61,8 +63,8 @@ module.exports = function createEnquiriesDocsRouter({
     dogs: db.prepare(`SELECT * FROM booking_dogs WHERE booking_id = ?${
       db.prepare(`SELECT 1 FROM pragma_table_info('booking_dogs') WHERE name = 'active'`).get() ? ' AND active = 1' : ''} ORDER BY id`),
     docsForBooking: db.prepare(`SELECT * FROM pet_documents WHERE booking_id = ? ORDER BY uploaded_at DESC, id DESC`),
-    insertDoc: db.prepare(`INSERT INTO pet_documents (booking_id,booking_dog_id,doc_type,original_name,stored_name,mime_type,size_bytes,sha256,expires_on,customer_note)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`),
+    insertDoc: db.prepare(`INSERT INTO pet_documents (booking_id,booking_dog_id,doc_type,original_name,stored_name,mime_type,size_bytes,sha256,expires_on,customer_note,requirement_key)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`),
     doc: db.prepare(`SELECT d.*, b.reference, b.customer_name, b.customer_email, g.name AS dog_name
       FROM pet_documents d JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.id = ?`),
     event: db.prepare(`INSERT INTO pet_document_events (document_id, actor, action, note) VALUES (?,?,?,?)`),
@@ -189,43 +191,62 @@ module.exports = function createEnquiriesDocsRouter({
 
   // Checklist, upload form and uploaded list as an HTML fragment, so the
   // My account booking page can embed it. returnTo: where to go after upload.
+  const STATUS_TEXT = { missing: 'Needed', pending: 'Pending review', approved: 'Approved', rejected: 'Please re-upload' };
+  const statusBadge = (st) => `<span class="badge ${esc(st)}">${STATUS_TEXT[st] || esc(st)}</span>`;
+  const ACCEPT = '.pdf,.jpg,.jpeg,.png,.heic,application/pdf,image/*';
+  const EXTRA_TYPES = Object.fromEntries(['vet_letter', 'vaccination_record', 'other'].map((k) => [k, DOC_TYPES[k]]));
+
+  // One row per requirement per pet: what's needed and the proof to show, an
+  // Upload button (picking a file sends it straight away; phones offer the
+  // camera), the file on record, and its status.
   function documentsPanel(booking, { returnTo } = {}) {
     const dogs = q.dogs.all(booking.id);
     const docs = q.docsForBooking.all(booking.id);
     const dogName = (id) => dogs.find((d) => d.id === id)?.name || 'All pets';
     const direction = travelDirection(booking);
-    const lists = checklist(dogs, docs, direction).map(({ pet: dog, items }) => `
-      <div class="card"><h3>${esc(dog.name)}</h3><ul class="checklist">
-      ${items.map((i) => `<li><span>${esc(i.label)}<small class="hint">${esc(i.hint)}</small></span>${badge(i.status)}</li>`).join('')}</ul></div>`).join('');
+    const action = `${bookingUrl(booking)}/upload`;
+    const ret = safeReturn(returnTo) ? `<input type="hidden" name="returnTo" value="${esc(returnTo)}">` : '';
+    const row = (pet, i) => `<li class="req-row" id="req-${pet.id}-${esc(i.key)}">
+        <div class="req-what"><strong>${esc(i.label)}</strong>
+          <small class="proof">${esc(i.proof)}</small><small class="hint">${esc(i.hint)}</small></div>
+        <form class="req-upload" method="post" action="${action}" enctype="multipart/form-data">${ret}
+          <input type="hidden" name="requirement" value="${esc(i.key)}"><input type="hidden" name="booking_dog_id" value="${pet.id}">
+          <label class="upload-btn">${i.doc ? 'Replace' : 'Upload'}<span class="visually-hidden"> ${esc(i.label)} for ${esc(pet.name)}</span>
+            <input type="file" name="file" accept="${ACCEPT}" required onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()"></label>
+          <noscript><button type="submit">Send</button></noscript>
+          <span class="file-name">${i.doc ? `<a href="/documents/file/${i.doc.id}" target="_blank" rel="noopener">${esc(i.doc.original_name)}</a>` : '<span class="muted">No file yet</span>'}</span>
+        </form>
+        <div class="req-status">${statusBadge(i.status)}${i.status === 'rejected' && i.doc?.review_note ? `<div class="note">${esc(i.doc.review_note)}</div>` : ''}</div>
+      </li>`;
+    const lists = checklist(dogs, docs, direction).map(({ pet, items }) => `
+      <div class="card pet-docs"><h3>${esc(pet.name)}</h3><ul class="req-list">${items.map((i) => row(pet, i)).join('')}</ul></div>`).join('');
+    const intro = !dogs.length
+      ? '<p class="muted">There are no pets on this booking, so no documents are needed.</p>'
+      : direction === 'domestic'
+        ? '<p class="muted">This trip stays within one country, so no travel documents are needed. You can still send anything you would like us to see below.</p>'
+        : `<p class="muted">${{ to_eu: 'You are travelling from the UK to Spain or France.', eu_internal: 'You are travelling between Spain and France.' }[direction] || 'You are travelling from Spain or France to the UK.'}
+        For each item, tap Upload and choose a photo or scan of the proof, or take a photo with your phone. Your pet's passport often shows several items,
+        so the same page can count more than once. We check every document before the journey, and your boarding pass is issued once everything is approved.</p>`;
     const rows = docs.map((d) => `<tr>
         <td data-label="File" class="file"><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
-        <td data-label="Type">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</td><td data-label="Pet">${esc(dogName(d.booking_dog_id))}</td>
-        <td data-label="Expires">${esc(d.expires_on || '-')}</td><td data-label="Status">${badge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
-    return `<section class="ed-docs">
-      <h2>What we still need</h2>
-      ${!dogs.length
-        ? '<p class="muted">There are no pets on this booking, so no documents are needed.</p>'
-        : direction === 'domestic'
-        ? '<p class="muted">This trip stays within one country, so no travel documents are needed. You can still upload anything you would like us to see, such as a vet letter.</p>'
-        : `<p class="muted">${{ to_eu: 'You are travelling from the UK to Spain or France.', eu_internal: 'You are travelling between Spain and France.' }[direction] || 'You are travelling from Spain or France to the UK.'}
-        Because you are crossing borders, every pet needs the documents below. Your pet's passport or health certificate usually shows the
-        microchip and rabies vaccination too, so upload the pages that show them. Check the latest rules with your vet. We check every document before the journey,
-        and your boarding pass is issued only once they are all approved.</p>
-      <div class="grid">${lists}</div>`}
-      <h2>Upload a document</h2>
-      <form method="post" action="${bookingUrl(booking)}/upload" enctype="multipart/form-data" class="card">
-        ${safeReturn(returnTo) ? `<input type="hidden" name="returnTo" value="${esc(returnTo)}">` : ''}
-        <label>Document type<select name="doc_type" required>${options(DOC_TYPES)}</select></label>
-        ${dogs.length > 1 ? `<label>Which pet?<select name="booking_dog_id"><option value="">All pets on this booking</option>${dogs.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>`
-          : dogs.length === 1 ? `<input type="hidden" name="booking_dog_id" value="${dogs[0].id}">` : ''}
-        <label>Expiry / valid-until date (if shown)<input type="date" name="expires_on"></label>
-        <label>Note for Andrew<input name="customer_note" maxlength="500"></label>
-        <label>File (PDF, JPG, PNG or HEIC, up to 10 MB)<input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.heic,application/pdf,image/jpeg,image/png,image/heic"></label>
-        <button type="submit">Upload</button>
-      </form>
-      <h2>Uploaded</h2>
-      ${docs.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>File</th><th>Type</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
-        : '<p class="muted">Nothing uploaded yet.</p>'}
+        <td data-label="Type">${esc(docLabel(d))}</td><td data-label="Pet">${esc(dogName(d.booking_dog_id))}</td>
+        <td data-label="Status">${statusBadge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
+    return `<section class="ed-docs" id="ed-docs">
+      <h2>Pet documents</h2>
+      ${intro}
+      ${dogs.length && direction !== 'domestic' ? lists : ''}
+      <details class="card extra-upload"${dogs.length && direction !== 'domestic' ? '' : ' open'}><summary>Send something else (vet letter, other vaccinations)</summary>
+        <form method="post" action="${action}" enctype="multipart/form-data">${ret}
+          <label>What is it?<select name="doc_type" required>${options(EXTRA_TYPES)}</select></label>
+          ${dogs.length > 1 ? `<label>Which pet?<select name="booking_dog_id"><option value="">All pets on this booking</option>${dogs.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>`
+            : dogs.length === 1 ? `<input type="hidden" name="booking_dog_id" value="${dogs[0].id}">` : ''}
+          <label>Note for Andrew<input name="customer_note" maxlength="500"></label>
+          <label>File (PDF or photo, up to 10 MB)<input type="file" name="file" required accept="${ACCEPT}"></label>
+          <button type="submit">Send</button>
+        </form>
+      </details>
+      ${docs.length ? `<details class="all-uploads"><summary>All files you've sent (${docs.length})</summary>
+        <div class="table-wrap"><table class="stack"><thead><tr><th>File</th><th>Type</th><th>Pet</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></details>` : ''}
       </section>`;
   }
 
@@ -266,12 +287,20 @@ module.exports = function createEnquiriesDocsRouter({
   function handleUpload(booking, req, res) {
     const b = req.body || {};
     const errs = [];
-    const docType = trim(b.doc_type, 40);
     const expires = trim(b.expires_on, 10);
     const dogId = b.booking_dog_id ? Number(b.booking_dog_id) : null;
     const dogs = q.dogs.all(booking.id);
+    const pet = dogs.find((d) => d.id === dogId);
+    if (dogId !== null && !pet) errs.push('Please choose a pet on this booking.');
+    // Uploaded from a checklist row: the row decides the document type.
+    let docType = trim(b.doc_type, 40);
+    let requirementKey = null;
+    if (b.requirement) {
+      const r = pet && requirementsFor(travelDirection(booking), pet.species).find((x) => x.key === b.requirement);
+      if (!r) errs.push('That document is not needed for this pet.');
+      else { requirementKey = r.key; docType = r.accepts[0]; }
+    }
     if (!DOC_TYPES[docType]) errs.push('Please choose a document type.');
-    if (dogId !== null && !dogs.some((d) => d.id === dogId)) errs.push('Please choose a pet on this booking.');
     if (expires && !DATE_RE.test(expires)) errs.push('Please enter the expiry date as YYYY-MM-DD.');
     else if (expires && expires < today()) errs.push('That document has already expired. Please upload a current one.');
     const file = req.file;
@@ -285,12 +314,14 @@ module.exports = function createEnquiriesDocsRouter({
     fs.writeFileSync(path.join(uploadDir, stored), file.buffer, { mode: 0o600 });
     const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
     const original = path.basename(file.originalname || 'document').replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'document';
-    const r = q.insertDoc.run(booking.id, dogId, docType, original, stored, mime, file.size, sha, expires || null, trim(b.customer_note, 500) || null);
+    const r = q.insertDoc.run(booking.id, dogId, docType, original, stored, mime, file.size, sha, expires || null, trim(b.customer_note, 500) || null, requirementKey);
     const id = Number(r.lastInsertRowid);
     q.event.run(id, `customer:${booking.customer_email}`, 'uploaded', null);
     notify('document.uploaded', { id, booking: booking.reference, type: docType });
     const back = safeReturn(b.returnTo);
-    res.redirect(303, back ? `${back}${back.includes('?') ? '&' : '?'}uploaded=1` : `${bookingUrl(booking)}?uploaded=1`);
+    const anchor = requirementKey ? `#req-${dogId}-${requirementKey}` : '#ed-docs';
+    const base = back ? back.split('#')[0] : bookingUrl(booking);
+    res.redirect(303, `${base}${base.includes('?') ? '&' : '?'}uploaded=1${anchor}`);
   }
 
   function sendFile(res, doc) {
@@ -348,7 +379,7 @@ module.exports = function createEnquiriesDocsRouter({
     res.set('Cache-Control', 'no-store').send(page('Documents', `
       <h1>Pet documents</h1>${STATUS_TABS('/admin/documents', status, ['pending', 'approved', 'rejected', 'all'])}
       ${rows.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>Type</th><th>Uploaded</th><th>Booking</th><th>Customer</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>
-      ${rows.map((d) => `<tr><td data-label="Type" class="primary"><a href="/admin/documents/${d.id}">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</a></td>
+      ${rows.map((d) => `<tr><td data-label="Type" class="primary"><a href="/admin/documents/${d.id}">${esc(docLabel(d))}</a></td>
         <td data-label="Uploaded">${esc(d.uploaded_at)}</td><td data-label="Booking">${esc(d.reference)}</td><td data-label="Customer">${esc(d.customer_name)}</td><td data-label="Pet">${esc(d.dog_name || 'All')}</td>
         <td data-label="Expires" class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '-')}</td><td data-label="Status">${badge(d.status)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Nothing here.</p>'}`, { admin: true }));
@@ -367,7 +398,7 @@ module.exports = function createEnquiriesDocsRouter({
     const expired = d.expires_on && d.expires_on < today();
     res.set('Cache-Control', 'no-store').send(page('Review document', `
       <p><a href="/admin/documents">&larr; All pending</a></p>
-      <h1>${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)} ${badge(d.status)}</h1>
+      <h1>${esc(docLabel(d))} ${badge(d.status)}</h1>
       <dl class="meta">
         <dt>Booking</dt><dd>${esc(d.reference)} · ${esc(d.customer_name)} · <a href="mailto:${esc(d.customer_email)}">${esc(d.customer_email)}</a></dd>
         <dt>Pet</dt><dd>${esc(d.dog_name || 'All pets on booking')}</dd>

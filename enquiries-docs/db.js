@@ -55,6 +55,9 @@ function migrate(db) {
   // Added after the first release: upgrade existing databases in place.
   const cols = db.prepare(`SELECT name FROM pragma_table_info('enquiries')`).all().map((c) => c.name);
   if (!cols.includes('pet_species')) db.exec('ALTER TABLE enquiries ADD COLUMN pet_species TEXT');
+  // Which checklist row an upload was made for (null for older or general uploads).
+  const docCols = db.prepare(`SELECT name FROM pragma_table_info('pet_documents')`).all().map((c) => c.name);
+  if (!docCols.includes('requirement_key')) db.exec('ALTER TABLE pet_documents ADD COLUMN requirement_key TEXT');
 }
 
 module.exports = { migrate };

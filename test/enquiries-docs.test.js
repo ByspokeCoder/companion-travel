@@ -24,6 +24,11 @@ function setup({ travelDirection, currentBookings } = {}) {
 
 const post = (url, body, cookie) => fetch(url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie && { cookie }) }, body: new URLSearchParams(body) });
 const cookieOf = (res) => res.headers.get('set-cookie').split(';')[0];
+// Status of one checklist row ('missing', 'pending', ...) within a pet's section.
+const rowStatus = (section, label) => {
+  const row = section.split('<li class="req-row"').find((r) => r.includes(`<strong>${label}</strong>`));
+  return row && row.match(/class="badge (\w+)"/)[1];
+};
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
 
 async function uploadDoc(base, cookie, fields, buf = PDF, name = 'rabies.pdf', ref = 'CT-ABC123') {
@@ -143,15 +148,15 @@ test('checklist follows travel direction; a pet passport covers several items', 
     const checklistOf = async (env) => {
       const c = cookieOf(await post(`${env.base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
       const html = await (await fetch(`${env.base}/documents/booking`, { headers: { cookie: c } })).text();
-      return { c, html: html.split('<h2>Upload a document</h2>')[0] };
+      return { c, html: html.split('<details class="card extra-upload"')[0] };
     };
     let { c, html } = await checklistOf(toGb);
-    assert.match(html, /Spain or France to the UK/); assert.match(html, /Tapeworm treatment<small/);
-    assert.match(html, /EU pet passport or Animal Health Certificate<small/); assert.match(html, /Rabies vaccination<small[^<]*21 days[^<]*3 years/);
-    assert.match(html, /Signed declaration<small[^<]*not for sale/); assert.doesNotMatch(html, /48 hours/);
+    assert.match(html, /Spain or France to the UK/); assert.match(html, /Tapeworm treatment<\/strong>/);
+    assert.match(html, /EU pet passport or Animal Health Certificate<\/strong>/); assert.match(html, /Rabies vaccination<\/strong>[^]*?21 days[^]*?3 years/);
+    assert.match(html, /Signed declaration<\/strong>[^]*?not for sale/); assert.doesNotMatch(html, /48 hours/);
     ({ html } = await checklistOf(toEu));
     assert.match(html, /UK to Spain/); assert.doesNotMatch(html, /Tapeworm|Signed declaration|EU pet passport or/);
-    assert.match(html, /Animal Health Certificate \(AHC\)<small[^<]*10 days/);
+    assert.match(html, /Animal Health Certificate \(AHC\)<\/strong>[^]*?10 days/);
 
     // One EU passport upload for Biscuit satisfies passport, microchip and rabies; not tapeworm or the declaration.
     ({ c } = await checklistOf(toGb));
@@ -159,8 +164,8 @@ test('checklist follows travel direction; a pet passport covers several items', 
     ({ html } = await checklistOf(toGb));
     const biscuit = html.split('<h3>Biscuit</h3>')[1].split('</ul>')[0];
     assert.equal((biscuit.match(/badge pending/g) || []).length, 3);
-    assert.match(biscuit, /Signed declaration<small[^]*?badge missing/);
-    assert.match(biscuit, /Tapeworm treatment<small[^]*?badge missing/);
+    assert.equal(rowStatus(biscuit, 'Signed declaration'), 'missing');
+    assert.equal(rowStatus(biscuit, 'Tapeworm treatment'), 'missing');
     const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
     assert.doesNotMatch(pepper, /badge pending/);
     const eu = await setup({ travelDirection: () => 'eu_internal' });
@@ -168,7 +173,7 @@ test('checklist follows travel direction; a pet passport covers several items', 
       ({ html } = await checklistOf(eu));
       assert.match(html, /between Spain and France/);
       const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
-      assert.deepEqual([...pepper.matchAll(/<span>([^<]+)<small/g)].map((m) => m[1]), ['EU pet passport', 'Microchip', 'Rabies vaccination']);
+      assert.deepEqual([...pepper.matchAll(/<strong>([^<]+)<\/strong>/g)].map((m) => m[1]), ['EU pet passport', 'Microchip', 'Rabies vaccination']);
       assert.doesNotMatch(html, /Tapeworm|declaration|Animal Health Certificate/);
       // One passport upload covers everything for Spain <-> France; a separate rabies record does not.
       const c3 = cookieOf(await post(`${eu.base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
@@ -183,7 +188,7 @@ test('checklist follows travel direction; a pet passport covers several items', 
     try {
       ({ html } = await checklistOf(dom));
       assert.match(html, /no travel documents are needed/);
-      assert.doesNotMatch(html, /<ul class="checklist">/);
+      assert.doesNotMatch(html, /<ul class="req-list">/);
     } finally { dom.server.close(); }
   } finally { toGb.server.close(); toEu.server.close(); }
 });
@@ -312,9 +317,9 @@ test('My account: signed-in customers reach their bookings without reference + e
     // Upload from the account page returns there; an off-site returnTo is ignored.
     const fd = (ret) => { const f = new FormData(); f.append('doc_type', 'pet_passport'); f.append('returnTo', ret); f.append('file', new Blob([PDF]), 'p.pdf'); return f; };
     r = await fetch(`${base}/documents/booking/CT-ABC123/upload`, { method: 'POST', redirect: 'manual', headers: as('1'), body: fd('/account/bookings/CT-ABC123') });
-    assert.equal(r.headers.get('location'), '/account/bookings/CT-ABC123?uploaded=1');
+    assert.equal(r.headers.get('location'), '/account/bookings/CT-ABC123?uploaded=1#ed-docs');
     r = await fetch(`${base}/documents/booking/CT-ABC123/upload`, { method: 'POST', redirect: 'manual', headers: as('1'), body: fd('//evil.example/x') });
-    assert.equal(r.headers.get('location'), '/documents/booking/CT-ABC123?uploaded=1');
+    assert.equal(r.headers.get('location'), '/documents/booking/CT-ABC123?uploaded=1#ed-docs');
     r = await fetch(`${base}/documents/booking/CT-ZZZ999/upload`, { method: 'POST', redirect: 'manual', headers: as('1'), body: fd('/account') });
     assert.equal(r.headers.get('location'), '/documents');
     assert.equal(env.db.prepare('SELECT count(*) n FROM pet_documents WHERE booking_id = 2').get().n, 0);
@@ -339,4 +344,54 @@ test('renderDocumentsPanel gives the account page the checklist and an upload fo
     assert.doesNotMatch(router.renderDocumentsPanel(booking, { returnTo: 'https://evil.example' }), /returnTo/);
     assert.equal(router.documentsUrl(booking), '/documents/booking/CT-ABC123');
   } finally { env.server.close(); }
+});
+
+test('each checklist row has its own Upload button; the upload counts for that row', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT UNIQUE, customer_name TEXT, customer_email TEXT, status TEXT);
+    CREATE TABLE booking_dogs (id INTEGER PRIMARY KEY, booking_id INTEGER, name TEXT, species TEXT);
+    INSERT INTO bookings VALUES (1,'CT-ROW001','Al','al@example.com','paid');
+    INSERT INTO booking_dogs VALUES (1,1,'Rex','dog'),(2,1,'Mittens','cat');`);
+  const app = express();
+  app.use(createRouter({ db, uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ed-')), secret: 's', adminPassword: 'pw', travelDirection: () => 'to_gb', notify() {} }));
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const c = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-ROW001', email: 'al@example.com' }));
+    const pageHtml = async () => (await fetch(`${base}/documents/booking/CT-ROW001`, { headers: { cookie: c } })).text();
+    let html = await pageHtml();
+    assert.doesNotMatch(html.split('<details')[0], /name="doc_type"/); // no type dropdown in the checklist
+    const rex = () => html.split('<h3>Rex</h3>')[1].split('</ul>')[0];
+    assert.equal((rex().match(/class="upload-btn">Upload/g) || []).length, 5);
+    assert.match(rex(), /Upload a photo or scan of the microchip record/);
+    assert.match(rex(), /accept="[^"]*image\/\*/); assert.doesNotMatch(rex(), /capture=/);
+    assert.equal(rowStatus(rex(), 'Microchip'), 'missing'); assert.match(rex(), /No file yet/); assert.match(rex(), />Needed</);
+
+    const rowUpload = (requirement, pet, name = 'chip.jpg') => {
+      const f = new FormData(); f.append('requirement', requirement); f.append('booking_dog_id', String(pet));
+      f.append('file', new Blob([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0])]), name);
+      return fetch(`${base}/documents/booking/CT-ROW001/upload`, { method: 'POST', redirect: 'manual', headers: { cookie: c }, body: f });
+    };
+    let r = await rowUpload('microchip', 1);
+    assert.equal(r.status, 303); assert.equal(r.headers.get('location'), '/documents/booking/CT-ROW001?uploaded=1#req-1-microchip');
+    const doc = db.prepare('SELECT * FROM pet_documents').get();
+    assert.equal(doc.requirement_key, 'microchip'); assert.equal(doc.doc_type, 'microchip_record'); assert.equal(doc.booking_dog_id, 1);
+    html = await pageHtml();
+    assert.equal(rowStatus(rex(), 'Microchip'), 'pending'); assert.match(rex(), />Pending review</); assert.match(rex(), /chip\.jpg/);
+    assert.match(rex().split('<li class="req-row"').find((x) => x.includes('<strong>Microchip</strong>')), />Replace</);
+    assert.equal(rowStatus(rex(), 'Rabies vaccination'), 'missing'); // a microchip record only counts for its row
+    assert.equal(rowStatus(html.split('<h3>Mittens</h3>')[1], 'Microchip'), 'missing'); // and only for that pet
+
+    // Rows the pet doesn't need, unknown rows and other pets are refused.
+    assert.equal((await rowUpload('tapeworm', 2)).status, 400); // cats don't need tapeworm
+    assert.equal((await rowUpload('nonsense', 1)).status, 400);
+    assert.equal((await rowUpload('microchip', 99)).status, 400);
+
+    // Admin sees which row the upload was for.
+    const admin = cookieOf(await post(`${base}/admin/login`, { password: 'pw' }));
+    assert.match(await (await fetch(`${base}/admin/documents`, { headers: { cookie: admin } })).text(), />Microchip</);
+    await post(`${base}/admin/documents/${doc.id}/review`, { decision: 'rejected', review_note: 'Number not readable' }, admin);
+    html = await pageHtml();
+    assert.match(rex(), />Please re-upload</); assert.match(rex(), /Number not readable/);
+  } finally { server.close(); }
 });

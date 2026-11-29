@@ -66,3 +66,25 @@
   .ed form.inline > * { flex:1 1 100% }
 }
 .ed .booking-list { list-style:none; padding:0; display:grid; gap:10px } .ed .booking-list a.card { display:block; margin:0; text-decoration:none; color:var(--ink) }
+
+/* Pet documents: one row per requirement (what / upload + file / status) */
+.ed .pet-docs h3 { margin:0 0 4px }
+.ed .req-list { list-style:none; margin:0; padding:0 }
+.ed .req-row { scroll-margin-top:90px; display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1.2fr) 9.5rem; gap:8px 16px; align-items:center; padding:14px 0; border-top:1px solid var(--line) }
+.ed .req-row:target { background:#FFF8E6; margin:0 -12px; padding-inline:12px; border-radius:10px }
+.ed .req-what strong { display:block; color:var(--ink) }
+.ed .req-what small { display:block; font-size:.85rem; margin-top:2px } .ed .req-what .proof { color:var(--text) } .ed .req-what .hint { color:var(--muted) }
+.ed .req-upload { display:flex; align-items:center; gap:10px; margin:0; min-width:0 }
+.ed .upload-btn { position:relative; display:inline-flex; align-items:center; justify-content:center; flex:none; margin:0; min-height:44px; padding:10px 20px; border-radius:999px; background:var(--ink); color:#fff; font-weight:600; cursor:pointer }
+.ed .upload-btn:hover { background:var(--ink-2) }
+.ed .upload-btn:focus-within { outline:3px solid var(--accent); outline-offset:2px }
+.ed .upload-btn input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; margin:0; padding:0; border:0 }
+.ed .file-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.9rem }
+.ed .req-status { text-align:right } .ed .req-status .badge, .ed .all-uploads .badge { text-transform:none } .ed .req-status .note { text-align:right; max-width:220px }
+.ed .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap }
+.ed details.card > summary, .ed details.all-uploads > summary { cursor:pointer; font-weight:600; color:var(--ink) }
+.ed details.extra-upload form { margin-top:14px } .ed details.all-uploads { margin:16px 0 }
+@media (max-width: 640px) {
+  .ed .req-row { grid-template-columns:1fr auto; grid-template-areas:"what status" "upload upload" }
+  .ed .req-what { grid-area:what } .ed .req-status { grid-area:status; align-self:start } .ed .req-upload { grid-area:upload }
+}

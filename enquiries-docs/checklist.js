@@ -16,9 +16,11 @@ function checklist(pets, docs, direction) {
   return pets.map((pet) => ({
     pet,
     items: requirementsFor(direction, pet.species).map((r) => {
-      const best = docs.filter((d) => r.accepts.includes(d.doc_type) && (d.booking_dog_id == null || d.booking_dog_id === pet.id))
-        .sort((a, b) => (RANK[b.status] || 0) - (RANK[a.status] || 0))[0];
-      return { key: r.key, label: r.label, hint: r.hint, status: best ? best.status : 'missing' };
+      // Uploaded on this row, or a document type that covers it (a passport
+      // also covers microchip and rabies). Best status wins, newest first.
+      const best = docs.filter((d) => (d.requirement_key === r.key || r.accepts.includes(d.doc_type)) && (d.booking_dog_id == null || d.booking_dog_id === pet.id))
+        .sort((a, b) => (RANK[b.status] || 0) - (RANK[a.status] || 0) || b.id - a.id)[0];
+      return { key: r.key, label: r.label, hint: r.hint, proof: r.proof, status: best ? best.status : 'missing', doc: best || null };
     }),
   }));
 }
