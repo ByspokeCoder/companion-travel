@@ -147,17 +147,19 @@ test('checklist follows travel direction; a pet passport covers several items', 
     };
     let { c, html } = await checklistOf(toGb);
     assert.match(html, /Spain to the UK/); assert.match(html, /Tapeworm treatment<small/);
-    assert.match(html, /Pet passport<small/); assert.match(html, /Rabies vaccination<small/); assert.match(html, /Vet health certificate<small[^<]*48 hours/);
+    assert.match(html, /EU pet passport or Animal Health Certificate<small/); assert.match(html, /Rabies vaccination<small[^<]*21 days[^<]*3 years/);
+    assert.match(html, /Signed declaration<small[^<]*not for sale/); assert.doesNotMatch(html, /48 hours/);
     ({ html } = await checklistOf(toEu));
-    assert.match(html, /UK to Spain/); assert.doesNotMatch(html, /Tapeworm/);
+    assert.match(html, /UK to Spain/); assert.doesNotMatch(html, /Tapeworm|Signed declaration|EU pet passport or/);
+    assert.match(html, /Animal Health Certificate \(AHC\)<small[^<]*10 days/);
 
-    // One EU passport upload for Biscuit satisfies travel document, microchip, rabies and vaccinations, not tapeworm.
+    // One EU passport upload for Biscuit satisfies passport, microchip and rabies; not tapeworm or the declaration.
     ({ c } = await checklistOf(toGb));
     assert.equal((await uploadDoc(toGb.base, c, { doc_type: 'pet_passport', booking_dog_id: '1' })).status, 303);
     ({ html } = await checklistOf(toGb));
     const biscuit = html.split('<h3>Biscuit</h3>')[1].split('</ul>')[0];
     assert.equal((biscuit.match(/badge pending/g) || []).length, 3);
-    assert.match(biscuit, /Vet health certificate<small[^]*?badge missing/);
+    assert.match(biscuit, /Signed declaration<small[^]*?badge missing/);
     assert.match(biscuit, /Tapeworm treatment<small[^]*?badge missing/);
     const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
     assert.doesNotMatch(pepper, /badge pending/);
@@ -204,7 +206,7 @@ test('cats skip the dog-only tapeworm rule and get cat vaccination wording', asy
     const rex = html.split('<h3>Rex</h3>')[1].split('</ul>')[0];
     const mittens = html.split('<h3>Mittens</h3>')[1].split('</ul>')[0];
     assert.match(rex, /Tapeworm/);
-    assert.doesNotMatch(mittens, /Tapeworm/); assert.match(mittens, /Vet health certificate/);
+    assert.doesNotMatch(mittens, /Tapeworm/); assert.match(mittens, /Signed declaration/);
     assert.match(mittens, /Rabies vaccination/);
     assert.doesNotMatch(html, /your dog/i);
   } finally { server.close(); }
@@ -238,11 +240,11 @@ test('documentStatus clears a booking only when every pet has every document app
     const status = (dir) => createRouter({ db, uploadDir: env.uploadDir, secret: 's', travelDirection: () => dir, notify() {} }).documentStatus(booking);
     let st = status('to_gb');
     assert.equal(st.cleared, false);
-    assert.equal(st.outstanding.length, 10); // 2 dogs x (microchip, rabies, passport, health certificate, tapeworm)
+    assert.equal(st.outstanding.length, 10); // 2 dogs x (microchip, rabies, passport or AHC, tapeworm, declaration)
     assert.equal(status('domestic').cleared, true);
 
     const c = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
-    for (const t of ['pet_passport', 'fit_to_travel', 'tapeworm_treatment']) assert.equal((await uploadDoc(base, c, { doc_type: t })).status, 303);
+    for (const t of ['pet_passport', 'declaration', 'tapeworm_treatment']) assert.equal((await uploadDoc(base, c, { doc_type: t })).status, 303);
     st = status('to_gb');
     assert.equal(st.cleared, false); assert.ok(st.outstanding.every((o) => o.status === 'pending'));
 
@@ -254,7 +256,8 @@ test('documentStatus clears a booking only when every pet has every document app
     st = status('to_gb');
     assert.equal(st.cleared, false);
     assert.deepEqual(st.outstanding.map((o) => [o.pet, o.label, o.status]), [['Biscuit', 'Tapeworm treatment', 'rejected'], ['Pepper', 'Tapeworm treatment', 'rejected']]);
-    assert.equal(status('to_eu').cleared, true); // tapeworm only applies entering the UK
+    // Leaving the UK needs an AHC; a passport doesn't count for that.
+    assert.deepEqual(status('to_eu').outstanding.map((o) => o.label), ['Animal Health Certificate (AHC)', 'Animal Health Certificate (AHC)']);
     await post(`${base}/admin/documents/${ids[2]}/review`, { decision: 'approved' }, admin);
     assert.equal(status('to_gb').cleared, true);
 

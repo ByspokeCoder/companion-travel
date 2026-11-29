@@ -31,7 +31,7 @@ The router exposes `router.requireAdmin` so other modules can share the same adm
 - Every upload, view by admin, approval and rejection is logged in `pet_document_events`.
 
 ## Assumptions to confirm with Andrew
-- Required documents (see `config.js`) follow Andrew's "How it works" wording: when departure and destination are in different countries, every pet needs a microchip, rabies vaccination, pet passport (or AHC for pets living in GB) and a vet health certificate under 48 hours old; dogs entering the UK also need tapeworm treatment 1 to 5 days before arrival. Trips within one country need none.
+- Required documents (see `config.js`), as set by Andrew. Into the UK: microchip, rabies vaccination (21 days to 3 years old), EU pet passport or AHC, tapeworm treatment for dogs 1 to 5 days before arrival, and a signed not-for-sale / fit-to-travel declaration. UK to Spain or France: microchip, rabies vaccination, and an AHC from an official UK vet issued no more than 10 days before entering the EU. Trips within one country, or bookings without pets, need none.
 - Boarding passes: `router.documentStatus(booking)` returns `{ cleared, outstanding }`; a booking is cleared only when every requirement for every pet has an approved document.
 - Local disk storage. On a host without a persistent disk, switch to private object storage (e.g. S3 or Cloudflare R2).
 - Email notifications are a stub (`notify` option logs to console) until an email provider is chosen.

@@ -1,45 +1,53 @@
 // Document rules for the Malaga <-> Maidstone coach route (Spain, France,
 // Great Britain).
-// Rules come from Andrew's "How it works" wording (2026-11-29): when departure
-// and destination are in different countries every pet needs a microchip, a
-// rabies vaccination, a pet passport and a vet health certificate issued less
-// than 48 hours before departure; dogs entering the UK also need tapeworm
-// treatment 1 to 5 days before arrival. All must be approved before a
-// boarding pass is issued. Trips within one country need no documents.
+// Rules set by Andrew (2026-11-29). Trips within one country need none.
+//
+// Spain or France -> UK (Great Britain)
+//   microchip (before rabies vaccination); valid rabies vaccination (at least
+//   21 days before entry, no more than 3 years old); EU pet passport or AHC;
+//   dogs: tapeworm treatment 1 to 5 days before arrival; signed declaration
+//   that the pet is not for sale and is fit to travel (form from the host).
+// UK (Great Britain) -> Spain or France
+//   microchip; valid rabies vaccination; AHC from an official UK vet issued
+//   no more than 10 days before the pet enters the EU.
+// All must be approved before a boarding pass is issued.
 
 // Document types a customer can upload.
 const DOC_TYPES = {
-  pet_passport:       { label: 'Pet passport' },
+  pet_passport:       { label: 'EU pet passport' },
   health_certificate: { label: 'Animal Health Certificate (AHC)' },
-  fit_to_travel:      { label: 'Vet health certificate (fit to travel, under 48 hours old)' },
   rabies_vaccination: { label: 'Rabies vaccination record' },
   microchip_record:   { label: 'Microchip record' },
   tapeworm_treatment: { label: 'Tapeworm treatment (vet-signed passport page or certificate entry)' },
+  declaration:        { label: 'Signed declaration: not for sale and fit to travel' },
   vaccination_record: { label: 'Other vaccinations' },
   vet_letter:         { label: 'Vet letter (medical condition or medication)' },
   other:              { label: 'Other supporting document' },
 };
 
 // What each animal needs. A requirement is met by any of its `accepts` types,
-// because a pet passport also records the microchip and rabies vaccination.
-//   directions: 'to_gb' (Spain to UK), 'to_eu' (UK to Spain); 'domestic' needs none.
-const INTERNATIONAL = ['to_gb', 'to_eu'];
+// because a passport or AHC also records the microchip and rabies vaccination.
+//   directions: 'to_gb' (into the UK), 'to_eu' (UK to Spain or France)
+const BOTH = ['to_gb', 'to_eu'];
 const REQUIREMENTS = [
-  { key: 'microchip', label: 'Microchip',
-    accepts: ['microchip_record', 'pet_passport', 'health_certificate'], directions: INTERNATIONAL,
-    hint: 'Your pet passport shows this, or upload the microchip record.' },
-  { key: 'rabies', label: 'Rabies vaccination',
-    accepts: ['rabies_vaccination', 'pet_passport'], directions: INTERNATIONAL,
-    hint: 'Usually given at least 21 days before travel. Your pet passport may already show it.' },
-  { key: 'passport', label: 'Pet passport',
-    accepts: ['pet_passport', 'health_certificate'], directions: INTERNATIONAL,
-    hint: 'Pets that live in Great Britain can use an Animal Health Certificate instead.' },
-  { key: 'fit_to_travel', label: 'Vet health certificate',
-    accepts: ['fit_to_travel'], directions: INTERNATIONAL,
-    hint: 'Issued by a vet less than 48 hours before departure.' },
-  { key: 'tapeworm', label: 'Tapeworm treatment',
-    accepts: ['tapeworm_treatment'], directions: ['to_gb'], species: ['dog'],
-    hint: 'Dogs entering the UK only. A vet must give and record it 1 to 5 days before arrival.' },
+  { key: 'microchip', label: 'Microchip', directions: BOTH,
+    accepts: ['microchip_record', 'pet_passport', 'health_certificate'],
+    hint: 'Implanted before the rabies vaccination. Your passport or AHC shows it.' },
+  { key: 'rabies', label: 'Rabies vaccination', directions: BOTH,
+    accepts: ['rabies_vaccination', 'pet_passport', 'health_certificate'],
+    hint: 'Given at least 21 days before entry, and no more than 3 years ago.' },
+  { key: 'passport_or_ahc', label: 'EU pet passport or Animal Health Certificate', directions: ['to_gb'],
+    accepts: ['pet_passport', 'health_certificate'],
+    hint: 'Upload the photo, microchip and rabies pages of the passport.' },
+  { key: 'ahc', label: 'Animal Health Certificate (AHC)', directions: ['to_eu'],
+    accepts: ['health_certificate'],
+    hint: 'From an official UK vet, issued no more than 10 days before your pet enters the EU.' },
+  { key: 'tapeworm', label: 'Tapeworm treatment', directions: ['to_gb'], species: ['dog'],
+    accepts: ['tapeworm_treatment'],
+    hint: 'Dogs only. A vet must give and record it 1 to 5 days before arrival in the UK.' },
+  { key: 'declaration', label: 'Signed declaration', directions: ['to_gb'],
+    accepts: ['declaration'],
+    hint: 'Confirms your pet is not for sale and is fit to travel. Your host will give you the form.' },
 ];
 
 // species: 'dog', 'cat' or anything else; unknown is treated as a dog, the
