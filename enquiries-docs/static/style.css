@@ -1,31 +1,68 @@
-:root { --bg:#FBF7F0; --fg:#22302E; --muted:#5E6B69; --card:#fff; --line:#E4DDD0; --accent:#123F3A; --accent-fg:#fff;
-  --ok:#1d7a3a; --ok-bg:#e6f4ea; --warn:#8a5a00; --warn-bg:#fff4d6; --bad:#a3261b; --bad-bg:#fde8e6; }
-@media (prefers-color-scheme: dark) { :root { --bg:#141a1c; --fg:#e8ecec; --muted:#9aa8ac; --card:#1d2528; --line:#2e393d; --accent:#4fb3ab; --accent-fg:#0d1314;
-  --ok:#7fd69a; --ok-bg:#16301f; --warn:#f0c46a; --warn-bg:#33290f; --bad:#f29a90; --bad-bg:#3a1a17; } }
-* { box-sizing:border-box } body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif }
-h1,h2,h3,.brand { font-family:Fraunces,Georgia,serif; font-weight:700 }
-.top { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; padding:14px 16px; border-bottom:1px solid var(--line); background:var(--card) }
-.top nav { display:flex; gap:16px; align-items:center } .top form { margin:0 } .brand { font-weight:700; color:var(--fg); text-decoration:none }
-a { color:var(--accent) } main { max-width:960px; margin:0 auto; padding:24px 16px 64px }
-h1 { font-size:1.75rem; margin:0 0 8px } h2 { margin-top:32px } .lead { color:var(--muted); font-size:1.1rem } .muted { color:var(--muted) }
-.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin:12px 0 } .narrow { max-width:420px }
-fieldset { border:0; padding:0; margin:0 0 12px; display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)) } legend { font-weight:600; margin-bottom:6px }
-label { display:block; font-weight:500; margin-bottom:10px } input,select,textarea { display:block; width:100%; margin-top:4px; padding:9px 10px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:6px }
-button { font:inherit; font-weight:600; padding:10px 22px; border:0; border-radius:999px; background:var(--accent); color:var(--accent-fg); cursor:pointer }
-button.danger { background:var(--bad); color:#fff } button.link { background:none; color:var(--accent); padding:0; font-weight:500; text-decoration:underline }
-.buttons { display:flex; gap:10px } .hp { position:absolute; left:-9999px }
-.alert { padding:12px 14px; border-radius:8px; margin:12px 0 } .alert ul { margin:0; padding-left:18px } .error { background:var(--bad-bg); color:var(--bad) } .ok { background:var(--ok-bg); color:var(--ok) }
-.badge { display:inline-block; font-size:.8rem; font-weight:600; padding:2px 8px; border-radius:99px; text-transform:capitalize; background:var(--line); color:var(--fg); white-space:nowrap }
-.badge.approved,.badge.closed { background:var(--ok-bg); color:var(--ok) } .badge.pending,.badge.new,.badge.in_progress { background:var(--warn-bg); color:var(--warn) }
-.badge.rejected,.badge.missing { background:var(--bad-bg); color:var(--bad) }
-.grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)) } .grid h3 { margin:0 0 8px }
-.checklist { list-style:none; margin:0; padding:0 } .checklist li { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:6px 0; border-top:1px solid var(--line) }
-.table-wrap { overflow-x:auto } table { width:100%; border-collapse:collapse; background:var(--card) } th,td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top }
-.note { font-size:.85rem; color:var(--muted); margin-top:4px } .expired { color:var(--bad); font-weight:600 }
-.row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px } .row h3 { margin:0 }
-.tabs { display:flex; gap:8px; margin:12px 0; flex-wrap:wrap } .tabs a { padding:6px 12px; border-radius:99px; border:1px solid var(--line); text-decoration:none; text-transform:capitalize } .tabs a[aria-current] { background:var(--accent); color:var(--accent-fg); border-color:var(--accent) }
-.meta { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px } .meta dt { font-weight:600 } .meta dd { margin:0; overflow-wrap:anywhere } .mono { font-family:ui-monospace,monospace; font-size:.8rem }
-.preview { width:100%; min-height:600px; border:1px solid var(--line); border-radius:8px; background:#fff; margin:16px 0 } img.preview { min-height:0; height:auto }
-.message { white-space:pre-wrap } form.inline { display:flex; flex-wrap:wrap; gap:8px; align-items:center } form.inline select,form.inline input { width:auto; flex:1; min-width:140px; margin:0 }
-.events { padding-left:18px; color:var(--muted); font-size:.9rem }
-.checklist .hint { display:block; font-size:.82rem; color:var(--muted); font-weight:400; margin-top:2px }
+/* Enquiry and document pages. Loaded after /css/site.css, whose tokens
+   (--ink, --paper, --line, --radius ...) and header/footer styles we reuse. */
+.ed { --fg:var(--text); --bg:var(--paper); --accent-fg:#fff; --ok:#1d7a3a; --ok-bg:#e6f4ea; --warn:#8a5a00; --warn-bg:#fff4d6; --bad:#a3261b; --bad-bg:#fde8e6; }
+.ed-main { max-width:960px; margin:0 auto; padding:32px 20px 64px; overflow-wrap:break-word }
+.ed-main h1 { font-size:clamp(1.6rem, 4.5vw, 2.4rem) } .ed-main h2 { font-size:clamp(1.3rem, 3vw, 1.7rem); margin-top:32px } .ed-main h3 { font-size:1.15rem }
+.ed .lead { color:var(--muted); font-size:1.1rem } .ed .muted { color:var(--muted) }
+.ed-main .card { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:20px; margin:12px 0 } .ed .narrow { max-width:440px }
+
+/* Admin header (admin pages don't use the marketing header) */
+.ed .top { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--card) }
+.ed .top nav { display:flex; flex-wrap:wrap; gap:16px; align-items:center } .ed .top nav a { padding:6px 0 } .ed .top form { margin:0 }
+.ed .brand { font-family:var(--heading); font-weight:700; color:var(--ink); text-decoration:none }
+
+/* Forms */
+.ed-main fieldset { border:0; padding:0; margin:0 0 12px; display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)) } .ed-main legend { font-weight:600; margin-bottom:6px; color:var(--ink) }
+.ed-main label { display:block; font-weight:500; margin-bottom:12px }
+.ed-main input, .ed-main select, .ed-main textarea { display:block; width:100%; margin-top:4px; padding:11px 12px; font:inherit; font-size:16px; color:var(--fg); background:var(--paper); border:1px solid var(--line); border-radius:8px }
+.ed-main input[type=file] { padding:9px }
+.ed button { font:inherit; font-weight:600; padding:12px 24px; border:0; border-radius:999px; background:var(--ink); color:var(--accent-fg); cursor:pointer; min-height:44px }
+.ed button.danger { background:var(--bad); color:#fff } .ed button.link { background:none; color:var(--ink-2); padding:0; min-height:0; font-weight:500; text-decoration:underline }
+.ed .buttons { display:flex; flex-wrap:wrap; gap:10px } .ed .hp { position:absolute; left:-9999px }
+.ed a.button-link { display:inline-block; padding:12px 24px; border-radius:999px; background:var(--ink); color:#fff; font-weight:600; text-decoration:none }
+
+/* Messages and badges */
+.ed .alert { padding:12px 14px; border-radius:8px; margin:12px 0 } .ed .alert ul { margin:0; padding-left:18px } .ed .error { background:var(--bad-bg); color:var(--bad) } .ed .ok { background:var(--ok-bg); color:var(--ok) }
+.ed .badge { display:inline-block; font-size:.8rem; font-weight:600; padding:2px 10px; border-radius:99px; text-transform:capitalize; background:var(--line); color:var(--fg); white-space:nowrap }
+.ed .badge.approved, .ed .badge.closed { background:var(--ok-bg); color:var(--ok) } .ed .badge.pending, .ed .badge.new, .ed .badge.in_progress { background:var(--warn-bg); color:var(--warn) }
+.ed .badge.rejected, .ed .badge.missing { background:var(--bad-bg); color:var(--bad) }
+
+/* Checklist */
+.ed .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)) } .ed .grid h3 { margin:0 0 8px }
+.ed .checklist { list-style:none; margin:0; padding:0 } .ed .checklist li { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:8px 0; border-top:1px solid var(--line) }
+.ed .checklist .hint { display:block; font-size:.82rem; color:var(--muted); font-weight:400; margin-top:2px }
+
+/* Tables (site.css gives tables a 640px min width; ours stack on phones instead) */
+.ed .table-wrap { overflow-x:auto }
+.ed table { width:100%; min-width:0; border-collapse:collapse; background:var(--card) }
+.ed th, .ed td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top }
+.ed th { font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); background:#F8F4EC }
+.ed .note { font-size:.85rem; color:var(--muted); margin-top:4px } .ed .expired { color:var(--bad); font-weight:600 }
+
+/* Admin bits */
+.ed .row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px } .ed .row h1, .ed .row h3 { margin:0 }
+.ed .tabs { display:flex; gap:8px; margin:12px 0; flex-wrap:wrap } .ed .tabs a { padding:8px 14px; border-radius:99px; border:1px solid var(--line); text-decoration:none; text-transform:capitalize; color:var(--ink) }
+.ed .tabs a[aria-current] { background:var(--ink); color:#fff; border-color:var(--ink) }
+.ed .meta { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px } .ed .meta dt { font-weight:600 } .ed .meta dd { margin:0; overflow-wrap:anywhere } .ed .mono { font-family:ui-monospace,monospace; font-size:.8rem }
+.ed .preview { width:100%; min-height:600px; border:1px solid var(--line); border-radius:8px; background:#fff; margin:16px 0 } .ed img.preview { min-height:0; height:auto }
+.ed .message { white-space:pre-wrap } .ed form.inline { display:flex; flex-wrap:wrap; gap:8px; align-items:center } .ed form.inline select, .ed form.inline input { width:auto; flex:1; min-width:140px; margin:0 }
+.ed .events { padding-left:18px; color:var(--muted); font-size:.9rem } .ed .events li { overflow-wrap:anywhere }
+.ed .nowrap { white-space:nowrap }
+
+/* Phones: tables become stacked cards, labels come from data-label. */
+@media (max-width: 640px) {
+  .ed-main { padding:24px 16px 48px }
+  .ed table.stack, .ed table.stack tbody, .ed table.stack tr, .ed table.stack td { display:block; width:100% }
+  .ed table.stack { background:none }
+  .ed table.stack thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0) }
+  .ed table.stack tr { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:10px 14px; margin-bottom:12px }
+  .ed table.stack td { display:flex; justify-content:space-between; gap:12px; border:0; padding:5px 0; text-align:right; overflow-wrap:anywhere }
+  .ed table.stack td::before { content:attr(data-label); font-weight:600; color:var(--muted); text-align:left; flex:none }
+  .ed table.stack td.primary, .ed table.stack td.file { display:block; text-align:left; font-weight:600; padding-bottom:8px; border-bottom:1px solid var(--line); margin-bottom:4px }
+  .ed table.stack td.primary::before, .ed table.stack td.file::before { content:none }
+  .ed .preview.pdf { display:none }
+  .ed .meta { grid-template-columns:1fr; gap:2px } .ed .meta dd { margin-bottom:8px }
+  .ed .buttons button, .ed-public form > button[type=submit] { flex:1; width:100% }
+  .ed form.inline > * { flex:1 1 100% }
+}
+.ed .booking-list { list-style:none; padding:0; display:grid; gap:10px } .ed .booking-list a.card { display:block; margin:0; text-decoration:none; color:var(--ink) }
