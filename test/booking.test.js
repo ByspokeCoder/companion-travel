@@ -295,6 +295,8 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   assert.match(text, /1 journey from Peñíscola to Maidstone/);
   assert.match(text, /8 stops/);
   assert.match(text, new RegExp(`/trips/${TRIP}\\?from=Pe%C3%B1%C3%ADscola&to=Maidstone`));
+  res = await me.get('/book?from=malaga&to=Peniscola');
+  assert.match(await res.text(), /1 journey from Malaga to Peñíscola/);
   res = await me.get('/book?from=Maidstone&to=Malaga');
   assert.match(await res.text(), /MAI-MAL-2027-06-08/);
   res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');

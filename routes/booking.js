@@ -246,7 +246,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   r.get('/book', (req, res) => {
     const trips = B.listOpenTrips(db);
     const stops = allStops(trips);
-    const q = { from: String(req.query.from || ''), to: String(req.query.to || ''), date: /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : '' };
+    // Match stop names without caring about accents or case ("Peniscola" finds "Peñíscola").
+    const canon = (v) => stops.find(s => itin.placeKey(s) === itin.placeKey(v)) || String(v || '');
+    const q = { from: canon(req.query.from), to: canon(req.query.to), date: /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : '' };
     const searched = q.from && q.to;
     const results = searched ? searchTrips(trips, q.from, q.to, q.date) : [];
     const firstDate = trips.length ? trips[0].depart_at.slice(0, 10) : '';
@@ -363,7 +365,8 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   r.get('/trips/:code', (req, res) => {
     const trip = B.getTripByCode(db, req.params.code);
     if (!trip || trip.status === 'cancelled') return res.status(404).send(layout({ title: 'Trip not found', body: html`<h1>Trip not found</h1><p><a href="/trips">See all trips</a></p>` }));
-    tripPage(req, res, trip, { values: { from_stop: req.query.from, to_stop: req.query.to } });
+    const canon = (v) => v && (B.boardingPoints(trip).find(p => itin.placeKey(p.location) === itin.placeKey(v)) || {}).location;
+    tripPage(req, res, trip, { values: { from_stop: canon(req.query.from), to_stop: canon(req.query.to) } });
   });
 
   r.post('/trips/:code/book', form, (req, res) => {
