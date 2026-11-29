@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" role="img" aria-labelledby="t d">
   <title id="t">Cut-away of the Companion Travel double-deck coach</title>
-  <desc id="d">Owners sit on the upper deck. Dogs travel below in a climate-controlled kennel area with a Kennel Host.</desc>
+  <desc id="d">Owners sit on the upper deck. Pets travel below in a climate-controlled kennel area with a Kennel Host.</desc>
   <rect x="0" y="300" width="640" height="40" fill="#E4DDD0"/>
   <rect x="30" y="30" width="580" height="260" rx="34" fill="#123F3A"/>
   <rect x="44" y="44" width="552" height="232" rx="24" fill="#FBF7F0"/>
@@ -24,7 +24,7 @@
     <rect x="270" y="190" width="88" height="66" rx="8"/><rect x="370" y="190" width="88" height="66" rx="8"/>
   </g>
   <g fill="#123F3A">
-    <!-- simple dogs -->
+    <!-- simple pets -->
     <g transform="translate(92 220)"><ellipse cx="22" cy="18" rx="22" ry="12"/><circle cx="44" cy="6" r="10"/><rect x="2" y="24" width="6" height="12"/><rect x="34" y="24" width="6" height="12"/></g>
     <g transform="translate(196 226) scale(.8)"><ellipse cx="22" cy="18" rx="22" ry="12"/><circle cx="44" cy="6" r="10"/><rect x="2" y="24" width="6" height="12"/><rect x="34" y="24" width="6" height="12"/></g>
     <g transform="translate(288 214) scale(1.15)"><ellipse cx="22" cy="18" rx="22" ry="12"/><circle cx="44" cy="6" r="10"/><rect x="2" y="24" width="6" height="12"/><rect x="34" y="24" width="6" height="12"/></g>
