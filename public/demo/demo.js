@@ -83,16 +83,17 @@
   }
   const BOTH = ['to_gb', 'to_eu'];
   // One row per requirement per pet; each upload is tagged with its row (`req`). An EU pet passport
-  // uploaded for the passport row also covers microchip and rabies. Same rules as enquiries-docs.
+  // uploaded for the passport row also covers microchip and rabies. Same rules and wording as
+  // enquiries-docs/config.js REQUIREMENTS (copied: GitHub Pages can't load it).
   const REQS = [
-    { key: 'eu_passport', label: 'EU pet passport', hint: 'Upload a photo or scan of the passport pages with your pet\'s details, microchip and rabies vaccination', dirs: ['eu_internal'], accepts: ['pet_passport'], type: 'pet_passport' },
-    { key: 'microchip', label: 'Microchip', hint: 'Upload a photo or scan of your pet\'s microchip record, or the passport page that shows it', dirs: BOTH.concat('eu_internal'), accepts: ['microchip_record', 'pet_passport', 'health_certificate'], type: 'microchip_record' },
-    { key: 'rabies_eu', label: 'Rabies vaccination', hint: 'Upload the vaccination record, or the passport page that shows it', dirs: ['eu_internal'], accepts: ['pet_passport'], type: 'pet_passport' },
-    { key: 'rabies', label: 'Rabies vaccination', hint: 'Upload the vaccination record, or the passport page that shows it', dirs: BOTH, accepts: ['rabies_vaccination', 'pet_passport', 'health_certificate'], type: 'rabies_vaccination' },
-    { key: 'passport_or_ahc', label: 'EU pet passport or Animal Health Certificate', hint: 'Upload the passport pages with your pet\'s details, or the full Animal Health Certificate', dirs: ['to_gb'], accepts: ['pet_passport', 'health_certificate'], type: 'pet_passport' },
-    { key: 'ahc', label: 'Animal Health Certificate (AHC)', hint: 'Upload every page of the certificate your vet issued', dirs: ['to_eu'], accepts: ['health_certificate'], type: 'health_certificate' },
-    { key: 'tapeworm', label: 'Tapeworm treatment', hint: 'Upload the vet\'s record of the treatment, given 1 to 5 days before arriving in the UK', dirs: ['to_gb'], species: ['dog'], accepts: ['tapeworm_treatment'], type: 'tapeworm_treatment' },
-    { key: 'declaration', label: 'Signed declaration', hint: 'Upload the signed declaration that your pet is not for sale and is fit to travel', dirs: ['to_gb'], accepts: ['declaration'], type: 'declaration' },
+    { key: 'eu_passport', label: 'EU pet passport', proof: 'Upload a photo of the passport pages showing your pet\'s details, microchip and rabies vaccination.', hint: 'Must be issued in an EU country.', dirs: ['eu_internal'], accepts: ['pet_passport'], type: 'pet_passport' },
+    { key: 'microchip', label: 'Microchip', proof: 'Upload a photo or scan of the microchip record, or the passport page that shows the microchip number.', hint: 'Implanted before the rabies vaccination. Your passport or AHC shows it.', dirs: BOTH.concat('eu_internal'), accepts: ['microchip_record', 'pet_passport', 'health_certificate'], type: 'microchip_record' },
+    { key: 'rabies_eu', label: 'Rabies vaccination', proof: 'Upload a photo of the passport page with the rabies vaccination.', hint: 'Valid, and recorded in the EU pet passport.', dirs: ['eu_internal'], accepts: ['pet_passport'], type: 'pet_passport' },
+    { key: 'rabies', label: 'Rabies vaccination', proof: 'Upload a photo or scan of the rabies vaccination record, or the passport page that shows it.', hint: 'Given at least 21 days before entry, and no more than 3 years ago.', dirs: BOTH, accepts: ['rabies_vaccination', 'pet_passport', 'health_certificate'], type: 'rabies_vaccination' },
+    { key: 'passport_or_ahc', label: 'EU pet passport or Animal Health Certificate', proof: 'Upload a photo of the passport\'s details pages, or a scan of the Animal Health Certificate.', hint: 'Pets that live in Great Britain use an Animal Health Certificate instead.', dirs: ['to_gb'], accepts: ['pet_passport', 'health_certificate'], type: 'pet_passport' },
+    { key: 'ahc', label: 'Animal Health Certificate (AHC)', proof: 'Upload a scan or photo of every page of the Animal Health Certificate.', hint: 'From an official UK vet, issued no more than 10 days before your pet enters the EU.', dirs: ['to_eu'], accepts: ['health_certificate'], type: 'health_certificate' },
+    { key: 'tapeworm', label: 'Tapeworm treatment', proof: 'Upload a photo of the vet-signed tapeworm entry in the passport or certificate.', hint: 'Dogs only. A vet must give and record it 1 to 5 days before arrival in the UK.', dirs: ['to_gb'], species: ['dog'], accepts: ['tapeworm_treatment'], type: 'tapeworm_treatment' },
+    { key: 'declaration', label: 'Signed declaration', proof: 'Upload a photo or scan of the signed declaration.', hint: 'Confirms your pet is not for sale and is fit to travel. Your host will give you the form.', dirs: ['to_gb'], accepts: ['declaration'], type: 'declaration' },
   ];
   const reqsFor = (dir, species) => REQS.filter((r) => r.dirs.includes(dir) && (!r.species || r.species.includes(species || 'dog')));
   const RANK = { approved: 3, pending: 2, rejected: 1 };
@@ -110,7 +111,7 @@
         const viaPassport = PASSPORT_COVERS.includes(r.key) ? forPet.filter((d) => d.req === 'eu_passport' && d.status === 'approved') : [];
         const best = own.concat(viaPassport).sort((x, y) => (RANK[y.status] || 0) - (RANK[x.status] || 0))[0];
         const latest = own[own.length - 1];
-        return { key: r.key, label: r.label, hint: r.hint, type: r.type, pet: pet.id, status: best ? best.status : 'missing',
+        return { key: r.key, label: r.label, proof: r.proof, hint: r.hint, type: r.type, pet: pet.id, status: best ? best.status : 'missing',
           file: latest ? latest.file : best ? 'Covered by the EU pet passport' : '', note: best && best.status === 'rejected' ? best.note || '' : '' };
       }),
     }));
@@ -575,7 +576,7 @@
       ${pets.length && st.lists[0] && st.lists[0].items.length ? `<div class="card"><h2>Pet documents</h2>
         <p>${st.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
         ${st.lists.map((l) => `<h3>${esc(l.pet.name)}</h3><ul class="doc-rows">${l.items.map((i) => `<li class="doc-row">
-          <div class="doc-what"><strong>${esc(i.label)}</strong><span class="hint">${esc(i.hint)}</span></div>
+          <div class="doc-what"><strong>${esc(i.label)}</strong><span class="doc-proof">${esc(i.proof)}</span><span class="hint">${esc(i.hint)}</span></div>
           <div class="doc-file">${i.status === 'approved' && !i.file ? '' : `<label class="btn btn-small${i.file ? ' btn-light' : ''}">${i.file && i.file !== 'Covered by the EU pet passport' ? 'Replace' : 'Upload'}<input type="file" class="doc-input" accept="image/*,application/pdf" data-req="${i.key}" data-type="${i.type}" data-pet="${i.pet}" hidden></label>`}
             <span class="doc-name">${i.file ? esc(i.file) : 'No file yet'}</span></div>
           <div class="doc-state"><span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${STATUS_LABEL[i.status]}</span>${i.note ? `<small class="doc-note">${esc(i.note)}</small>` : ''}</div>
