@@ -78,7 +78,17 @@ test('half journeys: joining or leaving at a midway stop', () => {
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Maidstone', to_stop: 'Malaga' })), /not a stop where you can join/);
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Clermont-Ferrand', to_stop: 'Peñíscola' })), /after your joining stop/);
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Paris' })), /not a stop/);
-  assert.deepEqual(B.boardingPoints(B.getTripByCode(db, TRIP)).map(p => p.location), ['Malaga', 'Peñíscola', 'Clermont-Ferrand', 'Maidstone']);
+  const pts = B.boardingPoints(B.getTripByCode(db, TRIP));
+  assert.deepEqual(pts.map(p => p.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peñíscola', 'Barcelona', 'Perpignan', 'La Canourgue', 'Clermont-Ferrand', 'Bourges', 'Versailles', 'Calais', 'Maidstone']);
+  // An overnight stop: arrive day 1 at 18:00, board again day 2 at 08:00
+  assert.deepEqual(pts[4], { location: 'Peñíscola', day: 2, time: '08:00', arriveDay: 1, arriveTime: '18:00' });
+  assert.deepEqual([pts[1].day, pts[1].time, pts[1].arriveTime], [1, '10:00', '10:00']);
+  // Any listed stop works, e.g. Valencia to Perpignan (Spain to France) as a half journey
+  const vp = B.createBooking(db, TRIP, one({ from_stop: 'Valencia', to_stop: 'Perpignan', passengers: [{ name: 'Vi', seat: '8D', dogs: [{ name: 'Mo', size: 'small', weight_kg: 5 }] }] }));
+  assert.equal(vp.journey, 'half');
+  assert.equal(vp.total_cents, 80000);
+  assert.equal(itin.legDirection(vp.trip, vp.from_stop, vp.to_stop), 'eu_internal');
+  assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Maidstone', to_stop: 'Malaga' })), /not a stop where you can join/);
 });
 
 test('first dog priced by weight; heavier dog counts as the first', () => {
@@ -284,7 +294,7 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
   assert.match(await res.text(), /No journeys found/);
   res = await me.get(`/trips/${TRIP}?from=Pe%C3%B1%C3%ADscola&to=Maidstone`);
-  assert.match(await res.text(), /<option value="Peñíscola" data-i="1" selected>/);
+  assert.match(await res.text(), /<option value="Peñíscola" data-i="4" selected>/);
 
   // Step 2: tickets and seats, creating an account on the way
   const form = { p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', p0_d0_weight_kg: '8',

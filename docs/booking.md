@@ -36,7 +36,7 @@ Admin uses the shared sign-in from `enquiries-docs/` (`/admin/login`). If that m
 | `DB_PATH`, `PORT`, `TRUST_PROXY` | | Hosting settings |
 
 ## Trips and itinerary
-The database starts with the real route, as two example trips: **Malaga to Maidstone** and **Maidstone to Malaga**. Each is 3 days, departing 08:00 each day, with animal welfare stops at 10:00 and 15:30, lunch at 12:30, and overnight stays at 18:00 in Peñíscola and Clermont-Ferrand. The return runs the same stops in reverse. Customers choose where they join and leave (Malaga, Peñíscola, Clermont-Ferrand or Maidstone); anything other than end to end is a half journey. Each trip's itinerary is shown on its trip page and on the boarding pass, and you can edit it in admin as plain text:
+The database starts with the real route, as two example trips: **Malaga to Maidstone** and **Maidstone to Malaga**. Each is 3 days, departing 08:00 each day, with animal welfare stops at 10:00 and 15:30, lunch at 12:30, and overnight stays at 18:00 in Peñíscola and Clermont-Ferrand. The return runs the same stops in reverse. Customers can join and leave at any stop on the itinerary; anything other than end to end is a half journey. Each trip's itinerary is shown on its trip page and on the boarding pass, and you can edit it in admin as plain text:
 
 ```
 Day 1
@@ -53,7 +53,7 @@ These follow the coach and routes pages. All the numbers are per-trip settings i
 - **Kennels:** assigned automatically. If a size is sold out, the pet gets the next size up at no extra cost.
 - **Per booking:** 1 to 6 passengers, up to 2 pets each.
 - **Prices (Andrew's revised list, in euros, per passenger):** full journey €500 for 1 person, €1,500 with a large animal (over 20 kg), €1,300 with a small animal (20 kg or under), and €600 for each extra pet. Half journey €250, €1,000, €800 and €300. An animal of exactly 20 kg is small. The with-a-pet fare covers one animal, priced by its weight. With two pets, the heavier one is priced as the first and the other as an extra pet. Pet weight is required at booking. Pets can be dogs, cats or other animals. Kennel size doesn't change the price. You can change all eight fares per trip in admin.
-- **Half journey:** joining or leaving at the start of a midway day (Peñíscola or Clermont-Ferrand on the current route). Any booking that isn't end to end counts as half. Seats and kennels are held for the whole trip either way, so they aren't resold for the other part yet.
+- **Joining and leaving:** at any stop on the journey planner (Andrew, 29 Nov 2026), from welfare and lunch stops to the overnight towns. An overnight town is one stop: you arrive there at 18:00, or board there the next morning at 08:00. Travelling end to end is a full journey; any shorter leg is a half journey (our rule, awaiting Andrew's confirmation). Seats and kennels are held for the whole trip either way, so they aren't resold for the rest of the route. The pet documents follow the leg: Spain to France needs only the EU pet passport rules, and same-country legs need none.
 - **Dates:** 1 June 2027 (launch) and the return on 8 June 2027 are placeholders.
 - **Overnight stays:** pet-friendly hotels in Peñíscola and Clermont-Ferrand, with your pet in your room. Shown on the itinerary and boarding pass. Whether the hotel is included in the fare is still to confirm; the booking does not book rooms.
 - **Times:** local times at each stop (Spain and France are one hour ahead of the UK).

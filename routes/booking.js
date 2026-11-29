@@ -270,7 +270,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           <div class="card trip-card">
             <div class="trip-route">${from.location} <span>→</span> ${to.location}</div>
             <div class="trip-title">${journey === 'full' ? 'Full journey' : 'Half journey'} on the ${t.origin} to ${t.destination} coach</div>
-            <div class="trip-meta">Departs ${dayDate(t, from.day)} at ${from.time} · arrives ${dayDate(t, to.day)} around ${to.time}</div>
+            <div class="trip-meta">Departs ${dayDate(t, from.day)} at ${from.time} · arrives ${dayDate(t, to.arriveDay)} around ${to.arriveTime}</div>
             <div class="trip-meta">From ${B.formatMoney(B.fares(t, journey).single)} per passenger, ${B.formatMoney(B.fares(t, journey).petSmall)} with a pet</div>
             <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} kennels left`}</div>
             ${map.available ? html`<a class="btn" href="/trips/${t.code}?from=${encodeURIComponent(from.location)}&to=${encodeURIComponent(to.location)}">Select</a>` : ''}
@@ -313,7 +313,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         })}</div>`;
       })()}
       <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
-        <p class="hint">A half journey joins or leaves at ${points.slice(1, -1).map(p => p.location).join(' or ')}.</p></section>
+        <p class="hint">You can join and leave at any stop on the journey planner. Travelling the whole way from ${points[0].location} to ${points[points.length - 1].location} is a full journey; anything shorter is a half journey.</p></section>
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-fares="${JSON.stringify({ full: B.fares(trip, 'full'), half: B.fares(trip, 'half') })}" data-stops="${points.length}">
           <fieldset class="card journey-pick">
@@ -323,7 +323,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
                 ${points.slice(0, -1).map((p, k) => html`<option value="${p.location}" data-i="${k}" ${(values.from_stop || points[0].location) === p.location ? raw('selected') : ''}>${p.location}, day ${p.day} at ${p.time}</option>`)}
               </select></label>
               <label>Leaving at<select name="to_stop" id="to_stop">
-                ${points.slice(1).map((p, k) => html`<option value="${p.location}" data-i="${k + 1}" ${(values.to_stop || points[points.length - 1].location) === p.location ? raw('selected') : ''}>${p.location}${p.arrival ? `, arriving day ${p.day} around ${p.time}` : `, day ${p.day} morning`}</option>`)}
+                ${points.slice(1).map((p, k) => html`<option value="${p.location}" data-i="${k + 1}" ${(values.to_stop || points[points.length - 1].location) === p.location ? raw('selected') : ''}>${p.location}, day ${p.arriveDay} around ${p.arriveTime}</option>`)}
               </select></label>
             </div>
             <p class="hint" id="journey-kind">Full journey</p>
