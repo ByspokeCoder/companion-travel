@@ -35,13 +35,26 @@ Admin uses the shared sign-in from `enquiries-docs/` (`/admin/login`). If that m
 | `SEED_DEMO_TRIPS` | true | Adds three example trips to an empty database |
 | `DB_PATH`, `PORT`, `TRUST_PROXY` | | Hosting settings |
 
+## Trips and itinerary
+The database starts with the real route, as two example trips: **Malaga to Maidstone** and **Maidstone to Malaga**. Each is 3 days, departing 08:00 each day, with animal welfare stops at 10:00 and 15:30, lunch at 12:30, and overnight stays at 18:00 in Peniscola and Clermont-Ferrand. The return runs the same stops in reverse. Each trip's itinerary is shown on its trip page and on the boarding pass, and you can edit it in admin as plain text:
+
+```
+Day 1
+08:00 | Depart | Malaga
+10:00-10:30 | Animal welfare stop | Almeria
+```
+
+Each trip also has a border crossing setting: `to_gb` for Spain to UK, `to_eu` for UK to Spain. This decides which pet documents the documents module asks for, and adds the UK tapeworm reminder.
+
 ## Assumptions to confirm
 These follow the coach and routes pages. All the numbers are per-trip settings in the admin.
 - **Coach layout:** owners on the upper deck, 8 rows of A B | C D (32 seats). Dogs on the lower deck in 16 kennels: 6 small, 6 medium, 4 large.
 - **Dog sizes:** small under 10 kg, medium 10 to 25 kg, large over 25 kg. The form suggests a size from the weight.
 - **Kennels:** assigned automatically. If a size is sold out, the dog gets the next size up at its own size's price.
 - **Per booking:** 1 to 6 passengers, up to 2 dogs each.
-- **Prices:** seat fare plus a kennel fare by size, one way. The seed trips use the "from" prices on the routes page; medium and large kennel prices are guesses. Return fares (10% off) are not built yet.
+- **Dates and prices:** the trip dates (1 and 8 March 2027) and fares (seat £395, kennels £195 / £225 / £255) are placeholders. Each is a seat fare plus a kennel fare by size, one way. Return fares are not built yet.
+- **Overnight stays:** shown on the itinerary. Hotel rooms are not part of the booking yet.
+- **Times:** local times at each stop (Spain and France are one hour ahead of the UK).
 - **Payments:** no provider is connected. `demo` shows a clearly labelled test checkout that marks the booking paid. `manual` treats "Pay now" as a reservation and you mark it paid in the admin after a bank transfer or card over the phone. Stripe Checkout is the natural next step and slots into `lib/payments.js`.
 - **Reservations:** "Reserve now, pay later" holds seats and kennels for 48 hours, then releases them.
 - **Boarding passes:** available once a booking is paid. The how-it-works page says once documents are approved; the manifest and check-in screen show each dog's document status so staff can check at boarding.

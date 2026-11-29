@@ -11,6 +11,7 @@
 
 const express = require('express');
 const B = require('../lib/booking');
+const itin = require('../lib/itinerary');
 const { parsePassengerToken, verifyPassengerToken } = require('../lib/security');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 
@@ -190,7 +191,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       </tbody></table></div>`));
   });
 
-  const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout', 'international', 'price_person', 'price_small', 'price_medium', 'price_large', 'status', 'notes'];
+  const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout', 'travel_direction', 'price_person', 'price_small', 'price_medium', 'price_large', 'status', 'notes', 'itinerary_text'];
   function tripForm(res, { trip = {}, error, isNew }) {
     const v = (k) => trip[k] ?? '';
     const pounds = (p) => (p === '' || p === undefined || p === null ? '' : (Number(p) / 100).toFixed(2));
@@ -199,7 +200,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       ${error ? html`<div class="alert">${error}</div>` : ''}
       <form method="post" class="card" action="${isNew ? '/admin/trips/new' : `/admin/trips/${trip.code}`}">
         <div class="grid2">
-          <label>Code (used in links)<input name="code" value="${v('code')}" placeholder="LON-EDI-2027-03-14" ${isNew ? '' : raw('readonly')} required pattern="[A-Za-z0-9-]+"></label>
+          <label>Code (used in links)<input name="code" value="${v('code')}" placeholder="MAL-MAI-2027-03-01" ${isNew ? '' : raw('readonly')} required pattern="[A-Za-z0-9-]+"></label>
           <label>Title<input name="title" value="${v('title')}" required></label>
           <label>From<input name="origin" value="${v('origin')}" required></label>
           <label>To<input name="destination" value="${v('destination')}" required></label>
@@ -208,7 +209,9 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
           <label>Departs<input type="datetime-local" name="depart_at" value="${v('depart_at')}" required></label>
           <label>Arrives<input type="datetime-local" name="arrive_at" value="${v('arrive_at')}"></label>
           <label>Seat fare (£)<input type="number" step="0.01" min="0" name="price_person" value="${trip.price_person ?? pounds(trip.price_person_pence)}" required></label>
-          <label class="radio"><input type="checkbox" name="international" value="1" ${Number(v('international')) ? raw('checked') : ''}> International trip (dogs need an Animal Health Certificate)</label>
+          <label>Border crossing<select name="travel_direction">
+            ${[['', 'None (UK only)'], ['to_gb', 'Into Great Britain (e.g. Spain to UK)'], ['to_eu', 'Into the EU (e.g. UK to Spain)']].map(([val, label]) => html`<option value="${val}" ${(v('travel_direction') || '') === val ? raw('selected') : ''}>${label}</option>`)}
+          </select></label>
           <label>Small kennel fare (£)<input type="number" step="0.01" min="0" name="price_small" value="${trip.price_small ?? pounds(trip.price_kennel_small_pence)}" required></label>
           <label>Medium kennel fare (£)<input type="number" step="0.01" min="0" name="price_medium" value="${trip.price_medium ?? pounds(trip.price_kennel_medium_pence)}" required></label>
           <label>Large kennel fare (£)<input type="number" step="0.01" min="0" name="price_large" value="${trip.price_large ?? pounds(trip.price_kennel_large_pence)}" required></label>
@@ -217,6 +220,8 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
           <label>Lower deck kennels<input name="kennel_layout" value="${v('kennel_layout') || 'S6,M6,L4'}" placeholder="S6,M6,L4"><small>S, M, L and how many of each</small></label>
         </div>
         <label>Notes for customers<textarea name="notes" rows="3">${v('notes')}</textarea></label>
+        <label>Itinerary <small>one stop per line as "time | activity | place", with a "Day 1", "Day 2" line before each day</small>
+          <textarea name="itinerary_text" rows="16" class="mono" placeholder="Day 1&#10;08:00 | Depart | Malaga&#10;10:00-10:30 | Animal welfare stop | Almeria">${trip.itinerary_text ?? itin.toText(itin.parse(trip.itinerary))}</textarea></label>
         <button class="btn" type="submit">${isNew ? 'Add trip' : 'Save changes'}</button>
       </form>`));
   }
@@ -229,7 +234,8 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
     if (!/^[A-Z-]+$/.test(t.seat_letters) || !/[A-Z]/.test(t.seat_letters)) throw new B.BookingError('Seat letters should look like AB-CD');
     t.kennel_layout = (t.kennel_layout || 'S6,M6,L4').toUpperCase().replace(/\s+/g, '');
     if (!B.validKennelLayout(t.kennel_layout)) throw new B.BookingError('Kennels should look like S6,M6,L4');
-    t.international = t.international ? 1 : 0;
+    t.travel_direction = ['to_gb', 'to_eu'].includes(t.travel_direction) ? t.travel_direction : null;
+    t.international = t.travel_direction ? 1 : 0;
     const pence = (x) => Math.round(parseFloat(x) * 100);
     t.price_person_pence = pence(t.price_person);
     t.price_kennel_small_pence = pence(t.price_small);
@@ -239,6 +245,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       if (!(t[k] >= 0)) throw new B.BookingError('Please give the seat fare and all three kennel fares');
     }
     if (!['open', 'closed', 'cancelled'].includes(t.status)) t.status = 'open';
+    try { t.itinerary = JSON.stringify(itin.fromText(t.itinerary_text)); } catch (e) { throw new B.BookingError(e.message); }
     return t;
   }
 
@@ -247,11 +254,11 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
     let t;
     try {
       t = parseTrip(req.body);
-      db.prepare(`INSERT INTO trips (code,title,origin,destination,pickup_point,depart_at,arrive_at,international,seat_rows,seat_letters,kennel_layout,
-          price_person_pence,price_kennel_small_pence,price_kennel_medium_pence,price_kennel_large_pence,status,notes)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(t.code, t.title, t.origin, t.destination, t.pickup_point || null, t.depart_at, t.arrive_at || null,
-        t.international, t.seat_rows, t.seat_letters, t.kennel_layout, t.price_person_pence, t.price_kennel_small_pence, t.price_kennel_medium_pence,
-        t.price_kennel_large_pence, t.status, t.notes || null);
+      db.prepare(`INSERT INTO trips (code,title,origin,destination,pickup_point,depart_at,arrive_at,international,travel_direction,seat_rows,seat_letters,kennel_layout,
+          price_person_pence,price_kennel_small_pence,price_kennel_medium_pence,price_kennel_large_pence,status,notes,itinerary)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(t.code, t.title, t.origin, t.destination, t.pickup_point || null, t.depart_at, t.arrive_at || null,
+        t.international, t.travel_direction, t.seat_rows, t.seat_letters, t.kennel_layout, t.price_person_pence, t.price_kennel_small_pence, t.price_kennel_medium_pence,
+        t.price_kennel_large_pence, t.status, t.notes || null, t.itinerary);
     } catch (err) {
       const msg = err instanceof B.BookingError ? err.message : /UNIQUE/.test(err.message) ? 'A trip with that code already exists' : null;
       if (!msg) throw err;
@@ -279,10 +286,10 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       const soldK = db.prepare('SELECT kennel_label, kennel_size FROM booking_dogs WHERE trip_id = ? AND active = 1').all(trip.id);
       const lostK = soldK.filter(k => kennels.get(k.kennel_label) !== k.kennel_size).map(k => k.kennel_label);
       if (lostK.length) throw new B.BookingError(`That kennel layout would change sold kennels: ${lostK.join(', ')}`);
-      db.prepare(`UPDATE trips SET title=?,origin=?,destination=?,pickup_point=?,depart_at=?,arrive_at=?,international=?,seat_rows=?,seat_letters=?,kennel_layout=?,
-        price_person_pence=?,price_kennel_small_pence=?,price_kennel_medium_pence=?,price_kennel_large_pence=?,status=?,notes=? WHERE id=?`).run(
-        t.title, t.origin, t.destination, t.pickup_point || null, t.depart_at, t.arrive_at || null, t.international, t.seat_rows, t.seat_letters,
-        t.kennel_layout, t.price_person_pence, t.price_kennel_small_pence, t.price_kennel_medium_pence, t.price_kennel_large_pence, t.status, t.notes || null, trip.id);
+      db.prepare(`UPDATE trips SET title=?,origin=?,destination=?,pickup_point=?,depart_at=?,arrive_at=?,international=?,travel_direction=?,seat_rows=?,seat_letters=?,kennel_layout=?,
+        price_person_pence=?,price_kennel_small_pence=?,price_kennel_medium_pence=?,price_kennel_large_pence=?,status=?,notes=?,itinerary=? WHERE id=?`).run(
+        t.title, t.origin, t.destination, t.pickup_point || null, t.depart_at, t.arrive_at || null, t.international, t.travel_direction, t.seat_rows, t.seat_letters,
+        t.kennel_layout, t.price_person_pence, t.price_kennel_small_pence, t.price_kennel_medium_pence, t.price_kennel_large_pence, t.status, t.notes || null, t.itinerary, trip.id);
     } catch (err) {
       if (!(err instanceof B.BookingError)) throw err;
       return tripForm(res, { trip: { ...req.body, code: trip.code }, error: err.message });

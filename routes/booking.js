@@ -15,6 +15,40 @@ const B = require('../lib/booking');
 const payments = require('../lib/payments');
 const { renderBoardingPasses } = require('../lib/boardingPass');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
+const itin = require('../lib/itinerary');
+
+/** "3 days, overnight in Peniscola and Clermont-Ferrand" */
+function tripSummary(t) {
+  const days = itin.parse(t.itinerary);
+  if (days.length < 2) return '';
+  const nights = itin.overnights(days);
+  return `${days.length} days, overnight in ${nights.join(' and ')}`;
+}
+
+/** Date of day N of a trip, from its departure date. */
+function dayDate(t, n) {
+  const d = new Date(t.depart_at);
+  if (isNaN(d)) return '';
+  d.setDate(d.getDate() + n - 1);
+  return fmtDate(d.toISOString().slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function itineraryHtml(t) {
+  const days = itin.parse(t.itinerary);
+  if (!days.length) return '';
+  return html`<section class="itinerary">
+    <h2>Your journey</h2>
+    <div class="itin-days">${days.map(d => html`<div class="card itin-day">
+      <h3>Day ${d.day} <small>${dayDate(t, d.day)}</small></h3>
+      <ol>${d.stops.map(s => html`<li class="itin-stop itin-${/overnight/i.test(s.activity) ? 'night' : /depart|arrive/i.test(s.activity) ? 'end' : /lunch/i.test(s.activity) ? 'lunch' : 'stop'}">
+        <span class="itin-time">${s.time}${s.until ? `–${s.until}` : ''}</span>
+        <span class="itin-place">${s.location}</span>
+        <span class="itin-what">${s.activity}</span></li>`)}</ol>
+    </div>`)}</div>
+    <p class="hint">Times are local: Spain and France are one hour ahead of the UK.</p>
+  </section>`;
+}
+
 
 const money = B.poundsFromPence;
 
@@ -110,7 +144,7 @@ function publicTrip(t, map) {
   return {
     code: t.code, title: t.title, origin: t.origin, destination: t.destination,
     pickup_point: t.pickup_point, depart_at: t.depart_at, arrive_at: t.arrive_at,
-    international: !!t.international, notes: t.notes,
+    international: !!t.international, travel_direction: t.travel_direction, notes: t.notes, itinerary: itin.parse(t.itinerary),
     price_seat_pence: t.price_person_pence,
     price_kennel_pence: Object.fromEntries(B.DOG_SIZES.map(s => [s, B.kennelPrice(t, s)])),
     seats_total: map.total, seats_available: map.available,
@@ -147,7 +181,8 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
         <a class="card trip-card" href="/trips/${t.code}">
           <div class="trip-route">${t.origin} <span>→</span> ${t.destination}</div>
           <div class="trip-title">${t.title}</div>
-          <div class="trip-meta">${fmtDate(t.depart_at)} · departs ${fmtTime(t.depart_at)}</div>
+          <div class="trip-meta">${fmtDate(t.depart_at)} · departs ${fmtTime(t.depart_at)}${t.arrive_at ? ` · arrives ${fmtDate(t.arrive_at)}` : ''}</div>
+          ${tripSummary(t) ? html`<div class="trip-meta">${tripSummary(t)}</div>` : ''}
           <div class="trip-meta">Seat ${money(t.price_person_pence)} · kennel from ${money(t.price_kennel_small_pence)}</div>
           <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} kennels left`}</div>
         </a>`)}
@@ -160,11 +195,12 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
     res.status(status).send(layout({ title: trip.title, body: html`
       <p><a href="/trips">← All trips</a></p>
       <h1>${trip.origin} → ${trip.destination}</h1>
-      <p class="lead">${trip.title}. ${fmtDate(trip.depart_at)}, departs ${fmtTime(trip.depart_at)}${trip.pickup_point ? ` from ${trip.pickup_point}` : ''}.</p>
+      <p class="lead">Departs ${fmtDate(trip.depart_at)} at ${fmtTime(trip.depart_at)}${trip.pickup_point ? ` from ${trip.pickup_point}` : ''}${trip.arrive_at ? `. Arrives ${fmtDate(trip.arrive_at)} around ${fmtTime(trip.arrive_at)}` : ''}.</p>
       ${trip.notes ? html`<p>${trip.notes}</p>` : ''}
+      ${itineraryHtml(trip)}
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
-      ${trip.international ? html`<div class="alert alert-info">This is an international trip. Every dog needs an Animal Health Certificate and a rabies vaccination record.</div>` : ''}
+      ${trip.international ? html`<div class="alert alert-info">This trip crosses ${trip.travel_direction === 'to_gb' ? 'into the UK' : 'into the EU'}. Every dog needs a microchip, a rabies vaccination and a pet passport or Animal Health Certificate${trip.travel_direction === 'to_gb' ? ', plus a tapeworm treatment from a vet 1 to 5 days before arriving in the UK' : ''}. <a href="/documents">Upload documents</a> once you've booked.</div>` : ''}
       <form method="post" action="/trips/${trip.code}/book" class="book-layout" id="book-form"
             data-person="${trip.price_person_pence}" data-small="${trip.price_kennel_small_pence}"
             data-medium="${trip.price_kennel_medium_pence}" data-large="${trip.price_kennel_large_pence}">
@@ -253,7 +289,7 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
       <p class="hint">Bookmark this page: it's your link to manage the booking and print boarding passes.</p>
       <div class="card">
         <h2>${t.origin} → ${t.destination}</h2>
-        <p>${t.title}<br>${fmtDate(t.depart_at)}, departs ${fmtTime(t.depart_at)}${t.pickup_point ? ` from ${t.pickup_point}` : ''}</p>
+        <p>Departs ${fmtDate(t.depart_at)} at ${fmtTime(t.depart_at)}${t.pickup_point ? ` from ${t.pickup_point}` : ''}${t.arrive_at ? html`<br>Arrives ${fmtDate(t.arrive_at)} around ${fmtTime(t.arrive_at)}` : ''}${tripSummary(t) ? html`<br>${tripSummary(t)}` : ''}</p>
         <table class="tbl"><thead><tr><th>Passenger</th><th>Seat</th><th>Dogs and kennels</th></tr></thead><tbody>
           ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}</td>
             <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: kennel ${d.kennel_label}, ${d.kennel_size}</div>`) : '-'}</td></tr>`)}
@@ -337,4 +373,5 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
   return r;
 };
 module.exports.seatMapHtml = seatMapHtml;
+module.exports.itineraryHtml = itineraryHtml;
 module.exports.kennelPanelHtml = kennelPanelHtml;

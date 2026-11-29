@@ -10,7 +10,7 @@ const { openDb, seedDemoTrips } = require('../lib/db');
 const B = require('../lib/booking');
 const { createApp } = require('../server');
 
-const TRIP = 'LON-EDI-2027-03-05'; // seat £89, kennels £59 / £69 / £79, layout S6,M6,L4
+const TRIP = 'MAL-MAI-2027-03-01'; // seat £395, kennels £195 / £225 / £255 (placeholders), layout S6,M6,L4
 const req = (over = {}) => ({
   customer: { name: 'Sam Walker', email: 'Sam@Example.com', phone: '07700 900000' },
   payment_mode: 'pay_now',
@@ -28,7 +28,7 @@ test('creates a booking with the right price and a CT- reference', () => {
   assert.match(b.reference, /^CT-[A-HJ-NP-Z2-9]{6}$/);
   assert.equal(b.status, 'reserved');
   assert.equal(b.customer_email, 'sam@example.com');
-  assert.equal(b.total_pence, 2 * 8900 + 7900 + 5900);
+  assert.equal(b.total_pence, 2 * 39500 + 25500 + 19500);
   assert.equal(b.passengers.length, 2);
   assert.deepEqual(b.passengers[0].dogs.map(d => [d.name, d.kennel_label, d.weight_kg]), [['Biscuit', 'K13', 32], ['Pip', 'K1', null]]);
   assert.equal(b.passengers[1].dogs.length, 0);
@@ -48,7 +48,7 @@ test('kennels: own size first, then the next size up at the same price, then sol
   const up = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '8A', dogs: [{ name: 'Tiny', size: 'small' }] }] }));
   assert.equal(up.dogs[0].kennel_label, 'K7');
   assert.equal(up.dogs[0].kennel_size, 'medium');
-  assert.equal(up.total_pence, 8900 + 5900);
+  assert.equal(up.total_pence, 39500 + 19500);
   // 4 large kennels: fill them, then a 5th large dog has nowhere to go
   B.createBooking(db, TRIP, req({ passengers: [{ name: 'A', seat: '8B', dogs: [{ name: 'L1', size: 'large' }, { name: 'L2', size: 'large' }] },
     { name: 'B', seat: '8C', dogs: [{ name: 'L3', size: 'large' }, { name: 'L4', size: 'large' }] }] }));
@@ -103,7 +103,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
 
   let res = await fetch(`${base}/trips`);
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /London/);
+  assert.match(await res.text(), /Malaga/);
   res = await fetch(`${base}/trips/${TRIP}`);
   assert.match(await res.text(), /data-seat="1A"/);
 
@@ -197,4 +197,26 @@ test('JSON API creates bookings', async (t) => {
   assert.equal(b.checkout_url, null);
   res = await fetch(`${base}/api/bookings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip: TRIP, ...req() }) });
   assert.equal(res.status, 409);
+});
+
+test('itinerary: real route, reverse, and admin text format', async (t) => {
+  const itin = require('../lib/itinerary');
+  const out = itin.MALAGA_TO_MAIDSTONE, back = itin.MAIDSTONE_TO_MALAGA;
+  assert.equal(out.length, 3);
+  assert.deepEqual(out[0].stops.map(s => s.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peniscola']);
+  assert.deepEqual(itin.overnights(out), ['Peniscola', 'Clermont-Ferrand']);
+  assert.deepEqual(back[0].stops.map(s => s.location), ['Maidstone', 'Calais', 'Versailles', 'Bourges', 'Clermont-Ferrand']);
+  assert.equal(back[0].stops[0].time, '08:00');
+  assert.deepEqual(itin.overnights(back), ['Clermont-Ferrand', 'Peniscola']);
+  assert.deepEqual(itin.fromText(itin.toText(out)), out);
+  assert.throws(() => itin.fromText('Day 1\n8am | Depart | Malaga'), /time should look like/);
+  assert.throws(() => itin.fromText('Day 1\n08:00 Depart Malaga'), /time \| activity \| place/);
+
+  const { base, close } = await startServer();
+  t.after(close);
+  const page = await (await fetch(`${base}/trips/${TRIP}`)).text();
+  assert.match(page, /Clermont-Ferrand/);
+  assert.match(page, /Animal welfare stop/);
+  const list = await (await fetch(`${base}/trips`)).text();
+  assert.match(list, /3 days, overnight in Peniscola and Clermont-Ferrand/);
 });
