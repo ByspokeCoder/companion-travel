@@ -8,7 +8,7 @@ const express = require('express');
 const createRouter = require('../enquiries-docs');
 
 // Stub of the booking module's tables, matching its agreed schema.
-function setup({ isInternational } = {}) {
+function setup({ travelDirection } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT UNIQUE, trip_id INTEGER, customer_name TEXT, customer_email TEXT,
       customer_phone TEXT, status TEXT, payment_mode TEXT, total_pence INTEGER, created_at TEXT, hold_expires_at TEXT, paid_at TEXT);
@@ -18,7 +18,7 @@ function setup({ isInternational } = {}) {
   const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
   const events = [];
   const app = express();
-  app.use(createRouter({ db, uploadDir, secret: 'test-secret', adminPassword: 'pw', isInternational, notify: (e, d) => events.push([e, d]) }));
+  app.use(createRouter({ db, uploadDir, secret: 'test-secret', adminPassword: 'pw', travelDirection, notify: (e, d) => events.push([e, d]) }));
   return new Promise((resolve) => { const server = app.listen(0, () => resolve({ db, uploadDir, events, server, base: `http://127.0.0.1:${server.address().port}` })); });
 }
 
@@ -136,19 +136,31 @@ test('document upload, access control, and admin review', async () => {
   } finally { server.close(); }
 });
 
-test('international bookings also require the AHC and rabies record', async () => {
-  const domestic = await setup();
-  const intl = await setup({ isInternational: (b) => b.reference === 'CT-ABC123' });
+test('checklist follows travel direction; a pet passport covers several items', async () => {
+  const toGb = await setup({ travelDirection: () => 'to_gb' });
+  const toEu = await setup({ travelDirection: () => 'to_eu' });
   try {
-    for (const [env, expectAhc] of [[domestic, false], [intl, true]]) {
+    const checklistOf = async (env) => {
       const c = cookieOf(await post(`${env.base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
       const html = await (await fetch(`${env.base}/documents/booking`, { headers: { cookie: c } })).text();
-      const checklistHtml = html.split('<h2>Upload a document</h2>')[0];
-      assert.match(checklistHtml, /Vaccination record/); assert.match(checklistHtml, /Microchip/);
-      assert.equal(/Animal Health Certificate \(AHC\)<\/span>/.test(checklistHtml), expectAhc);
-      assert.equal(/Rabies vaccination record<\/span>/.test(checklistHtml), expectAhc);
-    }
-  } finally { domestic.server.close(); intl.server.close(); }
+      return { c, html: html.split('<h2>Upload a document</h2>')[0] };
+    };
+    let { c, html } = await checklistOf(toGb);
+    assert.match(html, /Spain to the UK/); assert.match(html, /Tapeworm treatment<small/);
+    assert.match(html, /EU pet passport or Animal Health Certificate/); assert.match(html, /Rabies vaccination<small/);
+    ({ html } = await checklistOf(toEu));
+    assert.match(html, /UK to Spain/); assert.doesNotMatch(html, /Tapeworm/);
+
+    // One EU passport upload for Biscuit satisfies travel document, microchip, rabies and vaccinations, not tapeworm.
+    ({ c } = await checklistOf(toGb));
+    assert.equal((await uploadDoc(toGb.base, c, { doc_type: 'pet_passport', booking_dog_id: '1' })).status, 303);
+    ({ html } = await checklistOf(toGb));
+    const biscuit = html.split('<h3>Biscuit</h3>')[1].split('</ul>')[0];
+    assert.equal((biscuit.match(/badge pending/g) || []).length, 4);
+    assert.match(biscuit, /Tapeworm treatment<small[^]*?badge missing/);
+    const pepper = html.split('<h3>Pepper</h3>')[1].split('</ul>')[0];
+    assert.doesNotMatch(pepper, /badge pending/);
+  } finally { toGb.server.close(); toEu.server.close(); }
 });
 
 test('dogs removed from a booking drop off the checklist', async () => {

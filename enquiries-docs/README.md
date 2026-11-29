@@ -5,7 +5,7 @@ Express router for the enquiry form, booking-linked pet document uploads, and ad
 ```js
 app.use(require('./enquiries-docs')({
   db,                                        // shared DatabaseSync (bookings, booking_dogs tables)
-  isInternational: (booking) => /* true for London to Paris */ false,
+  travelDirection: (booking) => 'to_gb', // or 'to_eu' (UK to Spain)
 }));
 ```
 
@@ -31,6 +31,6 @@ The router exposes `router.requireAdmin` so other modules can share the same adm
 - Every upload, view by admin, approval and rejection is logged in `pet_document_events`.
 
 ## Assumptions to confirm with Andrew
-- Required documents (see `config.js`), following the site's FAQ: every trip needs a vaccination record and a microchip record. International trips (London to Paris) also need an Animal Health Certificate and a rabies vaccination record. Tapeworm treatment and vet letters are optional uploads. Open question: must kennel cough be covered, since dogs share the lower deck?
+- Required documents (see `config.js`) follow EU to GB / GB to EU pet travel rules for the Malaga to Maidstone route: EU pet passport or AHC, microchip, rabies (21+ days before travel), tapeworm treatment 1 to 5 days before arriving in GB (Spain to UK only), plus our own rule of up-to-date core vaccinations including kennel cough. An EU pet passport satisfies several items at once.
 - Local disk storage. On a host without a persistent disk, switch to private object storage (e.g. S3 or Cloudflare R2).
 - Email notifications are a stub (`notify` option logs to console) until an email provider is chosen.

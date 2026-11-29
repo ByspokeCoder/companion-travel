@@ -28,3 +28,4 @@ button.danger { background:var(--bad); color:#fff } button.link { background:non
 .preview { width:100%; min-height:600px; border:1px solid var(--line); border-radius:8px; background:#fff; margin:16px 0 } img.preview { min-height:0; height:auto }
 .message { white-space:pre-wrap } form.inline { display:flex; flex-wrap:wrap; gap:8px; align-items:center } form.inline select,form.inline input { width:auto; flex:1; min-width:140px; margin:0 }
 .events { padding-left:18px; color:var(--muted); font-size:.9rem }
+.checklist .hint { display:block; font-size:.82rem; color:var(--muted); font-weight:400; margin-top:2px }

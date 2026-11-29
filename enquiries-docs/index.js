@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { migrate } = require('./db');
-const { DOC_TYPES, requiredTypes, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
+const { DOC_TYPES, requirementsFor, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
 const sec = require('./security');
 const { esc, page, options, errors, badge } = require('./views');
 
@@ -22,9 +22,9 @@ module.exports = function createEnquiriesDocsRouter({
   adminPassword = process.env.ADMIN_PASSWORD,
   secureCookies = process.env.NODE_ENV === 'production',
   notify = (event, data) => console.log(`[enquiries-docs] ${event}`, data),
-  // (booking) => true when the trip leaves Great Britain, so the AHC and rabies
-  // record become required. The booking module knows the route; default: never.
-  isInternational = () => false,
+  // (booking) => 'to_gb' (Spain to UK) or 'to_eu' (UK to Spain). The booking
+  // module knows the trip; anything else shows the fuller Spain-to-UK list.
+  travelDirection = () => null,
 } = {}) {
   if (!db) throw new Error('createEnquiriesDocsRouter needs { db }');
   if (!secret) {
@@ -157,18 +157,18 @@ module.exports = function createEnquiriesDocsRouter({
     res.redirect(303, '/documents');
   });
 
-  // Required-document checklist: for each dog, best status per required type.
-  // A document uploaded without a specific dog counts for every dog.
-  function checklist(dogs, docs, international) {
+  // Required-document checklist: for each dog, the best status among the
+  // documents that satisfy each requirement. A document uploaded without a
+  // specific dog counts for every dog.
+  function checklist(dogs, docs, direction) {
     const rank = { approved: 3, pending: 2, rejected: 1 };
     const targets = dogs.length ? dogs : [{ id: null, name: 'Your dog' }];
     return targets.map((dog) => ({
       dog,
-      items: requiredTypes(international).map((type) => {
-        const t = DOC_TYPES[type];
-        const best = docs.filter((d) => d.doc_type === type && (d.booking_dog_id == null || d.booking_dog_id === dog.id))
+      items: requirementsFor(direction).map((r) => {
+        const best = docs.filter((d) => r.accepts.includes(d.doc_type) && (d.booking_dog_id == null || d.booking_dog_id === dog.id))
           .sort((a, b) => (rank[b.status] || 0) - (rank[a.status] || 0))[0];
-        return { type, label: t.label, status: best ? best.status : 'missing' };
+        return { key: r.key, label: r.label, hint: r.hint, status: best ? best.status : 'missing' };
       }),
     }));
   }
@@ -177,10 +177,10 @@ module.exports = function createEnquiriesDocsRouter({
     const dogs = q.dogs.all(booking.id);
     const docs = q.docsForBooking.all(booking.id);
     const dogName = (id) => dogs.find((d) => d.id === id)?.name || 'All dogs';
-    const international = Boolean(isInternational(booking));
-    const lists = checklist(dogs, docs, international).map(({ dog, items }) => `
+    const direction = travelDirection(booking);
+    const lists = checklist(dogs, docs, direction).map(({ dog, items }) => `
       <div class="card"><h3>${esc(dog.name)}</h3><ul class="checklist">
-      ${items.map((i) => `<li><span>${esc(i.label)}</span>${badge(i.status)}</li>`).join('')}</ul></div>`).join('');
+      ${items.map((i) => `<li><span>${esc(i.label)}<small class="hint">${esc(i.hint)}</small></span>${badge(i.status)}</li>`).join('')}</ul></div>`).join('');
     const rows = docs.map((d) => `<tr>
         <td><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
         <td>${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</td><td>${esc(dogName(d.booking_dog_id))}</td>
@@ -190,7 +190,9 @@ module.exports = function createEnquiriesDocsRouter({
         <form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form></div>
       ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
       <h2>What we still need</h2>
-      <p class="muted">Every trip needs proof of up-to-date vaccinations and a microchip record${international ? '. This is an international trip, so each dog also needs an Animal Health Certificate and rabies vaccination record' : ''}. We check every document before the journey.</p>
+      <p class="muted">${direction === 'to_eu' ? 'Your dog is travelling from the UK to Spain through France.' : 'Your dog is travelling from Spain to the UK through France.'}
+        An EU pet passport covers several items at once, so upload its photo and rabies pages. We check every document before the journey,
+        and your boarding pass is issued once they are approved.</p>
       <div class="grid">${lists}</div>
       <h2>Upload a document</h2>
       <form method="post" action="/documents/upload" enctype="multipart/form-data" class="card">

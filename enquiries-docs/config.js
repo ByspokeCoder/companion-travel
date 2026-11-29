@@ -1,31 +1,55 @@
-// Document rules match the site's FAQ: every trip needs proof of vaccinations
-// and a microchip record; international routes (London to Paris) also need an
-// Animal Health Certificate, which in turn needs a rabies vaccination.
-// ASSUMPTION: to confirm with Andrew, including whether kennel cough must be
-// covered because dogs share the lower deck.
-//   scope 'all'           -> required on every trip
-//   scope 'international' -> required only when the booking is international
-//   scope 'optional'      -> can be uploaded, never required
+// Document rules for the Malaga <-> Maidstone coach route (Spain, France,
+// Great Britain). Based on the non-commercial pet travel rules for dogs moving
+// between the EU and Great Britain; ASSUMPTION: Andrew to confirm, and to
+// re-check if a UK-EU veterinary (SPS) agreement changes them.
+//
+// Document types a customer can upload.
 const DOC_TYPES = {
-  vaccination_record: { label: 'Vaccination record (up to date)', scope: 'all' },
-  microchip_record:   { label: 'Microchip registration record', scope: 'all' },
-  health_certificate: { label: 'Animal Health Certificate (AHC)', scope: 'international' },
-  rabies_vaccination: { label: 'Rabies vaccination record', scope: 'international' },
-  tapeworm_treatment: { label: 'Tapeworm treatment record (for return to Great Britain)', scope: 'optional' },
-  vet_letter:         { label: 'Vet letter (medical condition or medication)', scope: 'optional' },
-  other:              { label: 'Other supporting document', scope: 'optional' },
+  pet_passport:       { label: 'EU pet passport' },
+  health_certificate: { label: 'Animal Health Certificate (AHC)' },
+  rabies_vaccination: { label: 'Rabies vaccination record' },
+  microchip_record:   { label: 'Microchip record' },
+  tapeworm_treatment: { label: 'Tapeworm treatment (vet-signed passport page or AHC entry)' },
+  vaccination_record: { label: 'Other vaccinations (distemper, parvovirus, kennel cough)' },
+  vet_letter:         { label: 'Vet letter (medical condition or medication)' },
+  other:              { label: 'Other supporting document' },
 };
 
-const requiredTypes = (international) => Object.entries(DOC_TYPES)
-  .filter(([, t]) => t.scope === 'all' || (international && t.scope === 'international'))
-  .map(([type]) => type);
+// What each dog needs. A requirement is met by any of its `accepts` types,
+// because an EU pet passport also records the microchip and rabies jab.
+//   directions: 'to_gb' (Spain to UK), 'to_eu' (UK to Spain)
+const REQUIREMENTS = [
+  { key: 'travel_document', label: 'EU pet passport or Animal Health Certificate',
+    accepts: ['pet_passport', 'health_certificate'], directions: ['to_gb', 'to_eu'],
+    hint: { to_gb: 'Dogs that live in Spain or elsewhere in the EU usually have an EU pet passport.',
+            to_eu: 'A UK vet must issue the AHC no more than 10 days before we reach France. A valid EU pet passport also works.' } },
+  { key: 'microchip', label: 'Microchip record',
+    accepts: ['microchip_record', 'pet_passport', 'health_certificate'], directions: ['to_gb', 'to_eu'],
+    hint: 'The chip must be fitted before (or on the same day as) the rabies vaccination.' },
+  { key: 'rabies', label: 'Rabies vaccination',
+    accepts: ['rabies_vaccination', 'pet_passport'], directions: ['to_gb', 'to_eu'],
+    hint: 'Given at least 21 days before travel, when your dog was at least 12 weeks old.' },
+  { key: 'tapeworm', label: 'Tapeworm treatment',
+    accepts: ['tapeworm_treatment'], directions: ['to_gb'],
+    hint: 'Needed to enter Great Britain. A vet must give and record it 1 to 5 days (24 to 120 hours) before we arrive in the UK.' },
+  // ASSUMPTION: Companion Travel's own rule because dogs share the lower deck.
+  { key: 'vaccinations', label: 'Other vaccinations up to date',
+    accepts: ['vaccination_record', 'pet_passport'], directions: ['to_gb', 'to_eu'],
+    hint: 'Our own rule, as dogs travel together: distemper, parvovirus and kennel cough.' },
+];
+
+// Unknown direction shows the Spain-to-UK list, which is the fuller one.
+const requirementsFor = (direction) => {
+  const d = direction === 'to_eu' ? 'to_eu' : 'to_gb';
+  return REQUIREMENTS.filter((r) => r.directions.includes(d))
+    .map((r) => ({ ...r, hint: typeof r.hint === 'string' ? r.hint : r.hint[d] }));
+};
 
 const ENQUIRY_TOPICS = {
   booking: 'Booking a seat and kennel',
   coaching: 'Travel coaching for my dog',
+  documents: 'Help with pet travel documents',
   private_hire: 'Private hire of the coach',
-  route: 'Suggesting a route',
-  documents: 'Help with documents',
   other: 'Something else',
 };
 
@@ -39,4 +63,4 @@ const ALLOWED_TYPES = {
 };
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-module.exports = { DOC_TYPES, requiredTypes, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES };
+module.exports = { DOC_TYPES, REQUIREMENTS, requirementsFor, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES };
