@@ -6,7 +6,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { migrate } = require('./db');
-const { DOC_TYPES, requirementsFor, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
+const { checklist, documentStatus } = require('./checklist');
+const { DOC_TYPES, SPECIES, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
 const sec = require('./security');
 const { esc, page, options, errors, badge } = require('./views');
 
@@ -22,7 +23,8 @@ module.exports = function createEnquiriesDocsRouter({
   adminPassword = process.env.ADMIN_PASSWORD,
   secureCookies = process.env.NODE_ENV === 'production',
   notify = (event, data) => console.log(`[enquiries-docs] ${event}`, data),
-  // (booking) => 'to_gb' (Spain to UK), 'to_eu' (UK to Spain) or 'domestic'. The booking
+  // (booking) => 'to_gb' (into the UK), 'to_eu' (UK to Spain/France), 'eu_internal'
+  // (Spain <-> France) or 'domestic'. The booking
   // module knows the trip; anything else shows the fuller Spain-to-UK list.
   travelDirection = () => null,
 } = {}) {
@@ -44,8 +46,8 @@ module.exports = function createEnquiriesDocsRouter({
   router.use(sec.sameOrigin);
 
   const q = {
-    insertEnquiry: db.prepare(`INSERT INTO enquiries (name,email,phone,pet_name,pet_breed,pet_weight_kg,origin,destination,travel_date,topic,message)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`),
+    insertEnquiry: db.prepare(`INSERT INTO enquiries (name,email,phone,pet_name,pet_species,pet_breed,pet_weight_kg,origin,destination,travel_date,topic,message)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`),
     findBooking: db.prepare(`SELECT * FROM bookings WHERE reference = ? COLLATE NOCASE AND lower(customer_email) = lower(?)`),
     bookingById: db.prepare(`SELECT * FROM bookings WHERE id = ?`),
     // Skip dogs removed from a booking (the booking module sets active = 0).
@@ -68,7 +70,7 @@ module.exports = function createEnquiriesDocsRouter({
 
   const enquiryForm = (v = {}, errs = []) => page('Enquire', `
     <h1>Make an enquiry</h1>
-    <p class="lead">Tell us about your dog and your trip. We usually reply within one working day.</p>
+    <p class="lead">Tell us about your pet and your trip. We usually reply within one working day.</p>
     ${errors(errs)}
     <form method="post" action="/enquire" class="card">
       <fieldset><legend>About you</legend>
@@ -76,8 +78,9 @@ module.exports = function createEnquiriesDocsRouter({
         <label>Email *<input type="email" name="email" required maxlength="200" value="${esc(v.email)}" autocomplete="email"></label>
         <label>Phone<input type="tel" name="phone" maxlength="40" value="${esc(v.phone)}" autocomplete="tel"></label>
       </fieldset>
-      <fieldset><legend>About your dog</legend>
-        <label>Dog's name<input name="pet_name" maxlength="80" value="${esc(v.pet_name)}"></label>
+      <fieldset><legend>About your pet</legend>
+        <label>Pet's name<input name="pet_name" maxlength="80" value="${esc(v.pet_name)}"></label>
+        <label>Type of animal<select name="pet_species"><option value="">Choose</option>${options(SPECIES, v.pet_species)}</select></label>
         <label>Breed<input name="pet_breed" maxlength="80" value="${esc(v.pet_breed)}"></label>
         <label>Weight (kg)<input type="number" name="pet_weight_kg" min="0" max="120" step="0.1" value="${esc(v.pet_weight_kg)}"></label>
       </fieldset>
@@ -99,7 +102,7 @@ module.exports = function createEnquiriesDocsRouter({
     if (b.website) return res.redirect(303, '/enquire/thanks'); // honeypot: silently drop bots
     const v = {
       name: trim(b.name, 120), email: trim(b.email, 200).toLowerCase(), phone: trim(b.phone, 40),
-      pet_name: trim(b.pet_name, 80), pet_breed: trim(b.pet_breed, 80), pet_weight_kg: trim(b.pet_weight_kg, 10),
+      pet_name: trim(b.pet_name, 80), pet_species: SPECIES[trim(b.pet_species, 10)] ? trim(b.pet_species, 10) : '', pet_breed: trim(b.pet_breed, 80), pet_weight_kg: trim(b.pet_weight_kg, 10),
       origin: trim(b.origin, 120), destination: trim(b.destination, 120), travel_date: trim(b.travel_date, 10),
       topic: trim(b.topic, 20), message: trim(b.message, 4000),
     };
@@ -112,7 +115,7 @@ module.exports = function createEnquiriesDocsRouter({
     const weight = v.pet_weight_kg === '' ? null : Number(v.pet_weight_kg);
     if (weight !== null && !(weight >= 0 && weight <= 120)) errs.push('Please enter a weight between 0 and 120 kg.');
     if (errs.length) return res.status(400).send(enquiryForm(v, errs));
-    const r = q.insertEnquiry.run(v.name, v.email, v.phone || null, v.pet_name || null, v.pet_breed || null, weight,
+    const r = q.insertEnquiry.run(v.name, v.email, v.phone || null, v.pet_name || null, v.pet_species || null, v.pet_breed || null, weight,
       v.origin || null, v.destination || null, v.travel_date || null, v.topic, v.message);
     notify('enquiry.created', { id: Number(r.lastInsertRowid), email: v.email, topic: v.topic });
     res.redirect(303, '/enquire/thanks');
@@ -130,7 +133,7 @@ module.exports = function createEnquiriesDocsRouter({
   };
 
   const lookupForm = (v = {}, errs = []) => page('Upload documents', `
-    <h1>Upload your dog's travel documents</h1>
+    <h1>Upload your pet's travel documents</h1>
     <p class="lead">Enter your booking reference and the email you booked with.</p>
     ${errors(errs)}
     <form method="post" action="/documents/lookup" class="card narrow">
@@ -157,47 +160,36 @@ module.exports = function createEnquiriesDocsRouter({
     res.redirect(303, '/documents');
   });
 
-  // Required-document checklist: for each dog, the best status among the
-  // documents that satisfy each requirement. A document uploaded without a
-  // specific dog counts for every dog.
-  function checklist(dogs, docs, direction) {
-    const rank = { approved: 3, pending: 2, rejected: 1 };
-    const targets = dogs.length ? dogs : [{ id: null, name: 'Your dog' }];
-    return targets.map((dog) => ({
-      dog,
-      items: requirementsFor(direction).map((r) => {
-        const best = docs.filter((d) => r.accepts.includes(d.doc_type) && (d.booking_dog_id == null || d.booking_dog_id === dog.id))
-          .sort((a, b) => (rank[b.status] || 0) - (rank[a.status] || 0))[0];
-        return { key: r.key, label: r.label, hint: r.hint, status: best ? best.status : 'missing' };
-      }),
-    }));
-  }
-
   function bookingPage(booking, { errs = [], ok } = {}) {
     const dogs = q.dogs.all(booking.id);
     const docs = q.docsForBooking.all(booking.id);
-    const dogName = (id) => dogs.find((d) => d.id === id)?.name || 'All dogs';
+    const dogName = (id) => dogs.find((d) => d.id === id)?.name || 'All pets';
     const direction = travelDirection(booking);
-    const lists = checklist(dogs, docs, direction).map(({ dog, items }) => `
+    const lists = checklist(dogs, docs, direction).map(({ pet: dog, items }) => `
       <div class="card"><h3>${esc(dog.name)}</h3><ul class="checklist">
       ${items.map((i) => `<li><span>${esc(i.label)}<small class="hint">${esc(i.hint)}</small></span>${badge(i.status)}</li>`).join('')}</ul></div>`).join('');
     const rows = docs.map((d) => `<tr>
-        <td><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
-        <td>${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</td><td>${esc(dogName(d.booking_dog_id))}</td>
-        <td>${esc(d.expires_on || '')}</td><td>${badge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
+        <td data-label="File" class="file"><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
+        <td data-label="Type">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</td><td data-label="Pet">${esc(dogName(d.booking_dog_id))}</td>
+        <td data-label="Expires">${esc(d.expires_on || '-')}</td><td data-label="Status">${badge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
     return page('Your documents', `
-      <div class="row"><h1>Documents for ${esc(booking.reference)}</h1>
+      <div class="row"><h1>Documents for <span class="nowrap">${esc(booking.reference)}</span></h1>
         <form method="post" action="/documents/signout"><button class="link">Not you? Sign out</button></form></div>
       ${ok ? `<div class="alert ok" role="status">${esc(ok)}</div>` : ''}${errors(errs)}
       <h2>What we still need</h2>
-      <p class="muted">${{ to_eu: 'Your dog is travelling from the UK to Spain through France.', domestic: 'This trip stays within the UK.' }[direction] || 'Your dog is travelling from Spain to the UK through France.'}
-        An EU pet passport covers several items at once, so upload its photo and rabies pages. We check every document before the journey,
-        and your boarding pass is issued once they are approved.</p>
-      <div class="grid">${lists}</div>
+      ${!dogs.length
+        ? '<p class="muted">There are no pets on this booking, so no documents are needed.</p>'
+        : direction === 'domestic'
+        ? '<p class="muted">This trip stays within one country, so no travel documents are needed. You can still upload anything you would like us to see, such as a vet letter.</p>'
+        : `<p class="muted">${{ to_eu: 'You are travelling from the UK to Spain or France.', eu_internal: 'You are travelling between Spain and France.' }[direction] || 'You are travelling from Spain or France to the UK.'}
+        Because you are crossing borders, every pet needs the documents below. Your pet's passport or health certificate usually shows the
+        microchip and rabies vaccination too, so upload the pages that show them. Check the latest rules with your vet. We check every document before the journey,
+        and your boarding pass is issued only once they are all approved.</p>
+      <div class="grid">${lists}</div>`}
       <h2>Upload a document</h2>
       <form method="post" action="/documents/upload" enctype="multipart/form-data" class="card">
         <label>Document type<select name="doc_type" required>${options(DOC_TYPES)}</select></label>
-        ${dogs.length > 1 ? `<label>Which dog?<select name="booking_dog_id"><option value="">All dogs on this booking</option>${dogs.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>`
+        ${dogs.length > 1 ? `<label>Which pet?<select name="booking_dog_id"><option value="">All pets on this booking</option>${dogs.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>`
           : dogs.length === 1 ? `<input type="hidden" name="booking_dog_id" value="${dogs[0].id}">` : ''}
         <label>Expiry / valid-until date (if shown)<input type="date" name="expires_on"></label>
         <label>Note for Andrew<input name="customer_note" maxlength="500"></label>
@@ -205,7 +197,7 @@ module.exports = function createEnquiriesDocsRouter({
         <button type="submit">Upload</button>
       </form>
       <h2>Uploaded</h2>
-      ${docs.length ? `<div class="table-wrap"><table><thead><tr><th>File</th><th>Type</th><th>Dog</th><th>Expires</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      ${docs.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>File</th><th>Type</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
         : '<p class="muted">Nothing uploaded yet.</p>'}`);
   }
 
@@ -235,7 +227,7 @@ module.exports = function createEnquiriesDocsRouter({
     const dogId = b.booking_dog_id ? Number(b.booking_dog_id) : null;
     const dogs = q.dogs.all(booking.id);
     if (!DOC_TYPES[docType]) errs.push('Please choose a document type.');
-    if (dogId !== null && !dogs.some((d) => d.id === dogId)) errs.push('Please choose a dog on this booking.');
+    if (dogId !== null && !dogs.some((d) => d.id === dogId)) errs.push('Please choose a pet on this booking.');
     if (expires && !DATE_RE.test(expires)) errs.push('Please enter the expiry date as YYYY-MM-DD.');
     else if (expires && expires < today()) errs.push('That document has already expired. Please upload a current one.');
     const file = req.file;
@@ -311,10 +303,10 @@ module.exports = function createEnquiriesDocsRouter({
       WHERE (? = 'all' OR d.status = ?) ORDER BY d.uploaded_at ${status === 'pending' ? 'ASC' : 'DESC'}, d.id LIMIT 300`).all(status, status);
     res.set('Cache-Control', 'no-store').send(page('Documents', `
       <h1>Pet documents</h1>${STATUS_TABS('/admin/documents', status, ['pending', 'approved', 'rejected', 'all'])}
-      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Uploaded</th><th>Booking</th><th>Customer</th><th>Dog</th><th>Type</th><th>Expires</th><th>Status</th></tr></thead><tbody>
-      ${rows.map((d) => `<tr><td>${esc(d.uploaded_at)}</td><td>${esc(d.reference)}</td><td>${esc(d.customer_name)}</td><td>${esc(d.dog_name || 'All')}</td>
-        <td><a href="/admin/documents/${d.id}">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</a></td>
-        <td class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '')}</td><td>${badge(d.status)}</td></tr>`).join('')}
+      ${rows.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>Type</th><th>Uploaded</th><th>Booking</th><th>Customer</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>
+      ${rows.map((d) => `<tr><td data-label="Type" class="primary"><a href="/admin/documents/${d.id}">${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)}</a></td>
+        <td data-label="Uploaded">${esc(d.uploaded_at)}</td><td data-label="Booking">${esc(d.reference)}</td><td data-label="Customer">${esc(d.customer_name)}</td><td data-label="Pet">${esc(d.dog_name || 'All')}</td>
+        <td data-label="Expires" class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '-')}</td><td data-label="Status">${badge(d.status)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Nothing here.</p>'}`, { admin: true }));
   });
 
@@ -322,7 +314,10 @@ module.exports = function createEnquiriesDocsRouter({
     const d = q.doc.get(Number(req.params.id));
     if (!d) return res.status(404).send('Not found.');
     const fileUrl = `/admin/documents/${d.id}/file`;
-    const preview = d.mime_type === 'application/pdf' ? `<iframe src="${fileUrl}" title="Document preview" class="preview"></iframe>`
+    // Phones often can't show a PDF inside a page, so there is always an
+    // "open" button, and the inline PDF preview is hidden on small screens.
+    const preview = d.mime_type === 'application/pdf' ? `<p><a class="button-link" href="${fileUrl}" target="_blank" rel="noopener">Open document</a></p>
+      <iframe src="${fileUrl}" title="Document preview" class="preview pdf"></iframe>`
       : d.mime_type === 'image/heic' ? '<p class="muted">HEIC images cannot be previewed in most browsers. Download to view.</p>'
         : `<img src="${fileUrl}" alt="Uploaded document" class="preview">`;
     const expired = d.expires_on && d.expires_on < today();
@@ -331,7 +326,7 @@ module.exports = function createEnquiriesDocsRouter({
       <h1>${esc(DOC_TYPES[d.doc_type]?.label || d.doc_type)} ${badge(d.status)}</h1>
       <dl class="meta">
         <dt>Booking</dt><dd>${esc(d.reference)} · ${esc(d.customer_name)} · <a href="mailto:${esc(d.customer_email)}">${esc(d.customer_email)}</a></dd>
-        <dt>Dog</dt><dd>${esc(d.dog_name || 'All dogs on booking')}</dd>
+        <dt>Pet</dt><dd>${esc(d.dog_name || 'All pets on booking')}</dd>
         <dt>File</dt><dd><a href="${fileUrl}" download="${esc(d.original_name)}">${esc(d.original_name)}</a> · ${(d.size_bytes / 1024).toFixed(0)} KB</dd>
         <dt>Expires</dt><dd class="${expired ? 'expired' : ''}">${esc(d.expires_on || 'Not given')}${expired ? ' (expired)' : ''}</dd>
         <dt>Customer note</dt><dd>${esc(d.customer_note || '-')}</dd>
@@ -374,7 +369,7 @@ module.exports = function createEnquiriesDocsRouter({
       ${rows.length ? rows.map((e) => `<article class="card">
         <div class="row"><h3>${esc(e.name)} · ${esc(ENQUIRY_TOPICS[e.topic] || e.topic)}</h3>${badge(e.status)}</div>
         <p class="muted">${esc(e.created_at)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a>${e.phone ? ` · ${esc(e.phone)}` : ''}</p>
-        <p class="muted">${[e.pet_name, e.pet_breed, e.pet_weight_kg != null ? `${e.pet_weight_kg} kg` : '', e.origin && `from ${e.origin}`, e.destination && `to ${e.destination}`, e.travel_date && `on ${e.travel_date}`].filter(Boolean).map(esc).join(' · ')}</p>
+        <p class="muted">${[e.pet_name, e.pet_species && SPECIES[e.pet_species], e.pet_breed, e.pet_weight_kg != null ? `${e.pet_weight_kg} kg` : '', e.origin && `from ${e.origin}`, e.destination && `to ${e.destination}`, e.travel_date && `on ${e.travel_date}`].filter(Boolean).map(esc).join(' · ')}</p>
         <p class="message">${esc(e.message)}</p>
         <form method="post" action="/admin/enquiries/${e.id}" class="inline">
           <select name="status">${options({ new: 'New', in_progress: 'In progress', closed: 'Closed' }, e.status)}</select>
@@ -391,5 +386,7 @@ module.exports = function createEnquiriesDocsRouter({
   });
 
   router.requireAdmin = requireAdmin; // so other modules can reuse the same admin sign-in
+  // { cleared, outstanding }: boarding passes are only issued once cleared.
+  router.documentStatus = (booking) => documentStatus(db, booking, travelDirection(booking));
   return router;
 };

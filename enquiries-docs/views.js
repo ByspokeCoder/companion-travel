@@ -1,16 +1,72 @@
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Public pages reuse the marketing site's header, footer and /css/site.css so
+// they match (links are absolute because these pages live under /documents/...).
+// Keep in step with public/index.html.
+const SITE_HEADER = `<header class="site-header">
+  <div class="container header-inner">
+    <a href="/" class="logo"><img src="/img/favicon.svg" alt="">Companion Travel</a>
+    <nav aria-label="Main">
+      <input type="checkbox" id="nav-toggle" class="nav-toggle">
+      <label for="nav-toggle" class="nav-toggle-label" aria-label="Menu"><span></span></label>
+      <ul class="nav-list">
+        <li><a href="/how-it-works.html">How it works</a></li>
+        <li><a href="/the-coach.html">The coach</a></li>
+        <li><a href="/routes.html">Routes &amp; prices</a></li>
+        <li><a href="/faq.html">FAQ</a></li>
+        <li><a href="/contact.html">Contact</a></li>
+        <li><a href="/enquire" class="btn btn-small">Enquire</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>`;
+
+const SITE_FOOTER = `<footer class="site-footer">
+  <div class="container footer-grid">
+    <div>
+      <p class="footer-brand">Companion Travel</p>
+      <p>Pets and their people, travelling together on one coach. First journey 1 June 2027.</p>
+    </div>
+    <div>
+      <p class="footer-heading">Explore</p>
+      <ul>
+        <li><a href="/how-it-works.html">How it works</a></li>
+        <li><a href="/the-coach.html">The coach</a></li>
+        <li><a href="/routes.html">Routes &amp; prices</a></li>
+        <li><a href="/faq.html">FAQ</a></li>
+      </ul>
+    </div>
+    <div>
+      <p class="footer-heading">Get in touch</p>
+      <ul>
+        <li><a href="/enquire">Send an enquiry</a></li>
+        <li><a href="/documents">Upload pet documents</a></li>
+        <li>hello@companiontravel.example</li>
+        <li>+44 0000 000000</li>
+      </ul>
+    </div>
+  </div>
+  <div class="container footer-small">© 2026 Companion Travel. All rights reserved.</div>
+</footer>`;
+
+const ADMIN_HEADER = `<header class="top"><a href="/admin" class="brand">Companion Travel · Admin</a>
+<nav><a href="/admin/documents">Documents</a><a href="/admin/enquiries">Enquiries</a><form method="post" action="/admin/logout"><button class="link">Sign out</button></form></nav></header>`;
+
 function page(title, body, { admin = false } = {}) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Companion Travel</title>
+<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/css/site.css">
 <link rel="stylesheet" href="/enquiries-docs/static/style.css">
-</head><body><header class="top"><a href="/" class="brand">Companion Travel</a>
-<nav>${admin
-    ? '<a href="/admin/documents">Documents</a><a href="/admin/enquiries">Enquiries</a><form method="post" action="/admin/logout"><button class="link">Sign out</button></form>'
-    : '<a href="/enquire">Enquire</a><a href="/documents">Upload documents</a>'}</nav></header>
-<main>${body}</main></body></html>`;
+${admin ? '<meta name="robots" content="noindex">' : ''}
+</head><body class="ed ${admin ? 'ed-admin' : 'ed-public'}">
+${admin ? ADMIN_HEADER : SITE_HEADER}
+<main class="ed-main">${body}</main>
+${admin ? '' : SITE_FOOTER}
+</body></html>`;
 }
 
 const options = (map, selected) => Object.entries(map)

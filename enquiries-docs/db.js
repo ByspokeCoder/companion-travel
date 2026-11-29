@@ -8,6 +8,7 @@ function migrate(db) {
       email TEXT NOT NULL,
       phone TEXT,
       pet_name TEXT,
+      pet_species TEXT,
       pet_breed TEXT,
       pet_weight_kg REAL,
       origin TEXT,
@@ -51,6 +52,9 @@ function migrate(db) {
       at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+  // Added after the first release: upgrade existing databases in place.
+  const cols = db.prepare(`SELECT name FROM pragma_table_info('enquiries')`).all().map((c) => c.name);
+  if (!cols.includes('pet_species')) db.exec('ALTER TABLE enquiries ADD COLUMN pet_species TEXT');
 }
 
 module.exports = { migrate };
