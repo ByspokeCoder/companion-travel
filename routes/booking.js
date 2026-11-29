@@ -166,6 +166,21 @@ function publicBooking(b) {
 
 // Document rules follow the booking's own leg (a half journey may stay within the EU).
 const direction = (b) => require('../lib/itinerary').legDirection(b.trip, b.from_stop, b.to_stop);
+let docsConfig = null;
+try { docsConfig = require('../enquiries-docs/config'); } catch { /* documents module not installed */ }
+
+/** What pets need for this leg, straight from the documents module's rules so the two can't drift. */
+function documentsNoticeHtml(dir) {
+  if (!docsConfig || dir === 'domestic') return '';
+  const forDog = docsConfig.requirementsFor(dir, 'dog'), forCat = docsConfig.requirementsFor(dir, 'cat');
+  if (!forDog.length) return '';
+  const catKeys = new Set(forCat.map(r => r.key));
+  const where = { to_gb: 'into the UK', to_eu: 'from the UK into the EU', eu_internal: 'between Spain and France' }[dir] || 'across a border';
+  return html`<div class="alert alert-info docs-notice" data-dir="${dir}">This journey travels ${where}. Every pet needs:
+    ${forDog.map((r, i) => html`${i ? (i === forDog.length - 1 ? ' and ' : ', ') : ' '}${r.label}${catKeys.has(r.key) ? '' : ' (dogs only)'}`)}.
+    You upload these in My account after booking, and they must be approved before we issue your boarding passes.</div>`;
+}
+
 /** Contact step: signed in, sign in, create an account, or continue as a guest. */
 function contactFieldsetHtml(customer, values, nextUrl) {
   if (customer) {
@@ -286,7 +301,17 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${itineraryHtml(trip)}
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
-      ${trip.international ? html`<div class="alert alert-info">This trip crosses ${trip.travel_direction === 'to_gb' ? 'into the UK' : 'into the EU'}. Every pet needs a microchip, a rabies vaccination and a pet passport or Animal Health Certificate${trip.travel_direction === 'to_gb' ? ', and dogs also need a tapeworm treatment from a vet 1 to 5 days before arriving in the UK' : ''}. <a href="/documents">Upload documents</a> once you've booked.</div>` : ''}
+      ${(() => {
+        // One notice per kind of leg; public/js/booking.js shows the one for the chosen stops.
+        const chosen = itin.legDirection(trip, values.from_stop, values.to_stop);
+        const legs = {};
+        for (const a of points) for (const b of points) legs[`${a.location}|${b.location}`] = itin.legDirection(trip, a.location, b.location);
+        const dirs = [...new Set(Object.values(legs))];
+        return html`<div id="docs-notices" data-legs="${JSON.stringify(legs)}">${dirs.map(d => {
+          const n = documentsNoticeHtml(d);
+          return n ? html`<div ${d === chosen ? '' : raw('hidden')} data-for="${d}">${n}</div>` : '';
+        })}</div>`;
+      })()}
       <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
         <p class="hint">A half journey joins or leaves at ${points.slice(1, -1).map(p => p.location).join(' or ')}.</p></section>
       <form method="post" action="/trips/${trip.code}/book" id="book-form"

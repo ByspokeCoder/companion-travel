@@ -198,3 +198,4 @@ ul.plain li { padding: 4px 0; border-bottom: 1px solid var(--bk-line); }
 .confirm-hero h1 { margin-top: 0; }
 .confirm-hero .ref { font-size: 1.3rem; letter-spacing: .04em; color: var(--bk-ink); }
 .next-steps li { margin-bottom: 8px; }
+.alert-ok { background: #DDF1E6; border-color: #A9D8BD; color: #155E3A; }

@@ -222,6 +222,7 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
         <li class="${!st.ok ? 'now' : 'done'}"><span>2</span> Documents approved</li>
         <li class="${ticketsReady ? 'done' : ''}"><span>3</span> Print boarding passes</li>
       </ol>` : ''}
+      ${req.query.uploaded ? html`<div class="alert alert-ok" role="status">Thanks, your document is uploaded and waiting for review. We'll check it as soon as we can.</div>` : ''}
       ${views.bookingSummaryHtml(b)}
       ${b.status === 'reserved' ? html`<div class="card">
         <h2>Payment</h2>
