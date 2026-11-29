@@ -51,8 +51,8 @@ These follow the coach and routes pages. All the numbers are per-trip settings i
 - **Coach layout:** owners on the upper deck, 8 rows of A B | C D (32 seats). Dogs on the lower deck in 16 kennels: 6 small, 6 medium, 4 large.
 - **Dog sizes:** small under 10 kg, medium 10 to 25 kg, large over 25 kg. The form suggests a size from the weight.
 - **Kennels:** assigned automatically. If a size is sold out, the dog gets the next size up at its own size's price.
-- **Per booking:** 1 to 6 passengers, up to 2 dogs each.
-- **Prices (Andrew's revised list, in euros, per passenger):** full journey €500 for 1 person, €1,500 with a dog over 20 kg, €1,300 with a dog of 20 kg or under, and €600 for each extra pet. Half journey €250, €1,000, €800 and €300. A dog of exactly 20 kg is in the lower band. The with-a-dog fare covers one dog, priced by its weight. With two dogs, the heavier one is priced as the first dog and the other as an extra pet. Dog weight is required at booking. Kennel size doesn't change the price. You can change all eight fares per trip in admin.
+- **Per booking:** 1 to 6 passengers, up to 2 pets each.
+- **Prices (Andrew's revised list, in euros, per passenger):** full journey €500 for 1 person, €1,500 with a large animal (over 20 kg), €1,300 with a small animal (20 kg or under), and €600 for each extra pet. Half journey €250, €1,000, €800 and €300. An animal of exactly 20 kg is small. The with-a-pet fare covers one animal, priced by its weight. With two pets, the heavier one is priced as the first and the other as an extra pet. Pet weight is required at booking. Pets can be dogs, cats or other animals. Kennel size doesn't change the price. You can change all eight fares per trip in admin.
 - **Half journey:** joining or leaving at the start of a midway day (Peniscola or Clermont-Ferrand on the current route). Any booking that isn't end to end counts as half. Seats and kennels are held for the whole trip either way, so they aren't resold for the other part yet.
 - **Dates:** 1 and 8 March 2027 are placeholders.
 - **Overnight stays:** shown on the itinerary. Hotel rooms are not part of the booking yet.

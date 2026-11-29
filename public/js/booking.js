@@ -36,7 +36,9 @@
       ? 'Please choose a leaving stop after your joining stop.'
       : j0.kind === 'full' ? 'Full journey' : 'Half journey: ' + fromSel.value + ' to ' + toSel.value;
     form.querySelectorAll('.seat[data-seat]').forEach(function (b) { b.classList.toggle('mine', !!chosen[b.dataset.seat]); });
-    document.getElementById('total').textContent = fmt.format(total / 100).replace(/\.00$/, '');
+    var txt = fmt.format(total / 100).replace(/\.00$/, '');
+    document.getElementById('total').textContent = txt;
+    var m = document.getElementById('total-m'); if (m) m.textContent = txt;
   }
   sets.forEach(function (fs, i) {
     fs.addEventListener('focusin', function () { setActive(i); });
