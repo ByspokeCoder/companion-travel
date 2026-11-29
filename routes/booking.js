@@ -47,7 +47,7 @@ function seatMapHtml(map, { interactive = false, mine = new Set() } = {}) {
     <div class="seatmap-front">Upper deck · front of coach</div>
     ${map.rows.map(r => html`<div class="seat-row">
       <span class="row-no">${r.row}</span>
-      ${r.cells.map(c => c.aisle ? raw('<span class="aisle"></span>') : html`<button type="button"
+      ${r.cells.map(c => c.stairs ? raw('<span class="seat-stairs" title="Stairs">Stairs</span>') : c.aisle ? raw('<span class="aisle"></span>') : html`<button type="button"
         class="seat${c.available === false ? ' taken' : ''}${mine.has(c.label) ? ' mine' : ''}"
         data-seat="${c.label}" ${c.available === false || !interactive ? raw('disabled') : ''}
         title="Seat ${c.label}${c.available === false ? ' (taken)' : ''}">${c.label}</button>`)}

@@ -42,6 +42,17 @@ test('creates a booking with the right price and a CT- reference', () => {
   assert.equal(cat.total_cents, 130000); // small animal
 });
 
+test('upper deck is 2+1 with 23 seats and no 6C (stairs)', () => {
+  const db = freshDb();
+  const trip = B.getTripByCode(db, TRIP);
+  const seats = B.allSeatLabels(trip);
+  assert.equal(seats.length, 23);
+  assert.deepEqual(seats.slice(0, 3), ['1A', '1B', '1C']);
+  assert.ok(!seats.includes('6C') && !seats.includes('1D'));
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '6C' }] })));
+  assert.equal(B.seatMap(db, trip).rows[5].cells.filter(c => c.stairs).length, 1);
+});
+
 test('stops double booking of a seat', () => {
   const db = freshDb();
   B.createBooking(db, TRIP, req());
@@ -60,10 +71,10 @@ test('kennels: own size first, then the next size up at the same price, then sol
   // 4 large kennels: fill them, then a 5th large dog has nowhere to go
   B.createBooking(db, TRIP, req({ passengers: [{ name: 'A', seat: '8B', dogs: [{ name: 'L1', size: 'large', weight_kg: 30 }, { name: 'L2', size: 'large', weight_kg: 30 }] },
     { name: 'B', seat: '8C', dogs: [{ name: 'L3', size: 'large', weight_kg: 30 }, { name: 'L4', size: 'large', weight_kg: 30 }] }] }));
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'L5', size: 'large', weight_kg: 30 }] }] })), /no large kennels left/);
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', size: 'small', weight_kg: 6 }, { name: 'b', size: 'small', weight_kg: 6 }, { name: 'c', size: 'small', weight_kg: 6 }] }] })), /up to 2 pets/);
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', weight_kg: 5 }] }] })), /kennel size/);
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', size: 'small' }] }] })), /weight/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'L5', size: 'large', weight_kg: 30 }] }] })), /no large kennels left/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', size: 'small', weight_kg: 6 }, { name: 'b', size: 'small', weight_kg: 6 }, { name: 'c', size: 'small', weight_kg: 6 }] }] })), /up to 2 pets/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', weight_kg: 5 }] }] })), /kennel size/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', size: 'small' }] }] })), /weight/);
 });
 
 test('part journeys: any stop, priced by stops travelled', () => {
@@ -84,7 +95,7 @@ test('part journeys: any stop, priced by stops travelled', () => {
   assert.deepEqual(pts[4], { location: 'Peñíscola', day: 2, time: '08:00', arriveDay: 1, arriveTime: '18:00' });
   assert.deepEqual([pts[1].day, pts[1].time, pts[1].arriveTime], [1, '10:00', '10:00']);
   // Any listed stop works, e.g. Valencia to Perpignan (Spain to France) as a half journey
-  const vp = B.createBooking(db, TRIP, one({ from_stop: 'Valencia', to_stop: 'Perpignan', passengers: [{ name: 'Vi', seat: '8D', dogs: [{ name: 'Mo', size: 'small', weight_kg: 5 }] }] }));
+  const vp = B.createBooking(db, TRIP, one({ from_stop: 'Valencia', to_stop: 'Perpignan', passengers: [{ name: 'Vi', seat: '7C', dogs: [{ name: 'Mo', size: 'small', weight_kg: 5 }] }] }));
   assert.equal(vp.journey, 'half');
   assert.equal(vp.total_cents, 65000); // 3 stops (1 to 6 band, 50%), small animal
   // Andrew's bands: 1 to 6 stops 50%, 7 to 8 stops 75%, 9 to 12 stops 100% of the full fare
@@ -124,7 +135,7 @@ test('cancelling releases seats; expired holds are released', () => {
   assert.doesNotThrow(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '1A' }] })));
 
   const past = new Date(Date.now() - 72 * 3600e3);
-  const old = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Old', seat: '8D' }] }), past);
+  const old = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Old', seat: '7C' }] }), past);
   assert.equal(B.releaseExpiredHolds(db), 1);
   assert.equal(B.getBooking(db, old.id).status, 'cancelled');
   assert.throws(() => B.markPaid(db, old.id), /cancelled/);

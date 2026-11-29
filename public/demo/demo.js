@@ -62,7 +62,9 @@
   };
 
   // ---------- Coach: seats upstairs, kennels downstairs ----------
-  const ROWS = 8, LETTERS = ['A', 'B', '-', 'C', 'D'];
+  // Upper deck 2+1 (A B | C), 8 rows. No seat at 6C: the stairs arrive there. 23 seats.
+  const ROWS = 8, LETTERS = ['A', 'B', '-', 'C'], NO_SEAT = new Set(['6C']);
+  const ALL_SEATS = []; for (let r = 1; r <= ROWS; r++) LETTERS.forEach((L) => { if (L !== '-' && !NO_SEAT.has(r + L)) ALL_SEATS.push(r + L); });
   const KENNELS = [].concat(
     Array.from({ length: 6 }, (_, i) => ({ label: 'K' + (i + 1), size: 'small' })),
     Array.from({ length: 6 }, (_, i) => ({ label: 'K' + (i + 7), size: 'medium' })),
@@ -70,7 +72,7 @@
   const SIZES = ['small', 'medium', 'large'];
   const sizeFor = (kg) => (kg < 10 ? 'small' : kg <= 25 ? 'medium' : 'large');
   // A few seats already sold, so the demo coach looks like a real one.
-  const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '2D', '5A', '7C'], kennels: ['K1', 'K7', 'K13'] }, 'MAI-MAL-2027-06-08': { seats: ['3A', '3B', '6D'], kennels: ['K2', 'K8'] } };
+  const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '5A', '7C'], kennels: ['K1', 'K7', 'K13'] }, 'MAI-MAL-2027-06-08': { seats: ['3A', '3B', '8C'], kennels: ['K2', 'K8'] } };
 
   // ---------- Pet document rules (same as the documents module) ----------
   const COUNTRY = { malaga: 'ES', almeria: 'ES', murcia: 'ES', valencia: 'ES', peniscola: 'ES', barcelona: 'ES', perpignan: 'FR', 'la canourgue': 'FR', 'clermont-ferrand': 'FR', bourges: 'FR', versailles: 'FR', calais: 'FR', maidstone: 'GB' };
@@ -171,7 +173,7 @@
       const pts = points(t), i = pts.findIndex((p) => p.location === from), j = pts.findIndex((p) => p.location === to);
       if (i < 0 || j <= i) return;
       if (date && addDays(t.date, pts[i].day - 1) < date) return;
-      results.push({ t, a: pts[i], b: pts[j], stops: j - i, f: faresFor(j - i, pts.length - 1), left: ROWS * 4 - takenFor(t.code).seats.size });
+      results.push({ t, a: pts[i], b: pts[j], stops: j - i, f: faresFor(j - i, pts.length - 1), left: ALL_SEATS.length - takenFor(t.code).seats.size });
     });
     // One page: a matching search (or no search) opens the booking form straight away.
     if (!from || !to) return viewTrip(TRIPS[0].code, {});
@@ -211,9 +213,9 @@
     const pts = points(t), last = pts.length - 1, taken = takenFor(code), user = me();
     const v = values || {};
     const fromSel = v.from || canonStop(t, q.from) || pts[0].location, toSel = v.to || canonStop(t, q.to) || pts[last].location;
-    const seatBtns = (r) => LETTERS.map((L) => L === '-' ? '<span class="aisle"></span>' : `<button type="button" class="seat${taken.seats.has(r + L) ? ' taken' : ''}" data-seat="${r + L}" ${taken.seats.has(r + L) ? 'disabled' : ''}>${r + L}</button>`).join('');
+    const seatBtns = (r) => LETTERS.map((L) => L === '-' ? '<span class="aisle"></span>' : NO_SEAT.has(r + L) ? '<span class="seat-stairs" title="Stairs">Stairs</span>' : `<button type="button" class="seat${taken.seats.has(r + L) ? ' taken' : ''}" data-seat="${r + L}" ${taken.seats.has(r + L) ? 'disabled' : ''}>${r + L}</button>`).join('');
     const kLeft = (s) => KENNELS.filter((k) => k.size === s && !taken.kennels.has(k.label)).length;
-    const freeSeats = []; for (let r = 1; r <= ROWS; r++) LETTERS.forEach((L) => { if (L !== '-' && !taken.seats.has(r + L)) freeSeats.push(r + L); });
+    const freeSeats = ALL_SEATS.filter((x) => !taken.seats.has(x));
     const pax = (i) => {
       const g = (k) => esc(v[`p${i}_${k}`] || '');
       const pet = (j) => `<div class="dog-fields pet-slot" data-pet="${j}" ${v[`p${i}_d${j}_name`] || v[`p${i}_d${j}_weight`] ? '' : 'hidden'}>

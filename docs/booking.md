@@ -48,7 +48,7 @@ Each trip also has a border crossing setting: `to_gb` for Spain to UK, `to_eu` f
 
 ## Assumptions to confirm
 These follow the coach and routes pages. All the numbers are per-trip settings in the admin.
-- **Coach layout:** owners on the upper deck, 8 rows of A B | C D (32 seats). Pets on the lower deck in 16 kennels: 6 small, 6 medium, 4 large.
+- **Coach layout:** owners on the upper deck, 8 rows of A B | C, 2+1 (23 seats: no 6C, where the stairs arrive). Pets on the lower deck in 16 kennels: 6 small, 6 medium, 4 large.
 - **Kennel sizes:** small under 10 kg, medium 10 to 25 kg, large over 25 kg. The form suggests a size from the weight.
 - **Kennels:** assigned automatically. If a size is sold out, the pet gets the next size up at no extra cost.
 - **Per booking:** 1 to 6 passengers, up to 2 pets each.

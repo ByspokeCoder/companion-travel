@@ -63,6 +63,7 @@ details.dog summary { cursor: pointer; color: var(--bk-ink-2); font-weight: 500;
 .seat-row.pet-zone { background: rgba(232,163,61,.12); }
 .row-no { width: 18px; font-size: .75rem; color: var(--bk-muted); text-align: right; }
 .aisle { width: 18px; }
+.seat-stairs { width: 44px; height: 40px; box-sizing: border-box; border: 1px dashed var(--bk-line); border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: .62rem; color: var(--bk-muted); background: repeating-linear-gradient(0deg, transparent 0 6px, rgba(18,63,58,.06) 6px 8px); }
 .seat { width: 44px; height: 40px; border-radius: 8px 8px 12px 12px; border: 1px solid var(--bk-ink-2); background: #fff; color: var(--bk-ink); font: 600 .78rem Inter, sans-serif; cursor: pointer; padding: 0; }
 @media (hover: hover) { .seat:hover:not([disabled]):not(.mine) { background: #E7F1EF; } }
 .seat.pz { border-color: var(--bk-accent); border-width: 2px; }
@@ -150,7 +151,8 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
   h1 { font-size: 1.9rem; line-height: 1.15; }
   .bk-main { padding-block: 16px 40px; }
   .card { padding: 14px 14px; }
-  .seat { width: 52px; height: 44px; font-size: .85rem; }   /* bigger tap targets */
+  .seat, .seat-stairs { width: 52px; height: 44px; }
+  .seat { font-size: .85rem; }   /* bigger tap targets */
   .itin-stop { grid-template-columns: 98px 1fr; }
   .itin-time { font-size: .8rem; white-space: nowrap; }
   .fares-tbl th, .fares-tbl td { padding: 8px 6px; font-size: .92rem; }

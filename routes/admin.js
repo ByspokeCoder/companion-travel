@@ -249,7 +249,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           <span></span>
           ${FARES.map(([k, label]) => html`<label>${label} (€)<input type="number" step="0.01" min="0" name="fare_${k}" value="${trip[`fare_${k}`] ?? euros(trip[`fare_${k}_cents`])}" required></label>`)}
           <label>Upper deck seat rows<input type="number" min="1" max="20" name="seat_rows" value="${v('seat_rows') || 8}"></label>
-          <label>Seat letters per row (- is the aisle)<input name="seat_letters" value="${v('seat_letters') || 'AB-CD'}" pattern="[A-Za-z-]+"></label>
+          <label>Seat letters per row (- is the aisle, then / and any places with no seat)<input name="seat_letters" value="${v('seat_letters') || 'AB-C/6C'}" pattern="[A-Za-z\-]+(/[0-9]+[A-Za-z](,[0-9]+[A-Za-z])*)?"></label>
           <label>Lower deck kennels<input name="kennel_layout" value="${v('kennel_layout') || 'S6,M6,L4'}" placeholder="S6,M6,L4"><small>S, M, L and how many of each</small></label>
         </div>
         <label>Notes for customers<textarea name="notes" rows="3">${v('notes')}</textarea></label>
@@ -263,8 +263,8 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
     if (!/^[A-Za-z0-9-]{3,40}$/.test(t.code)) throw new B.BookingError('Code must be 3 to 40 letters, numbers or dashes');
     for (const k of ['title', 'origin', 'destination', 'depart_at']) if (!t[k]) throw new B.BookingError(`Please fill in ${k.replace('_', ' ')}`);
     t.seat_rows = Math.max(1, Math.min(20, parseInt(t.seat_rows, 10) || 8));
-    t.seat_letters = (t.seat_letters || 'AB-CD').toUpperCase();
-    if (!/^[A-Z-]+$/.test(t.seat_letters) || !/[A-Z]/.test(t.seat_letters)) throw new B.BookingError('Seat letters should look like AB-CD');
+    t.seat_letters = String(t.seat_letters || 'AB-C/6C').toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z-]*[A-Z][A-Z-]*(\/\d+[A-Z](,\d+[A-Z])*)?$/.test(t.seat_letters)) throw new B.BookingError('Seat letters should look like AB-C, or AB-C/6C where 6C has no seat');
     t.kennel_layout = (t.kennel_layout || 'S6,M6,L4').toUpperCase().replace(/\s+/g, '');
     if (!B.validKennelLayout(t.kennel_layout)) throw new B.BookingError('Kennels should look like S6,M6,L4');
     t.travel_direction = ['to_gb', 'to_eu'].includes(t.travel_direction) ? t.travel_direction : null;
