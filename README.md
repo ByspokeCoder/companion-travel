@@ -16,13 +16,7 @@ The booking, enquiry and document-upload features are being added as a Node 22 +
 On GitHub Pages only the static pages work; those links need the Node server, which needs a Node host.
 
 ## Placeholders
-Every guess is wrapped in `<mark class="guess">` and shows highlighted on the site, with a banner explaining it. Find them all with:
-
-```sh
-grep -o '<mark class="guess"[^>]*>[^<]*' public/*.html | sed 's/<mark[^>]*>//'
-```
-
-See `docs/placeholders.md` for the list to confirm. When something is confirmed, remove the `<mark>` wrapper. When nothing is left, delete the `.draft-banner` line from each page.
+Some details on the site (fares, contact details, some coach features and FAQ answers) were written as placeholders. They are not highlighted on the site; `docs/placeholders.md` lists them so they can be confirmed or replaced.
 
 ## Preview locally
 ```sh

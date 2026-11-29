@@ -1,6 +1,6 @@
 # Placeholders to confirm
 
-Everything below was written by Claude as a guess. Confirm or replace each one.
+Everything below was written by Claude as a guess. It appears on the site unhighlighted. Confirm or replace each one.
 
 ## contact.html
 - +44 0000 000000
