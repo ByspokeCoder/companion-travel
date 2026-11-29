@@ -25,7 +25,7 @@ const SITE_FOOTER = `<footer class="site-footer">
   <div class="container footer-grid">
     <div>
       <p class="footer-brand">Companion Travel</p>
-      <p>Pets and their people, travelling together on one coach. First journeys Q1 2027.</p>
+      <p>Pets and their people, travelling together on one coach. First journey 1 June 2027.</p>
     </div>
     <div>
       <p class="footer-heading">Explore</p>
