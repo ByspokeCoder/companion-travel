@@ -45,13 +45,14 @@
   const canonStop = (trip, v) => (points(trip).find((p) => key(p.location) === key(v)) || {}).location;
   const allStops = () => { const s = []; TRIPS.forEach((t) => points(t).forEach((p) => { if (!s.includes(p.location)) s.push(p.location); })); return s; };
 
-  // ---------- Fares (cents): whole way, down to one stop, equal steps per stop ----------
+  // ---------- Fares (cents): three bands by stops travelled ----------
+  // 1 to 6 stops, 7 to 8 stops, 9 to 12 stops: 50%, 75% and 100% of the full fare (Andrew, 29 Nov 2026).
   const FULL = { single: 50000, petLarge: 150000, petSmall: 130000, extra: 60000 };
-  const MIN = { single: 10000, petLarge: 30000, petSmall: 26000, extra: 12000 };
+  const BANDS = [{ max: 6, ratio: 0.5 }, { max: 8, ratio: 0.75 }, { max: Infinity, ratio: 1 }];
   function faresFor(stops, total) {
     if (stops >= total) return FULL;
-    const r = Math.max(0, stops - 1) / (total - 1), f = {};
-    Object.keys(FULL).forEach((k) => { f[k] = Math.round((MIN[k] + (FULL[k] - MIN[k]) * r) / 1000) * 1000; });
+    const band = BANDS.find((b) => stops <= b.max), f = {};
+    Object.keys(FULL).forEach((k) => { f[k] = Math.round(FULL[k] * band.ratio / 500) * 500; });
     return f;
   }
   const passengerFare = (f, pets) => {
@@ -255,7 +256,7 @@
           <fieldset class="card"><legend>Payment</legend>
             <label class="radio"><input type="radio" name="mode" value="pay_now" ${(v.mode || 'pay_now') === 'pay_now' ? 'checked' : ''}> Pay now by card</label>
             <label class="radio"><input type="radio" name="mode" value="reserve" ${v.mode === 'reserve' ? 'checked' : ''}> Reserve now, pay within 48 hours</label>
-            <p class="total">Total: <strong id="total">€0</strong> <span class="hint">Per passenger. The fare depends on how many stops you travel. The fare with a pet covers one animal, priced by weight: large animals are over 20 kg. Each extra pet is charged separately.</span></p>
+            <p class="total">Total: <strong id="total">€0</strong> <span class="hint">Per passenger. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12. The fare with a pet covers one animal, priced by weight: large animals are over 20 kg. Each extra pet is charged separately.</span></p>
             <button class="btn" type="submit">Continue to payment</button></fieldset>
         </div></div>
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">€0</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>

@@ -72,16 +72,14 @@ function kennelPanelHtml(trip, map, { detailed = false } = {}) {
   </div>`;
 }
 
-/** Fares by how far you travel: a few sample trips from the trip's own stops. */
+/** Fares by how far you travel: the trip's three price bands. */
 function faresTableHtml(trip) {
-  const pts = B.boardingPoints(trip), steps = B.fareSteps(trip), n = steps.length;
-  // Shortest hop, about a third, about two thirds, and the whole way.
-  const picks = [...new Set([1, Math.round(n / 3), Math.round((2 * n) / 3), n])].filter(k => k >= 1);
-  return html`<div class="tbl-wrap"><table class="tbl fares-tbl"><thead><tr><th>Per passenger</th>${picks.map(k => html`<th>${k === n ? 'Whole way' : `${k} stop${k === 1 ? '' : 's'}`}<br><small>e.g. ${pts[0].location} to ${pts[k].location}</small></th>`)}</tr></thead><tbody>
-    <tr><td>With a large animal (over ${B.LARGE_PET_KG} kg)</td>${picks.map(k => html`<td>${money(steps[k - 1].petLarge)}</td>`)}</tr>
-    <tr><td>With a small animal (${B.LARGE_PET_KG} kg or under)</td>${picks.map(k => html`<td>${money(steps[k - 1].petSmall)}</td>`)}</tr>
-    <tr><td>Each extra pet</td>${picks.map(k => html`<td>${money(steps[k - 1].extra)}</td>`)}</tr>
-    <tr><td>1 person, no pet</td>${picks.map(k => html`<td>${money(steps[k - 1].single)}</td>`)}</tr>
+  const bands = B.fareBands(trip);
+  return html`<div class="tbl-wrap"><table class="tbl fares-tbl"><thead><tr><th>Per passenger</th>${bands.map(b => html`<th>${b.label}</th>`)}</tr></thead><tbody>
+    <tr><td>With a large animal (over ${B.LARGE_PET_KG} kg)</td>${bands.map(b => html`<td>${money(b.fares.petLarge)}</td>`)}</tr>
+    <tr><td>With a small animal (${B.LARGE_PET_KG} kg or under)</td>${bands.map(b => html`<td>${money(b.fares.petSmall)}</td>`)}</tr>
+    <tr><td>Each extra pet</td>${bands.map(b => html`<td>${money(b.fares.extra)}</td>`)}</tr>
+    <tr><td>1 person, no pet</td>${bands.map(b => html`<td>${money(b.fares.single)}</td>`)}</tr>
   </tbody></table></div>`;
 }
 
@@ -318,7 +316,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         })}</div>`;
       })()}
       <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
-        <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel, from ${money(B.fareSteps(trip)[0].petLarge)} for one stop to ${money(B.fares(trip, 'full').petLarge)} for the whole way from ${points[0].location} to ${points[points.length - 1].location} (with a large animal). The total updates as you choose.</p></section>
+        <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}">
           <fieldset class="card journey-pick">

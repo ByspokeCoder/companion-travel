@@ -72,9 +72,9 @@ test('part journeys: any stop, priced by stops travelled', () => {
   const h = B.createBooking(db, TRIP, one({ from_stop: 'peniscola', to_stop: 'Maidstone' }));
   assert.equal(h.journey, 'half');
   assert.equal(h.from_stop, 'Peñíscola');
-  assert.equal(h.total_cents, 92000); // 8 of 12 stops, small animal (15 kg)
+  assert.equal(h.total_cents, 97500); // 8 stops (7 to 8 band, 75%), small animal (15 kg)
   const h2 = B.createBooking(db, TRIP, req({ from_stop: 'Malaga', to_stop: 'Clermont-Ferrand', passengers: [{ name: 'Al', seat: '5B' }] }));
-  assert.equal(h2.total_cents, 35000); // 8 stops, no pet
+  assert.equal(h2.total_cents, 37500); // 8 stops, no pet
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Maidstone', to_stop: 'Malaga' })), /not a stop where you can join/);
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Clermont-Ferrand', to_stop: 'Peñíscola' })), /after your joining stop/);
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Paris' })), /not a stop/);
@@ -86,13 +86,16 @@ test('part journeys: any stop, priced by stops travelled', () => {
   // Any listed stop works, e.g. Valencia to Perpignan (Spain to France) as a half journey
   const vp = B.createBooking(db, TRIP, one({ from_stop: 'Valencia', to_stop: 'Perpignan', passengers: [{ name: 'Vi', seat: '8D', dogs: [{ name: 'Mo', size: 'small', weight_kg: 5 }] }] }));
   assert.equal(vp.journey, 'half');
-  assert.equal(vp.total_cents, 45000); // 3 stops, small animal
-  // Andrew's scale: 1,500 the whole way down to 300 for one stop (large animal), others in proportion
+  assert.equal(vp.total_cents, 65000); // 3 stops (1 to 6 band, 50%), small animal
+  // Andrew's bands: 1 to 6 stops 50%, 7 to 8 stops 75%, 9 to 12 stops 100% of the full fare
   const steps = B.fareSteps(vp.trip);
   assert.equal(steps.length, 12);
-  assert.deepEqual(steps[0], { single: 10000, petLarge: 30000, petSmall: 26000, extra: 12000 });
-  assert.deepEqual(steps[11], { single: 50000, petLarge: 150000, petSmall: 130000, extra: 60000 });
-  assert.ok(steps.every((f, k) => k === 0 || f.petLarge > steps[k - 1].petLarge));
+  assert.deepEqual(steps.map(f => f.petLarge / 100), [750, 750, 750, 750, 750, 750, 1125, 1125, 1500, 1500, 1500, 1500]);
+  assert.deepEqual(B.fareBands(vp.trip).map(b => [b.label, b.fares]), [
+    ['1 to 6 stops', { single: 25000, petLarge: 75000, petSmall: 65000, extra: 30000 }],
+    ['7 to 8 stops', { single: 37500, petLarge: 112500, petSmall: 97500, extra: 45000 }],
+    ['9 to 12 stops', { single: 50000, petLarge: 150000, petSmall: 130000, extra: 60000 }],
+  ]);
   assert.equal(itin.legDirection(vp.trip, vp.from_stop, vp.to_stop), 'eu_internal');
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Maidstone', to_stop: 'Malaga' })), /not a stop where you can join/);
 });
@@ -315,7 +318,7 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   assert.ok(me.jar.has('ct_account'));
   const payUrl = res.headers.get('location');
   const [, ref] = /\/pay\/(CT-\w+)\?/.exec(payUrl);
-  assert.equal(db.prepare('SELECT total_cents FROM bookings WHERE reference = ?').get(ref).total_cents, 92000); // 8 stops, small pet
+  assert.equal(db.prepare('SELECT total_cents FROM bookings WHERE reference = ?').get(ref).total_cents, 97500); // 8 stops, small pet
 
   // Step 3: test card; step 4: confirmation
   res = await me.post(payUrl, card);

@@ -208,17 +208,17 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
         <td>${t.origin} → ${t.destination}<br><small>${t.code}</small></td>
         <td>${m.total - m.available} / ${m.total}</td>
         <td>${m.kennels.filter(k => !k.available).length} / ${m.kennels.length}</td>
-        <td>${money(B.fares(t, 'full').single)} · ${money(B.fares(t, 'full').petSmall)}–${money(B.fares(t, 'full').petLarge)} with pet<br><small>Shortest hop ${money(B.fares(t, 'half').single)} · ${money(B.fares(t, 'half').petSmall)}–${money(B.fares(t, 'half').petLarge)}</small></td>
+        <td>${money(B.fares(t, 'full').single)} · ${money(B.fares(t, 'full').petSmall)}–${money(B.fares(t, 'full').petLarge)} with pet<br><small>1 to 6 stops ${money(B.fares(t, 'half').single)} · ${money(B.fares(t, 'half').petSmall)}–${money(B.fares(t, 'half').petLarge)}</small></td>
         <td>${badge(t.status)}</td>
         <td><a href="/admin/trips/${t.code}/manifest">Manifest</a> · <a href="/admin/trips/${t.code}">Edit</a> · <a href="/admin?trip=${encodeURIComponent(t.code)}">Bookings</a></td></tr>`; })}
       </tbody></table></div>`));
   });
 
   const FARES = [
-    ['full_single', 'Full journey, 1 person'], ['full_pet_large', 'Full journey, with a large animal (over 20 kg)'],
-    ['full_pet_small', 'Full journey, with a small animal (20 kg or under)'], ['full_extra_pet', 'Full journey, each extra pet'],
-    ['half_single', 'Shortest hop (one stop), 1 person'], ['half_pet_large', 'Shortest hop, with a large animal (over 20 kg)'],
-    ['half_pet_small', 'Shortest hop, with a small animal (20 kg or under)'], ['half_extra_pet', 'Shortest hop, each extra pet'],
+    ['full_single', '9 to 12 stops, 1 person'], ['full_pet_large', '9 to 12 stops, with a large animal (over 20 kg)'],
+    ['full_pet_small', '9 to 12 stops, with a small animal (20 kg or under)'], ['full_extra_pet', '9 to 12 stops, each extra pet'],
+    ['half_single', '1 to 6 stops, 1 person'], ['half_pet_large', '1 to 6 stops, with a large animal (over 20 kg)'],
+    ['half_pet_small', '1 to 6 stops, with a small animal (20 kg or under)'], ['half_extra_pet', '1 to 6 stops, each extra pet'],
   ];
   const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout',
     'travel_direction', 'status', 'notes', 'itinerary_text', ...FARES.map(([k]) => `fare_${k}`)];
@@ -253,7 +253,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           <label>Lower deck kennels<input name="kennel_layout" value="${v('kennel_layout') || 'S6,M6,L4'}" placeholder="S6,M6,L4"><small>S, M, L and how many of each</small></label>
         </div>
         <label>Notes for customers<textarea name="notes" rows="3">${v('notes')}</textarea></label>
-        <label>Itinerary <small>one stop per line as "time | activity | place", with a "Day 1", "Day 2" line before each day. Passengers can join and leave at any stop. Fares scale in equal steps per stop from the shortest-hop fares to the full fares.</small>
+        <label>Itinerary <small>one stop per line as "time | activity | place", with a "Day 1", "Day 2" line before each day. Passengers can join and leave at any stop. Fares come in three bands: 1 to 6 stops, 7 to 8 stops (halfway between) and 9 to 12 stops (the full fares).</small>
           <textarea name="itinerary_text" rows="16" class="mono" placeholder="Day 1&#10;08:00 | Depart | Malaga&#10;10:00-10:30 | Animal welfare stop | Almeria">${trip.itinerary_text ?? itin.toText(itin.parse(trip.itinerary))}</textarea></label>
         <button class="btn" type="submit">${isNew ? 'Add trip' : 'Save changes'}</button>
       </form>`));
