@@ -4,7 +4,7 @@ Express router for the enquiry form, booking-linked pet document uploads, and ad
 
 ```js
 app.use(require('./enquiries-docs')({
-  db,                                        // shared DatabaseSync (bookings, booking_dogs tables)
+  db,                                        // shared DatabaseSync (bookings, booking_dogs tables; optional booking_dogs.species = dog | cat | other)
   travelDirection: (booking) => 'to_gb', // or 'to_eu' (UK to Spain), 'domestic' (UK only)
 }));
 ```
@@ -14,7 +14,7 @@ Needs `express@^5` and `multer@^2` in `package.json`. Tests: `node --test test/e
 | Path | Who | What |
 |---|---|---|
 | `/enquire` | Public | Enquiry form (honeypot + rate limit against spam) |
-| `/documents` | Customer | Sign in with booking reference + email, see checklist per dog, upload files |
+| `/documents` | Customer | Sign in with booking reference + email, see checklist per pet, upload files |
 | `/admin/login` | Andrew | Password sign-in (`ADMIN_PASSWORD`) |
 | `/admin/documents` | Andrew | Review queue: preview, approve, or reject with a note to the customer |
 | `/admin/enquiries` | Andrew | Enquiry inbox with status and private notes |

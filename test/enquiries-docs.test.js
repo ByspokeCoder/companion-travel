@@ -186,3 +186,45 @@ test('dogs removed from a booking drop off the checklist', async () => {
     assert.match(html, /Biscuit/); assert.doesNotMatch(html, /Pepper/);
   } finally { server.close(); }
 });
+
+test('cats skip the dog-only tapeworm rule and get cat vaccination wording', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT UNIQUE, customer_name TEXT, customer_email TEXT, status TEXT);
+    CREATE TABLE booking_dogs (id INTEGER PRIMARY KEY, booking_id INTEGER, name TEXT, species TEXT);
+    INSERT INTO bookings VALUES (1,'CT-CAT001','Al','al@example.com','paid');
+    INSERT INTO booking_dogs VALUES (1,1,'Rex','dog'),(2,1,'Mittens','cat');`);
+  const app = express();
+  app.use(createRouter({ db, uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ed-')), secret: 's', adminPassword: 'pw', travelDirection: () => 'to_gb', notify() {} }));
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const c = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-CAT001', email: 'al@example.com' }));
+    const html = await (await fetch(`${base}/documents/booking`, { headers: { cookie: c } })).text();
+    const rex = html.split('<h3>Rex</h3>')[1].split('</ul>')[0];
+    const mittens = html.split('<h3>Mittens</h3>')[1].split('</ul>')[0];
+    assert.match(rex, /Tapeworm/); assert.match(rex, /kennel cough/);
+    assert.doesNotMatch(mittens, /Tapeworm/); assert.match(mittens, /cat flu/);
+    assert.match(mittens, /Rabies vaccination/);
+    assert.doesNotMatch(html, /your dog/i);
+  } finally { server.close(); }
+});
+
+test('enquiry records the type of animal, and older databases are upgraded', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT, customer_name TEXT, customer_email TEXT, status TEXT);
+    CREATE TABLE booking_dogs (id INTEGER PRIMARY KEY, booking_id INTEGER, name TEXT);
+    CREATE TABLE enquiries (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT, pet_name TEXT, pet_breed TEXT,
+      pet_weight_kg REAL, origin TEXT, destination TEXT, travel_date TEXT, topic TEXT NOT NULL, message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'new', admin_note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+  const app = express();
+  app.use(createRouter({ db, uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ed-')), secret: 's', adminPassword: 'pw', notify() {} }));
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const form = await (await fetch(`${base}/enquire`)).text();
+    assert.match(form, /Type of animal/); assert.doesNotMatch(form, /your dog|Dog's name/i);
+    await post(`${base}/enquire`, { name: 'Al', email: 'al@example.com', topic: 'booking', message: 'Can my cat come to Maidstone?', pet_species: 'cat' });
+    await post(`${base}/enquire`, { name: 'Bo', email: 'bo@example.com', topic: 'booking', message: 'Something odd here please', pet_species: 'llama<script>' });
+    assert.deepEqual(db.prepare('SELECT pet_species FROM enquiries ORDER BY id').all().map((r) => r.pet_species), ['cat', null]);
+  } finally { server.close(); }
+});
