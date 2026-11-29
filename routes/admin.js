@@ -89,7 +89,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
         <button class="btn" type="submit">Filter</button>
         <a class="btn btn-light" href="/admin/bookings.csv${qs ? `?${qs}` : ''}">Export CSV</a>
       </form>
-      <div class="tbl-wrap"><table class="tbl">
+      <div class="tbl-wrap"><table class="tbl tbl-cards">
         <thead><tr><th>Ref</th><th>Trip</th><th>Lead booker</th><th>Seats</th><th>Pets</th><th>Total</th><th>Status</th><th>Booked</th></tr></thead>
         <tbody>${rows.length === 0 ? raw('<tr><td colspan="8">No bookings match.</td></tr>') : rows.map(b => html`<tr>
           <td><a href="/admin/bookings/${b.reference}">${b.reference}</a></td>
@@ -180,7 +180,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
     const trips = db.prepare('SELECT * FROM trips ORDER BY depart_at DESC').all();
     res.send(page('Trips', html`
       <h1>Trips</h1><p><a class="btn" href="/admin/trips/new">Add a trip</a></p>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Route</th><th>Seats sold</th><th>Kennels sold</th><th>Fares</th><th>Status</th><th></th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Date</th><th>Route</th><th>Seats sold</th><th>Kennels sold</th><th>Fares</th><th>Status</th><th></th></tr></thead><tbody>
       ${trips.map(t => { const m = B.seatMap(db, t); return html`<tr>
         <td>${fmtDate(t.depart_at)}<br><small>${fmtTime(t.depart_at)}</small></td>
         <td>${t.origin} → ${t.destination}<br><small>${t.code}</small></td>
@@ -313,7 +313,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
       <p>${fmtDate(trip.depart_at)}, ${fmtTime(trip.depart_at)} · ${pax.length} passenger${pax.length === 1 ? '' : 's'} · ${dogs.length} pet${dogs.length === 1 ? '' : 's'} · ${checked} checked in</p>
       <p class="hint">Print this page for a paper manifest. Scan a boarding pass QR code with your phone camera to check a passenger in.</p>
       <h2>Upper deck: passengers</h2>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Seat</th><th>Passenger</th><th>Joins → leaves</th><th>Pets</th><th>Booking</th><th>Phone</th><th>Checked in</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Seat</th><th>Passenger</th><th>Joins → leaves</th><th>Pets</th><th>Booking</th><th>Phone</th><th>Checked in</th></tr></thead><tbody>
         ${pax.map(p => html`<tr><td>${p.seat_label}</td><td>${p.name}</td>
           <td>${p.from_stop || trip.origin} → ${p.to_stop || trip.destination}${p.journey === 'half' ? raw(' <small>(half)</small>') : ''}</td>
           <td>${dogs.filter(d => d.passenger_id === p.id).map(d => html`<div>${d.name} → ${d.kennel_label}</div>`)}</td>
@@ -321,7 +321,7 @@ module.exports = function adminRoutes({ db, requireAdmin }) {
           <td>${p.checked_in_at ? fmtTime(p.checked_in_at) : '-'}</td></tr>`)}
       </tbody></table></div>
       <h2>Lower deck: kennels</h2>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Kennel</th><th>Pet</th><th>Animal, breed, weight</th><th>Owner (seat)</th><th>Documents</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Kennel</th><th>Pet</th><th>Animal, breed, weight</th><th>Owner (seat)</th><th>Documents</th></tr></thead><tbody>
         ${dogs.map(d => { const o = owner.get(d.passenger_id); return html`<tr><td>${d.kennel_label} <small>${d.kennel_size}</small></td><td>${d.name}</td>
           <td>${[d.species !== 'dog' ? d.species : 'dog', d.breed, d.weight_kg && `${d.weight_kg} kg`].filter(Boolean).join(', ')}${d.notes ? html`<br><small>${d.notes}</small>` : ''}</td>
           <td>${o ? `${o.name} (${o.seat_label})` : '-'}</td><td>${docSummary(d.id) ?? '-'}</td></tr>`; })}

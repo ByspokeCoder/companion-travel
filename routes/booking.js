@@ -36,7 +36,7 @@ function dayDate(t, n) {
 function itineraryHtml(t) {
   const days = itin.parse(t.itinerary);
   if (!days.length) return '';
-  return html`<section class="itinerary">
+  return html`<section class="bk-itin">
     <h2>Your journey</h2>
     <div class="itin-days">${days.map(d => html`<div class="card itin-day">
       <h3>Day ${d.day} <small>${dayDate(t, d.day)}</small></h3>
@@ -102,7 +102,7 @@ function dogFields(i, j, v) {
         ${[['dog', 'Dog'], ['cat', 'Cat'], ['other', 'Other']].map(([val, label]) => html`<option value="${val}" ${(v(`d${j}_species`) || 'dog') === val ? raw('selected') : ''}>${label}</option>`)}
       </select></label>
       <label>Breed<input name="${k('breed')}" value="${v(`d${j}_breed`)}"></label>
-      <label>Weight (kg)<input name="${k('weight_kg')}" type="number" min="0.5" max="120" step="0.1" value="${v(`d${j}_weight_kg`)}" placeholder="needed for price"></label>
+      <label>Weight (kg)<input name="${k('weight_kg')}" type="number" min="0.5" max="120" step="0.1" value="${v(`d${j}_weight_kg`)}" placeholder="for price"></label>
       <label>Kennel size<select name="${k('size')}" class="dog-size">
         <option value="">Choose</option>
         ${B.DOG_SIZES.map(s => html`<option value="${s}" ${v(`d${j}_size`) === s ? raw('selected') : ''}>${B.SIZE_LABEL[s]}</option>`)}
@@ -220,16 +220,9 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
       ${trip.international ? html`<div class="alert alert-info">This trip crosses ${trip.travel_direction === 'to_gb' ? 'into the UK' : 'into the EU'}. Every pet needs a microchip, a rabies vaccination and a pet passport or Animal Health Certificate${trip.travel_direction === 'to_gb' ? ', and dogs also need a tapeworm treatment from a vet 1 to 5 days before arriving in the UK' : ''}. <a href="/documents">Upload documents</a> once you've booked.</div>` : ''}
       <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
         <p class="hint">A half journey joins or leaves at ${points.slice(1, -1).map(p => p.location).join(' or ')}.</p></section>
-      <form method="post" action="/trips/${trip.code}/book" class="book-layout" id="book-form"
+      <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-fares="${JSON.stringify({ full: B.fares(trip, 'full'), half: B.fares(trip, 'half') })}" data-stops="${points.length}">
-        <div class="book-map">
-          <h2>Choose seats</h2>
-          <p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger, or use the seat lists.</p>
-          ${seatMapHtml(map, { interactive: true })}
-          ${kennelPanelHtml(trip, map)}
-        </div>
-        <div class="book-form">
-          <fieldset class="card">
+          <fieldset class="card journey-pick">
             <legend>Your journey</legend>
             <div class="grid2">
               <label>Joining at<select name="from_stop" id="from_stop">
@@ -241,6 +234,14 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
             </div>
             <p class="hint" id="journey-kind">Full journey</p>
           </fieldset>
+        <div class="book-grid">
+        <div class="book-map">
+          <h2>Choose seats</h2>
+          <p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger, or use the seat lists.</p>
+          ${seatMapHtml(map, { interactive: true })}
+          ${kennelPanelHtml(trip, map)}
+        </div>
+        <div class="book-form">
           <h2>Who's travelling</h2>
           ${[0, 1].map(i => passengerFieldset(i, map, values))}
           <details class="more-pax" ${[2, 3, 4, 5].some(i => values[`p${i}_name`]) ? raw('open') : ''}>
@@ -262,6 +263,8 @@ module.exports = function bookingRoutes({ db, baseUrl }) {
             <button class="btn" type="submit">Continue</button>
           </fieldset>
         </div>
+        </div>
+        <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">${money(0)}</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
       </form>
       <script src="/js/booking.js" defer></script>`}` }));
   }
