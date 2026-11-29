@@ -35,6 +35,10 @@ test('creates a booking with the right price and a CT- reference', () => {
   assert.equal(b.passengers.length, 2);
   assert.deepEqual(b.passengers[0].dogs.map(d => [d.name, d.kennel_label, d.weight_kg]), [['Biscuit', 'K13', 32], ['Pip', 'K1', 6]]);
   assert.equal(b.passengers[1].dogs.length, 0);
+  assert.equal(b.dogs[0].species, 'dog');
+  const cat = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Mo', seat: '7A', dogs: [{ name: 'Tom', species: 'cat', size: 'small', weight_kg: 4 }] }] }));
+  assert.equal(cat.dogs[0].species, 'cat');
+  assert.equal(cat.total_cents, 130000); // small animal
 });
 
 test('stops double booking of a seat', () => {
@@ -56,7 +60,7 @@ test('kennels: own size first, then the next size up at the same price, then sol
   B.createBooking(db, TRIP, req({ passengers: [{ name: 'A', seat: '8B', dogs: [{ name: 'L1', size: 'large', weight_kg: 30 }, { name: 'L2', size: 'large', weight_kg: 30 }] },
     { name: 'B', seat: '8C', dogs: [{ name: 'L3', size: 'large', weight_kg: 30 }, { name: 'L4', size: 'large', weight_kg: 30 }] }] }));
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'L5', size: 'large', weight_kg: 30 }] }] })), /no large kennels left/);
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', size: 'small', weight_kg: 6 }, { name: 'b', size: 'small', weight_kg: 6 }, { name: 'c', size: 'small', weight_kg: 6 }] }] })), /up to 2 dogs/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', size: 'small', weight_kg: 6 }, { name: 'b', size: 'small', weight_kg: 6 }, { name: 'c', size: 'small', weight_kg: 6 }] }] })), /up to 2 pets/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', weight_kg: 5 }] }] })), /kennel size/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '8D', dogs: [{ name: 'a', size: 'small' }] }] })), /weight/);
 });
@@ -137,7 +141,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
 
   // Book via the form
   res = await post(`${base}/trips/${TRIP}/book`, {
-    p0_name: 'Sam Walker', p0_seat: '2C', p0_d0_name: 'Biscuit', p0_d0_size: 'medium', p0_d0_breed: 'Spaniel', p0_d0_weight_kg: '14',
+    p0_name: 'Sam Walker', p0_seat: '2C', p0_d0_name: 'Biscuit', p0_d0_species: 'dog', p0_d0_size: 'medium', p0_d0_breed: 'Spaniel', p0_d0_weight_kg: '14',
     customer_email: 'sam@example.com', payment_mode: 'pay_now',
   });
   assert.equal(res.status, 303);
