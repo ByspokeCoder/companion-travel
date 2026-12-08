@@ -97,20 +97,20 @@
     // Weight categories: over 20 kg pays the large animal fare; 10 to 20 kg and under 10 kg the small one.
     return (pets.some((p) => p.size === 'large') ? f.petLarge : f.petSmall) + (pets.length - 1) * f.extra;
   };
-  // Itemised price: "1x person, 1-6 stops", "1x pet over 20 kg, 1-6 stops", "1x extra pet, ...".
-  // The pet lines are the fare with a pet minus the person fare, so the lines add up to the total.
-  const bandLabel = (stops, total) => stops >= total || stops > 8 ? '9-12 stops' : stops > 6 ? '7-8 stops' : '1-6 stops';
+  // Itemised price, one line per ticket as named on the Fares page (charges.html), e.g.
+  // "1x Passenger with a large animal, Band 1 (1–6 stops)", "1x Extra animal, Band 1 (1–6 stops)".
+  const bandLabel = (stops, total) => stops >= total || stops > 8 ? 'Band 3 (9–12 stops)' : stops > 6 ? 'Band 2 (7–8 stops)' : 'Band 1 (1–6 stops)';
   function fareLines(f, band, passengers) {
-    const items = [['person', 'person', f.single], ['large', 'pet over 20 kg', f.petLarge - f.single],
-      ['small', 'pet 20 kg or under', f.petSmall - f.single], ['extra', 'extra pet', f.extra]];
-    const n = { person: 0, large: 0, small: 0, extra: 0 };
+    const items = [['large', 'Passenger with a large animal', f.petLarge], ['small', 'Passenger with a small animal', f.petSmall],
+      ['single', 'Passenger without an animal', f.single], ['extra', 'Extra animal', f.extra]];
+    const n = { single: 0, large: 0, small: 0, extra: 0 };
     passengers.forEach((p) => {
-      n.person++;
-      if (p.pets.length) { n[p.pets.some((d) => d.size === 'large') ? 'large' : 'small']++; n.extra += p.pets.length - 1; }
+      if (!p.pets.length) { n.single++; return; }
+      n[p.pets.some((d) => d.size === 'large') ? 'large' : 'small']++; n.extra += p.pets.length - 1;
     });
-    return items.filter(([k]) => n[k]).map(([k, label, unit]) => ({ qty: n[k], label: `${label}, ${band}`, amount: n[k] * unit }));
+    return items.filter(([k]) => n[k]).map(([k, label, unit]) => ({ qty: n[k], label: `${label}, ${band}`, unit, amount: n[k] * unit }));
   }
-  const fareRows = (lines) => lines.map((l) => `<tr><td>${l.qty}x ${esc(l.label)}</td><td class="num">${money(l.amount)}</td></tr>`).join('');
+  const fareRows = (lines) => lines.map((l) => `<tr><td>${l.qty}x ${esc(l.label)}${l.qty > 1 ? ` (${money(l.unit)} each)` : ''}</td><td class="num">${money(l.amount)}</td></tr>`).join('');
   const fareTable = (lines, totalHtml) => `<table class="fare-lines"><tbody>${fareRows(lines)}</tbody><tfoot><tr><th scope="row">Total</th><td class="num"><strong>${totalHtml}</strong></td></tr></tfoot></table>`;
   function bookingBreakdown(b) {
     const last = points(tripBy(b.trip)).length - 1;
@@ -331,7 +331,7 @@
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
               <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">€0</strong></td></tr>
                 <tr id="deposit-row" hidden><td>Deposit to pay now (${DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
-            <p class="hint">One way. The price depends on how many stops you travel: 1-6, 7-8 or 9-12. Each person pays a seat fare, the first pet is priced by weight (over 20 kg, or 20 kg or under), and each extra pet is charged separately.</p>
+            <p class="hint">One way, with the tickets and bands from our <a href="../charges.html">Fares</a> page: each passenger travels with a large animal (over 20 kg), with a small animal (up to 20 kg) or without an animal, and each extra animal is charged separately. The band depends on how many stops you travel: 1–6, 7–8 or 9–12.</p>
             <button class="btn" type="submit">Continue to payment</button></fieldset>
         </div><div class="book-map">
           <h2>Choose seats</h2><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>

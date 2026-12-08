@@ -36,7 +36,7 @@ function dayDate(t, n) {
 function fareBreakdownHtml(b) {
   const lines = B.bookingFareLines(b);
   return html`<table class="fare-lines"><tbody>
-    ${lines.map(l => html`<tr><td>${l.qty}x ${l.label}</td><td class="num">${money(l.amount)}</td></tr>`)}
+    ${lines.map(l => html`<tr><td>${l.qty}x ${l.label}${l.qty > 1 ? ` (${money(l.unit)} each)` : ''}</td><td class="num">${money(l.amount)}</td></tr>`)}
     </tbody><tfoot><tr><th scope="row">Total</th><td class="num"><strong>${money(b.total_cents)}</strong></td></tr>
     ${b.deposit_cents && b.status !== 'cancelled' ? html`
       <tr class="sub"><td>Deposit (${B.DEPOSIT_PERCENT}%)${b.deposit_paid_at || b.status === 'paid' ? ', paid' : ', due now'}</td><td class="num">${money(b.deposit_cents)}</td></tr>

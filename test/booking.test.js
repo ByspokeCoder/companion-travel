@@ -494,18 +494,18 @@ test('itinerary: real route, reverse, and admin text format', async (t) => {
   assert.match(list, /3 days, overnight in Peñíscola and Clermont-Ferrand/);
 });
 
-test('itemises the fare: one line per person, pet and extra pet, with the stop band', () => {
+test('itemises the fare with the Fares page tickets and bands', () => {
   const db = freshDb();
   const b = B.createBooking(db, TRIP, req());
   assert.deepEqual(B.bookingFareLines(b).map(l => [l.qty, l.label, l.amount]), [
-    [2, 'person, 9-12 stops', 100000],
-    [1, 'pet over 20 kg, 9-12 stops', 100000],
-    [1, 'extra pet, 9-12 stops', 60000],
+    [1, 'Passenger with a large animal, Band 3 (9–12 stops)', 150000],
+    [1, 'Passenger without an animal, Band 3 (9–12 stops)', 50000],
+    [1, 'Extra animal, Band 3 (9–12 stops)', 60000],
   ]);
   const part = B.createBooking(db, TRIP, req({ from_stop: 'Malaga', to_stop: 'Valencia',
     passengers: [{ name: 'Jo', seat: '3A', dogs: [{ name: 'Tom', species: 'cat', size: 'small', weight_kg: 4 }] }] }));
   const lines = B.bookingFareLines(part);
-  assert.deepEqual(lines.map(l => [l.qty, l.label, l.amount]), [[1, 'person, 1-6 stops', 25000], [1, 'pet 20 kg or under, 1-6 stops', 40000]]);
+  assert.deepEqual(lines.map(l => [l.qty, l.label, l.amount]), [[1, 'Passenger with a small animal, Band 1 (1–6 stops)', 65000]]);
   assert.equal(lines.reduce((s, l) => s + l.amount, 0), part.total_cents);
 });
 

@@ -82,11 +82,11 @@ function kennelPanelHtml(trip, map, { detailed = false } = {}) {
 /** Fares by how far you travel: the trip's three price bands. */
 function faresTableHtml(trip) {
   const bands = B.fareBands(trip);
-  return html`<div class="tbl-wrap"><table class="tbl fares-tbl"><thead><tr><th>Per passenger</th>${bands.map(b => html`<th>${b.label}</th>`)}</tr></thead><tbody>
-    <tr><td>With a large animal (over ${B.LARGE_PET_KG} kg)</td>${bands.map(b => html`<td>${money(b.fares.petLarge)}</td>`)}</tr>
-    <tr><td>With a small animal (${B.LARGE_PET_KG} kg or under)</td>${bands.map(b => html`<td>${money(b.fares.petSmall)}</td>`)}</tr>
-    <tr><td>Each extra pet</td>${bands.map(b => html`<td>${money(b.fares.extra)}</td>`)}</tr>
-    <tr><td>1 person, no pet</td>${bands.map(b => html`<td>${money(b.fares.single)}</td>`)}</tr>
+  return html`<div class="tbl-wrap"><table class="tbl fares-tbl"><thead><tr><th>Ticket</th>${bands.map((b, i) => html`<th>Band ${i + 1}<br><small>${b.label}</small></th>`)}</tr></thead><tbody>
+    <tr><td>Passenger with a large animal <small>(over ${B.LARGE_PET_KG} kg)</small></td>${bands.map(b => html`<td>${money(b.fares.petLarge)}</td>`)}</tr>
+    <tr><td>Passenger with a small animal <small>(up to ${B.LARGE_PET_KG} kg)</small></td>${bands.map(b => html`<td>${money(b.fares.petSmall)}</td>`)}</tr>
+    <tr><td>Passenger without an animal</td>${bands.map(b => html`<td>${money(b.fares.single)}</td>`)}</tr>
+    <tr><td>Each extra animal</td>${bands.map(b => html`<td>${money(b.fares.extra)}</td>`)}</tr>
   </tbody></table></div>`;
 }
 
@@ -371,7 +371,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
               <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">${money(0)}</strong></td></tr>
                 <tr id="deposit-row" hidden><td>Deposit to pay now (${B.DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
-            <p class="hint">One way. The price depends on how many stops you travel: 1-6, 7-8 or 9-12. Each person pays a seat fare, the first pet is priced by weight (over 20 kg, or 20 kg or under), and each extra pet is charged separately.</p>
+            <p class="hint">One way, with the tickets and bands from our <a href="/charges.html">Fares</a> page: each passenger travels with a large animal (over 20 kg), with a small animal (up to 20 kg) or without an animal, and each extra animal is charged separately. The band depends on how many stops you travel: 1–6, 7–8 or 9–12.</p>
             <button class="btn" type="submit">Continue to payment</button>
           </fieldset>
         </div>
