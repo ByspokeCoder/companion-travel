@@ -60,6 +60,25 @@
     // Weight categories: over 20 kg pays the large animal fare; 10 to 20 kg and under 10 kg the small one.
     return (pets.some((p) => p.size === 'large') ? f.petLarge : f.petSmall) + (pets.length - 1) * f.extra;
   };
+  // Itemised price: "1x person, 1-6 stops", "1x pet over 20 kg, 1-6 stops", "1x extra pet, ...".
+  // The pet lines are the fare with a pet minus the person fare, so the lines add up to the total.
+  const bandLabel = (stops, total) => stops >= total || stops > 8 ? '9-12 stops' : stops > 6 ? '7-8 stops' : '1-6 stops';
+  function fareLines(f, band, passengers) {
+    const items = [['person', 'person', f.single], ['large', 'pet over 20 kg', f.petLarge - f.single],
+      ['small', 'pet 20 kg or under', f.petSmall - f.single], ['extra', 'extra pet', f.extra]];
+    const n = { person: 0, large: 0, small: 0, extra: 0 };
+    passengers.forEach((p) => {
+      n.person++;
+      if (p.pets.length) { n[p.pets.some((d) => d.size === 'large') ? 'large' : 'small']++; n.extra += p.pets.length - 1; }
+    });
+    return items.filter(([k]) => n[k]).map(([k, label, unit]) => ({ qty: n[k], label: `${label}, ${band}`, amount: n[k] * unit }));
+  }
+  const fareRows = (lines) => lines.map((l) => `<tr><td>${l.qty}x ${esc(l.label)}</td><td class="num">${money(l.amount)}</td></tr>`).join('');
+  const fareTable = (lines, totalHtml) => `<table class="fare-lines"><tbody>${fareRows(lines)}</tbody><tfoot><tr><th scope="row">Total</th><td class="num"><strong>${totalHtml}</strong></td></tr></tfoot></table>`;
+  function bookingBreakdown(b) {
+    const last = points(tripBy(b.trip)).length - 1;
+    return fareTable(fareLines(faresFor(b.stops, last), bandLabel(b.stops, last), b.passengers), money(b.total));
+  }
 
   // ---------- Coach: seats upstairs, kennels downstairs ----------
   // Upper deck 2+1 (A B | C), 8 rows. No seat at 6C (the stairs arrive there) or 6B (too tight beside them). 22 seats.
@@ -165,7 +184,7 @@
       <p>Departs ${dayDate(t, from.day)} at ${from.time}<br>Arrives ${dayDate(t, to.arriveDay)} around ${to.arriveTime}</p>
       <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Passenger</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
       ${b.passengers.map((p) => `<tr><td data-label="Passenger">${esc(p.name)}</td><td data-label="Seat">${p.seat}</td><td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)}${d.breed ? ` (${esc(d.breed)})` : ''}: <strong>${d.kennel}</strong> (${d.kennelSize})</div>`).join('') : '-'}</td></tr>`).join('')}
-      </tbody></table></div><p class="total">Total ${money(b.total)}</p></div>`;
+      </tbody></table></div>${bookingBreakdown(b)}</div>`;
   }
   const page = (title, html) => { document.title = title + ' · Companion Travel'; app.innerHTML = html; window.scrollTo(0, 0); };
 
@@ -268,7 +287,10 @@
           <fieldset class="card"><legend>Payment</legend>
             <label class="radio"><input type="radio" name="mode" value="pay_now" ${(v.mode || 'pay_now') === 'pay_now' ? 'checked' : ''}> Pay now by card</label>
             <label class="radio"><input type="radio" name="mode" value="reserve" ${v.mode === 'reserve' ? 'checked' : ''}> Reserve now, pay within 48 hours</label>
-            <p class="total">Total: <strong id="total">€0</strong> <span class="hint">Per passenger. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12. The fare with a pet covers one animal: the large animal fare is for pets over 20 kg, the small animal fare for 20 kg or under. Each extra pet is charged separately.</span></p>
+            <h3 class="fare-head">Price summary</h3>
+            <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
+              <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">€0</strong></td></tr></tfoot></table>
+            <p class="hint">One way. The price depends on how many stops you travel: 1-6, 7-8 or 9-12. Each person pays a seat fare, the first pet is priced by weight (over 20 kg, or 20 kg or under), and each extra pet is charged separately.</p>
             <button class="btn" type="submit">Continue to payment</button></fieldset>
         </div><div class="book-map">
           <h2>Choose seats</h2><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
@@ -300,14 +322,17 @@
     }
     function refresh() {
       const j = current(), f = faresFor(Math.max(1, j.stops), last);
-      let total = 0; const mine = new Set();
+      let total = 0; const mine = new Set(), pax = [];
       sets.forEach((fs, i) => {
         const name = form[`p${i}_name`].value.trim(), seat = form[`p${i}_seat`].value;
         if (seat) mine.add(seat);
         if (!name && !seat) return;
         const pets = [0, 1].map((k) => ({ name: form[`p${i}_d${k}_name`].value.trim(), size: form[`p${i}_d${k}_size`].value })).filter((p) => p.name);
         total += passengerFare(f, pets);
+        pax.push({ pets });
       });
+      document.getElementById('fare-lines').innerHTML = pax.length ? fareRows(fareLines(f, bandLabel(Math.max(1, j.stops), last), pax))
+        : '<tr><td class="hint">Add a passenger to see the price.</td><td></td></tr>';
       form.querySelectorAll('button.seat[data-seat]').forEach((btn) => btn.classList.toggle('mine', mine.has(btn.dataset.seat)));
       document.getElementById('total').textContent = money(total);
       document.getElementById('total-m').textContent = money(total);
@@ -437,7 +462,7 @@
       </form>
       <div class="card"><h2>Order summary</h2><p>${esc(b.from)} → ${esc(b.to)}<br>Departs ${dayDate(t, from.day)} at ${from.time}</p>
         <ul class="plain">${b.passengers.map((p) => `<li>${esc(p.name)}, seat ${p.seat}${p.pets.length ? ` with ${p.pets.map((d) => `${esc(d.name)} (${d.kennel})`).join(' and ')}` : ''}</li>`).join('')}</ul>
-        <p class="total">Total ${money(b.total)}</p><p class="hint">Booking ${b.ref}</p></div></div>`);
+        ${bookingBreakdown(b)}<p class="hint">Booking ${b.ref}</p></div></div>`);
     document.getElementById('pay').addEventListener('submit', (e) => {
       e.preventDefault();
       const f = new FormData(e.target), num = String(f.get('number')).replace(/[\s-]/g, '');

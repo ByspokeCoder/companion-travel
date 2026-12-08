@@ -18,8 +18,10 @@
     active = i;
     sets.forEach(function (fs, j) { fs.classList.toggle('active', j === i); });
   }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function refresh() {
     var chosen = {}, total = 0, j0 = journey(), f = fares[Math.max(0, Math.min(fares.length, j0.stops) - 1)] || fares[fares.length - 1];
+    var n = { person: 0, large: 0, small: 0, extra: 0 };
     sets.forEach(function (fs) {
       var seat = q(fs, 'seat').value, name = q(fs, 'name').value.trim();
       if (seat) chosen[seat] = true;
@@ -30,8 +32,22 @@
           if (dn && dn.value.trim()) { dogs++; if (ds && ds.value === 'large') large = true; }
         }
         total += dogs === 0 ? f.single : (large ? f.petLarge : f.petSmall) + (dogs - 1) * f.extra;
+        n.person++;
+        if (dogs) { n[large ? 'large' : 'small']++; n.extra += dogs - 1; }
       }
     });
+    // Itemised price: one line per fare item, e.g. "1x person, 1-6 stops".
+    var band = j0.stops <= 6 ? '1-6 stops' : j0.stops <= 8 ? '7-8 stops' : '9-12 stops';
+    if (j0.stops >= lastStop) band = '9-12 stops';
+    var items = [['person', 'person', f.single], ['large', 'pet over 20 kg', f.petLarge - f.single],
+      ['small', 'pet 20 kg or under', f.petSmall - f.single], ['extra', 'extra pet', f.extra]];
+    var lines = document.getElementById('fare-lines');
+    if (lines) {
+      var rows = items.filter(function (it) { return n[it[0]]; }).map(function (it) {
+        return '<tr><td>' + n[it[0]] + 'x ' + esc(it[1]) + ', ' + band + '</td><td class="num">' + fmt.format(n[it[0]] * it[2] / 100).replace(/\.00$/, '') + '</td></tr>';
+      });
+      lines.innerHTML = rows.length ? rows.join('') : '<tr><td class="hint">Add a passenger to see the price.</td><td></td></tr>';
+    }
     var notices = document.getElementById('docs-notices');
     if (notices) {
       var dir = (JSON.parse(notices.dataset.legs || '{}'))[fromSel.value + '|' + toSel.value];

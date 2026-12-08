@@ -221,6 +221,15 @@ fieldset.passenger { position: relative; }
 .account-choices a.choice:hover { border-color: var(--bk-ink); }
 .account-top.signed-in p { margin-top: 0; }
 
+/* Itemised price summary: one line per fare item, total underneath */
+.fare-head { margin: 1rem 0 .25rem; font-size: 1rem; }
+.fare-lines { width: 100%; border-collapse: collapse; margin: .25rem 0 .75rem; }
+.fare-lines td, .fare-lines th { padding: .3rem 0; text-align: left; font-weight: normal; vertical-align: top; }
+.fare-lines .num { text-align: right; white-space: nowrap; padding-left: 1rem; }
+.fare-lines tfoot tr { border-top: 1px solid currentColor; }
+.fare-lines tfoot th, .fare-lines tfoot td { padding-top: .5rem; font-size: 1.1rem; font-weight: 700; }
+.fare-lines th { text-transform: none; letter-spacing: normal; color: inherit; background: none; }
+
 /* Mobile number: country code dropdown beside the number (public/js/phone.js). */
 .phone-field { display: flex; gap: 8px; margin-top: 4px; }
 .phone-field select { flex: 0 0 auto; width: auto; max-width: 46%; margin-top: 0; }

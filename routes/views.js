@@ -32,6 +32,14 @@ function dayDate(t, n) {
   return fmtDate(d.toISOString().slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+/** Itemised fare lines ("1x person, 1-6 stops  €250") with the total underneath. */
+function fareBreakdownHtml(b) {
+  const lines = B.bookingFareLines(b);
+  return html`<table class="fare-lines"><tbody>
+    ${lines.map(l => html`<tr><td>${l.qty}x ${l.label}</td><td class="num">${money(l.amount)}</td></tr>`)}
+    </tbody><tfoot><tr><th scope="row">Total</th><td class="num"><strong>${money(b.total_cents)}</strong></td></tr></tfoot></table>`;
+}
+
 function bookingSummaryHtml(b) {
   const t = b.trip, leg = legTimes(b);
   return html`<div class="card">
@@ -44,7 +52,7 @@ function bookingSummaryHtml(b) {
       ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}</td>
         <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: <strong>${d.kennel_label}</strong> (${d.kennel_size})</div>`) : '-'}</td></tr>`)}
     </tbody></table></div>
-    <p class="total">Total ${money(b.total_cents)}</p>
+    ${fareBreakdownHtml(b)}
   </div>`;
 }
 
@@ -94,4 +102,4 @@ function stepsHtml(current) {
   </ol>`;
 }
 
-module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, documentsCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };
+module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, fareBreakdownHtml, documentsCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };
