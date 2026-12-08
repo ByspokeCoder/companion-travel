@@ -331,7 +331,6 @@
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
               <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">€0</strong></td></tr>
                 <tr id="deposit-row" hidden><td>Deposit to pay now (${DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
-            <p class="hint">One way, with the tickets and bands from our <a href="../charges.html">Fares</a> page: each passenger travels with a large animal (over 20 kg), with a small animal (up to 20 kg) or without an animal, and each extra animal is charged separately. The band depends on how many stops you travel: 1–6, 7–8 or 9–12.</p>
             <button class="btn" type="submit">Continue to payment</button></fieldset>
         </div><div class="book-map">
           <h2>Choose seats</h2><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
