@@ -270,3 +270,11 @@ fieldset.passenger { position: relative; }
 .phone-field { display: flex; gap: 8px; margin-top: 4px; }
 .phone-field select { flex: 0 0 auto; width: auto; max-width: 46%; margin-top: 0; }
 .phone-field input { flex: 1 1 auto; min-width: 0; margin-top: 0; }
+/* Pet travel documents notice, shown once a pet is added */
+.pet-docs { border-left: 4px solid #e0b100; }
+.pet-docs h2 { margin-top: 0; font-size: 1.15rem; }
+.pet-docs-pet h3 { font-size: 1rem; margin: .75rem 0 .25rem; }
+.pet-docs-pet ul { margin: 0 0 .5rem; padding-left: 1.2rem; }
+.pet-docs-pet li { margin: .2rem 0; }
+.docs-ack { display: flex; gap: .6rem; align-items: flex-start; margin-top: .75rem; font-weight: 600; }
+.docs-ack input { margin-top: .25rem; flex: none; width: 1.1rem; height: 1.1rem; }

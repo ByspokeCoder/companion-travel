@@ -206,15 +206,33 @@ let docsConfig = null;
 try { docsConfig = require('../enquiries-docs/config'); } catch { /* documents module not installed */ }
 
 /** What pets need for this leg, straight from the documents module's rules so the two can't drift. */
-function documentsNoticeHtml(dir) {
-  if (!docsConfig || dir === 'domestic') return '';
-  const forDog = docsConfig.requirementsFor(dir, 'dog'), forCat = docsConfig.requirementsFor(dir, 'cat');
-  if (!forDog.length) return '';
-  const catKeys = new Set(forCat.map(r => r.key));
-  const where = { to_gb: 'into the UK', to_eu: 'from the UK into the EU', eu_internal: 'between Spain and France' }[dir] || 'across a border';
-  return html`<div class="alert alert-info docs-notice" data-dir="${dir}">This journey travels ${where}. Every pet needs:
-    ${forDog.map((r, i) => html`${i ? (i === forDog.length - 1 ? ' and ' : ', ') : ' '}${r.label}${catKeys.has(r.key) ? '' : ' (dogs only)'}`)}.
-    You upload these in My account after booking, and they must be approved before we issue your boarding passes.</div>`;
+// Pet documents notice (Andrew, 8 Dec 2026): shown low in the form, only once a pet is added,
+// listing each pet's own requirements for this leg, with a required acknowledgement tick.
+// public/js/booking.js builds it from this data; the server checks the tick (petDocsAckNeeded).
+const DOC_DIRS = ['to_gb', 'to_eu', 'eu_internal'];
+function petDocsData(trip, points) {
+  if (!docsConfig) return null;
+  const legs = {};
+  for (const a of points) for (const b of points) legs[`${a.location}|${b.location}`] = itin.legDirection(trip, a.location, b.location);
+  const reqs = {};
+  for (const d of DOC_DIRS) {
+    reqs[d] = {};
+    for (const sp of ['dog', 'cat', 'other']) {
+      // "Dogs only." is implied once the list is per pet.
+      reqs[d][sp] = docsConfig.requirementsFor(d, sp).map(r => ({ label: r.label, hint: String(r.hint || '').replace(/^Dogs only\.\s*/, '') }));
+    }
+  }
+  return { legs, reqs };
+}
+/** True when the booking has a pet on a leg that needs documents, so the acknowledgement is required. */
+function petDocsAckNeeded(trip, input) {
+  if (!docsConfig) return false;
+  // Blank form rows are dropped later by validateRequest, so count only named passengers' named pets.
+  const pets = (input.passengers || []).filter(p => String(p.name || '').trim() || p.seat)
+    .flatMap(p => p.dogs || []).filter(d => String(d.name || '').trim());
+  if (!pets.length) return false;
+  const dir = itin.legDirection(trip, input.from_stop, input.to_stop);
+  return DOC_DIRS.includes(dir) && pets.some(d => docsConfig.requirementsFor(dir, d.species).length);
 }
 
 /** Contact step: signed in, sign in, create an account, or continue as a guest. */
@@ -345,17 +363,6 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${trip.notes ? html`<p>${trip.notes}</p>` : ''}
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
-      ${(() => {
-        // One notice per kind of leg; public/js/booking.js shows the one for the chosen stops.
-        const chosen = itin.legDirection(trip, values.from_stop, values.to_stop);
-        const legs = {};
-        for (const a of points) for (const b of points) legs[`${a.location}|${b.location}`] = itin.legDirection(trip, a.location, b.location);
-        const dirs = [...new Set(Object.values(legs))];
-        return html`<div id="docs-notices" data-legs="${JSON.stringify(legs)}">${dirs.map(d => {
-          const n = documentsNoticeHtml(d);
-          return n ? html`<div ${d === chosen ? '' : raw('hidden')} data-for="${d}">${n}</div>` : '';
-        })}</div>`;
-      })()}
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}"
             data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? views.dueText(B.balanceDueDate(trip, p.location)) : null])) })}">
@@ -384,6 +391,12 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           ${Array.from({ length: B.MAX_PASSENGERS }, (_, i) => passengerFieldset(i, map, values))}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint">Up to ${B.MAX_PASSENGERS} passengers, each with up to ${B.MAX_DOGS_PER_PASSENGER} pets.</p>
+          ${(() => { const d = petDocsData(trip, points); return d ? html`<div class="card pet-docs" id="pet-docs" hidden data-docs="${JSON.stringify(d)}">
+            <h2>Your pet's travel documents</h2>
+            <div id="pet-docs-list"></div>
+            <label class="check docs-ack"><input type="checkbox" name="docs_ack" value="yes" id="docs_ack" ${values.docs_ack === 'yes' ? raw('checked') : ''}>
+              <span>I understand that each pet above must have these documents, that I upload them in My account after booking, and that boarding passes are only issued once every document is approved. A pet without the right documents cannot travel.</span></label>
+          </div>` : ''; })()}
           <h2 class="bay-head">Choose pet bays</h2>
           <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Click a free bay to give it to the highlighted pet, or leave it on automatic and we'll pick the best free bay.</p>
           ${bayMapHtml(map, { interactive: true })}
@@ -415,7 +428,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
         <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       ${itineraryHtml(trip)}
-      <script src="/js/booking.js" defer></script>`}` }));
+      <script src="/js/booking.js?v=20261208d" defer></script>`}` }));
   }
 
   r.get('/trips/:code', (req, res) => {
@@ -433,6 +446,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     const input = formToRequest(body);
     if (req.customer && !input.customer.name) input.customer.name = req.customer.name;
     try {
+      if (body.docs_ack !== 'yes' && petDocsAckNeeded(trip, input)) {
+        throw new B.BookingError('Please read your pet\'s travel document requirements and tick the box to confirm you understand them.');
+      }
       // Check the account details first, so a bad password doesn't leave a half-made booking.
       const creating = !req.customer && body.account_mode === 'create';
       if (creating) {

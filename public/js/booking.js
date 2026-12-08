@@ -20,6 +20,37 @@
     sets.forEach(function (fs, j) { fs.classList.toggle('active', j === i); });
   }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // Pet documents: shown once a pet is added on a journey that crosses a border, one list per
+  // pet with its own requirements, plus a required acknowledgement tick.
+  var docsBox = document.getElementById('pet-docs'), docsData = docsBox ? JSON.parse(docsBox.dataset.docs || 'null') : null;
+  var WHERE = { to_gb: 'into the UK', to_eu: 'from the UK into Spain or France', eu_internal: 'between Spain and France' };
+  var SPECIES = { dog: 'dog', cat: 'cat' };
+  function renderPetDocs() {
+    if (!docsBox || !docsData) return;
+    var dir = docsData.legs[fromSel.value + '|' + toSel.value], pets = [];
+    sets.forEach(function (fs) {
+      if (fs.hidden) return;
+      for (var j = 0; j < 2; j++) {
+        var dn = q(fs, 'd' + j + '_name'), sp = q(fs, 'd' + j + '_species'), br = q(fs, 'd' + j + '_breed');
+        if (dn && dn.value.trim()) {
+          var s = sp ? sp.value : 'dog';
+          pets.push({ name: dn.value.trim(), species: s === 'cat' || s === 'dog' ? s : 'other', what: s === 'other' ? (br && br.value.trim()) || 'pet' : SPECIES[s] || 'pet' });
+        }
+      }
+    });
+    var reqs = docsData.reqs[dir];
+    var show = !!reqs && pets.some(function (p) { return (reqs[p.species] || []).length; });
+    docsBox.hidden = !show;
+    var ack = document.getElementById('docs_ack');
+    if (ack) ack.required = show;
+    if (!show) return;
+    document.getElementById('pet-docs-list').innerHTML = '<p>This journey travels ' + WHERE[dir] + '. Each pet needs the documents below, approved by us before we issue your boarding passes.</p>' +
+      pets.map(function (p) {
+        var list = reqs[p.species] || [];
+        return '<div class="pet-docs-pet"><h3>' + esc(p.name) + ' <small>(' + esc(p.what) + ')</small></h3><ul>' +
+          list.map(function (r) { return '<li><strong>' + esc(r.label) + '</strong>' + (r.hint ? ': ' + esc(r.hint) : '') + '</li>'; }).join('') + '</ul></div>';
+      }).join('');
+  }
   function refresh() {
     var chosen = {}, total = 0, j0 = journey(), f = fares[Math.max(0, Math.min(fares.length, j0.stops) - 1)] || fares[fares.length - 1];
     var n = { single: 0, large: 0, small: 0, extra: 0 };
@@ -50,11 +81,7 @@
       });
       lines.innerHTML = rows.length ? rows.join('') : '<tr><td class="hint">Add a passenger to see the price.</td><td></td></tr>';
     }
-    var notices = document.getElementById('docs-notices');
-    if (notices) {
-      var dir = (JSON.parse(notices.dataset.legs || '{}'))[fromSel.value + '|' + toSel.value];
-      notices.querySelectorAll('[data-for]').forEach(function (n) { n.hidden = n.dataset.for !== dir; });
-    }
+    renderPetDocs();
     document.getElementById('journey-kind').textContent = !j0.ok
       ? 'Please choose a leaving stop after your joining stop.'
       : j0.kind === 'full' ? 'Full journey, the whole way' : fromSel.value + ' to ' + toSel.value + ': ' + j0.stops + (j0.stops === 1 ? ' stop' : ' stops');

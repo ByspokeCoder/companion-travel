@@ -201,7 +201,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   // Book via the form
   res = await post(`${base}/trips/${TRIP}/book`, {
     p0_name: 'Sam Walker', p0_seat: '2C', p0_d0_name: 'Biscuit', p0_d0_species: 'dog', p0_d0_size: 'medium', p0_d0_breed: 'Spaniel', 
-    customer_email: 'sam@example.com', payment_mode: 'pay_now',
+    customer_email: 'sam@example.com', payment_mode: 'pay_now', docs_ack: 'yes',
   });
   assert.equal(res.status, 303);
   const payUrl = res.headers.get('location');
@@ -352,7 +352,7 @@ test('search, book with a new account, pay by test card, My account', async (t) 
 
   // Step 2: tickets and seats, creating an account on the way
   const form = { p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', 
-    from_stop: 'Peñíscola', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create',
+    from_stop: 'Peñíscola', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create', docs_ack: 'yes',
     customer_phone: '06 12 34 56 78', customer_phone_cc: '+33' };
   res = await me.post(`/trips/${TRIP}/book`, { ...form, account_password: 'short' });
   assert.equal(res.status, 400);
@@ -551,4 +551,20 @@ test('deposit option: 20% now, balance 5 days before, then paid in full; not off
   assert.throws(() => B.createBooking(db, TRIP, req({ payment_mode: 'deposit', passengers: [{ name: 'Lee', seat: '5A' }] }), late), /within 5 days/);
   // Joining later on the route moves the due date with the customer's own departure.
   assert.ok(B.legDeparture(trip, 'Valencia') > start);
+});
+
+test('booking a pet across a border needs the documents acknowledgement; no pet, no tick', async (t) => {
+  const { base, close } = await startServer();
+  t.after(close);
+  const page = await (await fetch(`${base}/trips/${TRIP}`)).text();
+  assert.match(page, /id="pet-docs" hidden/);
+  assert.match(page, /name="docs_ack"/);
+  const pet = { p0_name: 'Sam', p0_seat: '3A', p0_d0_name: 'Tom', p0_d0_species: 'cat', p0_d0_size: 'small', customer_email: 'sam@example.com', payment_mode: 'pay_now' };
+  let res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams(pet) });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /tick the box/);
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...pet, docs_ack: 'yes' }) });
+  assert.equal(res.status, 303);
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_name: 'Lee', p0_seat: '3B', customer_email: 'lee@example.com', payment_mode: 'pay_now' }) });
+  assert.equal(res.status, 303);
 });

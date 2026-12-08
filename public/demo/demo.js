@@ -339,11 +339,14 @@
           <div class="grid2">
           <label>Joining at<select name="from" id="from_stop">${pts.slice(0, -1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k}" ${p.location === fromSel ? 'selected' : ''}>${esc(p.location)}, day ${p.day} at ${p.time}</option>`).join('')}</select></label>
           <label>Leaving at<select name="to" id="to_stop">${pts.slice(1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k + 1}" ${p.location === toSel ? 'selected' : ''}>${esc(p.location)}, day ${p.arriveDay} around ${p.arriveTime}</option>`).join('')}</select></label>
-        </div><p class="hint" id="journey-kind"></p><div id="docs-hint"></div></fieldset>
+        </div><p class="hint" id="journey-kind"></p></fieldset>
         <div class="book-grid"><div class="book-form">
           <h2>Who's travelling</h2>${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
+          <div class="card pet-docs" id="pet-docs" hidden><h2>Your pet's travel documents</h2><div id="pet-docs-list"></div>
+            <label class="check docs-ack"><input type="checkbox" name="docs_ack" value="yes" id="docs_ack" ${v.docs_ack === 'yes' ? 'checked' : ''}>
+              <span>I understand that each pet above must have these documents, that I upload them in My account after booking, and that boarding passes are only issued once every document is approved. A pet without the right documents cannot travel.</span></label></div>
           <h2 class="bay-head">Choose pet bays</h2>
           <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Click a free bay to give it to the highlighted pet, or leave it on automatic and we'll pick the best free bay.</p>
           ${bayMap}
@@ -408,9 +411,19 @@
       document.getElementById('deposit-amount').textContent = money(depositFor(total));
       document.getElementById('journey-kind').textContent = !j.ok ? 'Please choose a leaving stop after your joining stop.'
         : j.stops === last ? 'Full journey, the whole way' : `${fromEl.value} to ${toEl.value}: ${j.stops} stop${j.stops === 1 ? '' : 's'}`;
-      const dir = legDirection(fromEl.value, toEl.value), need = reqsFor(dir, 'dog'), cat = new Set(reqsFor(dir, 'cat').map((r) => r.key));
-      const where = { to_gb: 'into the UK', to_eu: 'from the UK into the EU', eu_internal: 'between Spain and France' }[dir];
-      document.getElementById('docs-hint').innerHTML = need.length ? `<div class="alert alert-info">This journey travels ${where}. Every pet needs: ${need.map((r) => esc(r.label) + (cat.has(r.key) ? '' : ' (dogs only)')).join(', ')}. You upload these in My account after booking, and they must be approved before we issue your boarding passes.</div>` : '';
+      // Pet documents (Andrew, 8 Dec 2026): shown once a pet is added on a cross-border journey,
+      // each pet's own requirements, with a required acknowledgement tick.
+      const dir = legDirection(fromEl.value, toEl.value), where = { to_gb: 'into the UK', to_eu: 'from the UK into Spain or France', eu_internal: 'between Spain and France' }[dir];
+      const named = [];
+      sets.forEach((fs, i) => { if (fs.hidden) return; [0, 1].forEach((k) => {
+        const n = form[`p${i}_d${k}_name`].value.trim(), sp = form[`p${i}_d${k}_species`].value;
+        if (n) named.push({ name: n, species: sp, what: sp === 'other' ? form[`p${i}_d${k}_breed`].value.trim() || 'pet' : sp });
+      }); });
+      const showDocs = !!where && named.some((p) => reqsFor(dir, p.species).length);
+      document.getElementById('pet-docs').hidden = !showDocs;
+      document.getElementById('docs_ack').required = showDocs;
+      if (showDocs) document.getElementById('pet-docs-list').innerHTML = `<p>This journey travels ${where}. Each pet needs the documents below, approved by us before we issue your boarding passes.</p>` +
+        named.map((p) => `<div class="pet-docs-pet"><h3>${esc(p.name)} <small>(${esc(p.what)})</small></h3><ul>${reqsFor(dir, p.species).map((r) => `<li><strong>${esc(r.label)}</strong>${r.hint ? ': ' + esc(r.hint.replace(/^Dogs only\.\s*/, '')) : ''}</li>`).join('')}</ul></div>`).join('');
     }
     // ---------- Pet bays: click a bay to give it to the highlighted pet (same rules as public/js/booking.js) ----------
     const bayBtns = Array.from(form.querySelectorAll('.bay[data-bay]'));
@@ -525,6 +538,10 @@
         passengers.push({ name, seat, pets });
       }
       if (!passengers.length) return fail('Please add at least one passenger.');
+      const petDir = legDirection(fromEl.value, toEl.value);
+      if (data.docs_ack !== 'yes' && passengers.some((p) => p.pets.some((d) => reqsFor(petDir, d.species).length))) {
+        return fail('Please read your pet\'s travel document requirements and tick the box to confirm you understand them.');
+      }
       const seats = passengers.map((p) => p.seat);
       if (new Set(seats).size !== seats.length) return fail('Each passenger needs their own seat.');
       const taken2 = takenFor(code);
