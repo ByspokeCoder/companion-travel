@@ -47,6 +47,7 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
 
   app.use(account.router);
   app.use(require('./routes/booking')({ db, baseUrl, account }));
+  app.use(require('./routes/adminConsole')({ db, requireAdmin }));
   app.use(require('./routes/admin')({ db, requireAdmin, baseUrl }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));

@@ -1,7 +1,7 @@
 'use strict';
 // Admin pages for trips and bookings. Uses the shared admin sign-in from the
 // enquiries-docs module (requireAdmin), so there is one login for the whole site.
-//   GET  /admin                      bookings dashboard (filter by trip / status / search)
+//   (dashboard, booking search and refunds: routes/adminConsole.js)
 //   GET  /admin/bookings.csv         export
 //   GET  /admin/bookings/:ref        booking detail, POST .../paid, .../cancel
 //   GET  /admin/trips                trips with seat fill
@@ -18,6 +18,7 @@ const { parsePassengerToken, verifyPassengerToken } = require('../lib/security')
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 const { documentStatus } = require('../lib/documentsGate');
 const { renderBoardingPasses } = require('../lib/boardingPass');
+const { refundCard } = require('./adminConsole');
 
 // Document rules follow the booking's own leg (a part journey may stay within the EU).
 const direction = (b) => require('../lib/itinerary').legDirection(b.trip, b.from_stop, b.to_stop);
@@ -66,47 +67,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
       ORDER BY b.created_at DESC LIMIT 500`).all(...args);
   }
 
-  // ---------- Dashboard ----------
-  r.get('/admin', (req, res) => {
-    B.releaseExpiredHolds(db);
-    const f = { trip: String(req.query.trip || ''), status: String(req.query.status || ''), q: String(req.query.q || '').trim() };
-    const rows = bookingRows(f);
-    const trips = db.prepare('SELECT code, origin, destination, depart_at FROM trips ORDER BY depart_at').all();
-    const stats = db.prepare(`SELECT
-        SUM(status='paid') AS paid, SUM(status='reserved') AS reserved,
-        COALESCE(SUM(CASE WHEN status='paid' THEN total_cents WHEN status='deposit_paid' THEN deposit_cents END),0) AS revenue,
-        COALESCE(SUM(CASE WHEN status='reserved' THEN total_cents END),0) AS pending
-      FROM bookings`).get();
-    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-    res.send(page('Bookings', html`
-      <h1>Bookings</h1>
-      <div class="stats">
-        <div class="card stat"><span>Paid bookings</span><strong>${stats.paid || 0}</strong></div>
-        <div class="card stat"><span>Awaiting payment</span><strong>${stats.reserved || 0}</strong></div>
-        <div class="card stat"><span>Taken</span><strong>${money(stats.revenue)}</strong></div>
-        <div class="card stat"><span>Pending</span><strong>${money(stats.pending)}</strong></div>
-      </div>
-      <form class="filters card" method="get" action="/admin">
-        <label>Trip<select name="trip"><option value="">All trips</option>
-          ${trips.map(t => html`<option value="${t.code}" ${f.trip === t.code ? raw('selected') : ''}>${fmtDate(t.depart_at)} ${t.origin} → ${t.destination}</option>`)}
-        </select></label>
-        <label>Status<select name="status"><option value="">Any</option>
-          ${['reserved', 'paid', 'cancelled'].map(s => html`<option ${f.status === s ? raw('selected') : ''}>${s}</option>`)}
-        </select></label>
-        <label>Search<input name="q" value="${f.q}" placeholder="Reference, name, email or pet"></label>
-        <button class="btn" type="submit">Filter</button>
-        <a class="btn btn-light" href="/admin/bookings.csv${qs ? `?${qs}` : ''}">Export CSV</a>
-      </form>
-      <div class="tbl-wrap"><table class="tbl tbl-cards">
-        <thead><tr><th>Ref</th><th>Trip</th><th>Lead booker</th><th>Seats</th><th>Pets</th><th>Total</th><th>Status</th><th>Booked</th></tr></thead>
-        <tbody>${rows.length === 0 ? raw('<tr><td colspan="8">No bookings match.</td></tr>') : rows.map(b => html`<tr>
-          <td><a href="/admin/bookings/${b.reference}">${b.reference}</a></td>
-          <td>${fmtDate(b.depart_at)}<br><small>${b.origin} → ${b.destination}</small></td>
-          <td>${b.customer_name}<br><small>${b.customer_email}</small></td>
-          <td>${b.seats}</td><td>${b.dogs}</td><td>${money(b.total_cents)}</td>
-          <td>${badge(b.status)}</td><td><small>${fmtDateTime(b.created_at)}</small></td></tr>`)}
-        </tbody></table></div>`));
-  });
+  // The dashboard (/admin) and booking search (/admin/bookings) are in routes/adminConsole.js.
 
   r.get('/admin/bookings.csv', (req, res) => {
     const rows = bookingRows({ trip: req.query.trip, status: req.query.status, q: String(req.query.q || '').trim() });
@@ -137,7 +98,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
     })();
     const gate = documentStatus(db, b, direction(b));
     res.send(page(`Booking ${b.reference}`, html`
-      <p><a href="/admin">← All bookings</a></p>
+      <p><a href="/admin/bookings">← All bookings</a></p>
       <h1>${b.reference} ${badge(b.status)}</h1>
       <div class="grid2">
         <div class="card">
@@ -175,10 +136,11 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           <label>Payment note<input name="payment_ref" placeholder="e.g. bank transfer 12 Mar"></label>
           ${b.status === 'reserved' && b.payment_mode === 'deposit' && b.deposit_cents ? html`<button class="btn btn-light" type="submit" name="amount" value="deposit">Mark deposit paid</button>` : ''}
           <button class="btn" type="submit" name="amount" value="full">Mark as paid in full</button></form>` : ''}
-        ${b.status !== 'cancelled' ? html`<form method="post" action="/admin/bookings/${b.reference}/cancel" class="inline">
+        ${b.status !== 'cancelled' ? html`<form method="post" action="/admin/bookings/${b.reference}/cancel" class="inline" data-confirm="Cancel ${b.reference}? Its seats and pet bays go back on sale straight away.">
           <label>Reason<input name="reason" placeholder="optional"></label>
-          <button class="btn btn-danger" type="submit">Cancel booking and release seats</button></form>` : ''}
-      </div>`));
+          <button class="btn btn-danger" type="submit">Cancel booking and release seats and pet bays</button></form>` : ''}
+      </div>
+      ${refundCard(db, b)}`));
   });
 
   // Staff can print a paid booking's passes even before documents are approved,
@@ -198,7 +160,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
   });
   r.post('/admin/bookings/:ref/cancel', loadBooking, form, (req, res) => {
     B.cancelBooking(db, req.booking.id, String(req.body.reason || 'Cancelled by Companion Travel').slice(0, 300));
-    res.redirect(303, `/admin/bookings/${req.booking.reference}`);
+    res.redirect(303, `/admin/bookings/${req.booking.reference}#refunds`);
   });
 
   // ---------- Schedule (Andrew, 8 Dec 2026) ----------
@@ -374,7 +336,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
         <td>${m.kennels.filter(k => !k.available).length} / ${m.kennels.length}</td>
         <td>${money(B.fares(t, 'full').single)} · ${money(B.fares(t, 'full').petSmall)}–${money(B.fares(t, 'full').petLarge)} with pet<br><small>1 to 6 stops ${money(B.fares(t, 'half').single)} · ${money(B.fares(t, 'half').petSmall)}–${money(B.fares(t, 'half').petLarge)}</small></td>
         <td>${badge(t.status)}</td>
-        <td><a href="/admin/trips/${t.code}/manifest">Manifest</a> · <a href="/admin/schedule/${t.code}">Times</a> · <a href="/admin/trips/${t.code}">Edit</a> · <a href="/admin?trip=${encodeURIComponent(t.code)}">Bookings</a></td></tr>`; })}
+        <td><a href="/admin/trips/${t.code}/manifest">Manifest</a> · <a href="/admin/schedule/${t.code}">Times</a> · <a href="/admin/trips/${t.code}">Edit</a> · <a href="/admin/bookings?trip=${encodeURIComponent(t.code)}">Bookings</a></td></tr>`; })}
       </tbody></table></div>`));
   });
 

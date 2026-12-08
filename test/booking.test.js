@@ -573,3 +573,71 @@ test('booking a pet across a border needs the documents acknowledgement; no pet,
   res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_name: 'Lee', p0_seat: '3B', customer_email: 'lee@example.com', payment_mode: 'pay_now' }) });
   assert.equal(res.status, 303);
 });
+
+test('admin schedule: add a trip, edit its dates and times, and booking follows it', async (t) => {
+  const { db, base, close } = await startServer();
+  t.after(close);
+  const login = await post(`${base}/admin/login`, { password: 'pw', next: '/admin' });
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  const H = adminHeaders(cookie);
+
+  // Admin only
+  let res = await fetch(`${base}/admin/schedule`, { redirect: 'manual' });
+  assert.notEqual(res.status, 200);
+  res = await fetch(`${base}/admin/schedule`, { headers: H });
+  let text = await res.text();
+  assert.match(text, /Coach schedule/);
+  assert.match(text, /Tuesday, 1 June 2027/);
+
+  // Add a trip on the standard route; prices are copied from the earlier trip
+  res = await post(`${base}/admin/schedule/new`, { route: 'south', start: '2027-07-06', status: 'open' }, H);
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/admin/schedule/MAL-MAI-2027-07-06?added=1');
+  const added = B.getTripByCode(db, 'MAL-MAI-2027-07-06');
+  assert.equal(added.depart_at, '2027-07-06T08:00');
+  assert.equal(added.arrive_at, '2027-07-08T18:00');
+  assert.equal(added.fare_full_pet_large_cents, 150000);
+
+  // Edit: Valencia moves to 15:45 and the whole trip moves a day later
+  const rows = itin.toRows(added);
+  rows[3].time = '15:45';
+  const body = [];
+  for (const r of rows) for (const k of ['date', 'time', 'until', 'location', 'activity']) body.push([k, r[k] || '']);
+  for (const k of ['date', 'time', 'until', 'location', 'activity']) body.push([k, '']); // a blank line is ignored
+  body.push(['move_to', '2027-07-07'], ['status', 'open']);
+  res = await post(`${base}/admin/schedule/MAL-MAI-2027-07-06`, body, H);
+  assert.equal(res.status, 303);
+  const moved = B.getTripByCode(db, 'MAL-MAI-2027-07-06');
+  assert.equal(moved.depart_at, '2027-07-07T08:00');
+  assert.equal(itin.toRows(moved)[3].time, '15:45');
+  assert.equal(itin.toRows(moved)[3].date, '2027-07-07');
+
+  // Out of order stops are refused with a readable message
+  const bad = body.map(([k, v]) => [k, v]);
+  bad[1] = ['time', '23:00'];
+  res = await post(`${base}/admin/schedule/MAL-MAI-2027-07-06`, bad.filter(([k]) => k !== 'move_to'), H);
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /is not after row 1/);
+
+  // The journey picker offers the new date from Malaga
+  const journeys = await (await fetch(`${base}/api/journeys`)).json();
+  const mal = journeys.flatMap(j => j.points.slice(0, -1).filter(p => p.l === 'Malaga').map(p => p.d));
+  assert.deepEqual(mal.sort(), ['2027-06-01', '2027-07-07']);
+  const back = journeys.find(j => j.code === 'MAI-MAL-2027-06-08');
+  assert.equal(back.points.find(p => p.l === 'Valencia').d, '2027-06-10');
+
+  // A stop a customer has booked can't be removed
+  B.createBooking(db, 'MAL-MAI-2027-06-01', req({ from_stop: 'Malaga', to_stop: 'Valencia', passengers: [{ name: 'Jo', seat: '3A', dogs: [] }] }));
+  const seed = B.getTripByCode(db, 'MAL-MAI-2027-06-01');
+  const keep = itin.toRows(seed).filter(r => r.location !== 'Valencia');
+  const kb = [];
+  for (const r of keep) for (const k of ['date', 'time', 'until', 'location', 'activity']) kb.push([k, r[k] || '']);
+  res = await post(`${base}/admin/schedule/MAL-MAI-2027-06-01`, kb, H);
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /Malaga to Valencia/);
+
+  // Trip settings no longer edit route and times; saving keeps them
+  text = await (await fetch(`${base}/admin/trips/MAL-MAI-2027-06-01`, { headers: H })).text();
+  assert.doesNotMatch(text, /name="itinerary_text"/);
+  assert.match(text, /Edit the stops, dates and times on the schedule/);
+});
