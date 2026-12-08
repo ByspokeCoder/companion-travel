@@ -364,7 +364,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
               const due = ok ? fmtDate(B.balanceDueDate(trip, from).toISOString().slice(0, 10)) : '';
               return html`<label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay !== 'deposit' || !ok ? raw('checked') : ''}> Pay the full price now</label>
             <label class="radio" id="deposit-option"><input type="radio" name="payment_mode" value="deposit" ${pay === 'deposit' && ok ? raw('checked') : ''} ${ok ? '' : raw('disabled')}>
-              <span>Pay a ${B.DEPOSIT_PERCENT}% reservation deposit now, and the rest ${B.BALANCE_DAYS_BEFORE} days before your journey
+              <span>Pay a ${B.DEPOSIT_PERCENT}% reservation deposit now (full payment must be made latest ${B.BALANCE_DAYS_BEFORE} days before departure date)
               <small class="hint" id="deposit-note">${ok ? `Balance due by ${due}. The deposit is refundable if you cancel up to ${B.DEPOSIT_REFUND_DAYS} days before your journey.` : `Not available when your journey starts within ${B.BALANCE_DAYS_BEFORE} days.`}</small></span></label>`;
             })()}
             <h3 class="fare-head">Price summary</h3>

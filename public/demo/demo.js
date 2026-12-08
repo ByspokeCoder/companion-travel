@@ -319,7 +319,7 @@
           <fieldset class="card"><legend>Payment</legend>
             <label class="radio"><input type="radio" name="mode" value="pay_now" ${v.mode !== 'deposit' ? 'checked' : ''}> Pay the full price now</label>
             <label class="radio" id="deposit-option"><input type="radio" name="mode" value="deposit" ${v.mode === 'deposit' ? 'checked' : ''}>
-              <span>Pay a ${DEPOSIT_PERCENT}% reservation deposit now, and the rest ${BALANCE_DAYS} days before your journey <small class="hint" id="deposit-note"></small></span></label>
+              <span>Pay a ${DEPOSIT_PERCENT}% reservation deposit now (full payment must be made latest ${BALANCE_DAYS} days before departure date) <small class="hint" id="deposit-note"></small></span></label>
             <h3 class="fare-head">Price summary</h3>
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
               <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">€0</strong></td></tr>
