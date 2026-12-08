@@ -12,7 +12,7 @@ npm test
 | Page | What it does |
 |---|---|
 | `/trips` | Upcoming trips with seats and kennels left |
-| `/trips/:code` | Seat map (upper deck), kennel sizes and prices (lower deck), booking form |
+| `/trips/:code` | Seat map (upper deck), pet bay map (lower deck), prices, booking form |
 | `/booking` | Find a booking by reference (CT-XXXXXX) and email |
 | `/booking/:ref?t=…` | Private "manage booking" link: status, pay, print boarding passes |
 | `/booking/:ref/boarding-pass.pdf?t=…` | A4 PDF, one page per passenger, with a signed QR code |
@@ -50,7 +50,7 @@ Each trip also has a border crossing setting: `to_gb` for Spain to UK, `to_eu` f
 These follow the coach and routes pages. All the numbers are per-trip settings in the admin.
 - **Coach layout:** owners on the upper deck, 8 rows of A B | C, 2+1 (22 seats: no 6C, where the stairs arrive, and no 6B, too tight beside them). Pets on the lower deck in 24 numbered bays from the coach plan: bays 1 to 9 for pets over 20 kg, 16 to 24 for 10 to 20 kg, 10 to 15 (the cat bays) for under 10 kg, moving up a size if one is full. The bay number is confirmed with the seat on the booking, My account and the boarding pass.
 - **Pet weight:** the form asks for a category: over 20 kg (large animal fare, large kennel), 10 to 20 kg (small animal fare, medium kennel) or under 10 kg (small animal fare, small kennel). Animal is Dog, Cat or Other; for Other the breed box asks "What animal?" and is required.
-- **Kennels:** assigned automatically. If a size is sold out, the pet gets the next size up at no extra cost.
+- **Pet bays (Andrew, 8 Dec 2026):** the booking page shows a bay map laid out like Sheet 2 (bay elevations) of the coach drawing: left and right side, upper and floor tier, rear to front, with taken bays greyed out. The customer can click a free bay for each pet, or pick it from the pet's Bay list, or leave it on Automatic. Only bays of the pet's size can be chosen; a bigger bay only once that size is sold out. Automatic gives the pet its own size, else the next size up, at no extra cost. Bays are held for the whole trip, like seats.
 - **Per booking:** 1 to 6 passengers, up to 2 pets each.
 - **Prices (Andrew, in euros, per passenger), in three bands by stops travelled:** 1 to 6 stops is 50% of the full fare, 7 to 8 stops 75%, and 9 to 12 stops (up to the whole way Malaga to Maidstone) 100%. With a large animal (over 20 kg) that's €750 / €1,125 / €1,500. With a small animal (20 kg or under) it's €650 / €975 / €1,300. Each extra pet is €300 / €450 / €600, and 1 person with no pet €250 / €375 / €500. In admin, the full fares and the 1 to 6 stop fares are set per trip, and the middle band is halfway between them. An animal of exactly 20 kg is small. With two pets, the heavier one is priced as the first. Pet weight is required at booking. Kennel size doesn't change the price.
 - **Joining and leaving:** at any stop on the journey planner (Andrew, 29 Nov 2026), from welfare and lunch stops to the overnight towns. An overnight town is one stop: you arrive there at 18:00, or board there the next morning at 08:00. The fare depends on how many stops you travel (see Prices). Seats and kennels are held for the whole trip either way, so they aren't resold for the rest of the route. The pet documents follow the leg: Spain to France needs only the EU pet passport rules, and same-country legs need none.

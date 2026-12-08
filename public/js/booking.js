@@ -1,5 +1,6 @@
-// Seat picker: click a seat to give it to the highlighted passenger; keeps the
-// seat lists, seat map and running total in sync. The form works without this.
+// Seat and bay picker: click a seat to give it to the highlighted passenger, or a pet bay to give
+// it to the highlighted pet; keeps the seat and bay lists, both maps and the running total in
+// sync. The form works without this.
 (function () {
   var form = document.getElementById('book-form');
   if (!form) return;
@@ -58,6 +59,7 @@
       ? 'Please choose a leaving stop after your joining stop.'
       : j0.kind === 'full' ? 'Full journey, the whole way' : fromSel.value + ' to ' + toSel.value + ': ' + j0.stops + (j0.stops === 1 ? ' stop' : ' stops');
     form.querySelectorAll('.seat[data-seat]').forEach(function (b) { b.classList.toggle('mine', !!chosen[b.dataset.seat]); });
+    refreshBays();
     // Deposit option: only when the balance date (5 days before the joining stop) is still ahead.
     var dep = JSON.parse(form.dataset.deposit || 'null'), depBox = form.querySelector('input[name="payment_mode"][value="deposit"]');
     if (dep && depBox) {
@@ -76,6 +78,83 @@
     document.getElementById('total').textContent = txt;
     var m = document.getElementById('total-m'); if (m) m.textContent = txt;
   }
+
+  // ---------- Pet bays ----------
+  var SIZES = ['small', 'medium', 'large'];
+  var bayBtns = Array.prototype.slice.call(form.querySelectorAll('.bay[data-bay]'));
+  var activePet = null;
+  function slots() { return Array.prototype.slice.call(form.querySelectorAll('.pet-slot')).filter(function (s) { return !s.hidden && !s.closest('fieldset').hidden; }); }
+  function petSize(slot) { return slot.querySelector('.dog-size').value; }
+  function petName(slot) {
+    var n = slot.querySelector('input[name$="_name"]').value.trim();
+    return n || 'Pet ' + (Number(slot.dataset.pet) + 1) + ' of passenger ' + (Number(slot.closest('fieldset').dataset.index) + 1);
+  }
+  function bayOf(slot) { return slot.querySelector('.bay-select').value; }
+  function setBay(slot, label) { slot.querySelector('.bay-select').value = label; }
+  function sizeOfBay(label) { var b = bayBtns.filter(function (x) { return x.dataset.bay === label; })[0]; return b && b.dataset.size; }
+  // Bays this booking has given to pets other than `except`.
+  function chosenBays(except) {
+    var out = {};
+    slots().forEach(function (s) { if (s !== except && bayOf(s)) out[bayOf(s)] = s; });
+    return out;
+  }
+  // The size of bay a pet can have: its own, or the next size up once that is sold out (same rule as the server).
+  function fitsSize(slot) {
+    var size = petSize(slot); if (!size) return null;
+    var others = chosenBays(slot);
+    var free = function (sz) { return bayBtns.filter(function (b) { return b.dataset.size === sz && !b.classList.contains('taken') && !others[b.dataset.bay]; }).length; };
+    return SIZES.slice(SIZES.indexOf(size)).filter(function (sz) { return free(sz) > 0; })[0] || null;
+  }
+  function setActivePet(slot) {
+    activePet = slot;
+    form.querySelectorAll('.pet-slot').forEach(function (s) { s.classList.toggle('active-pet', s === slot); });
+  }
+  function refreshBays() {
+    if (!bayBtns.length) return;
+    if (activePet && slots().indexOf(activePet) < 0) setActivePet(slots()[0] || null);
+    // Each pet: drop a bay that no longer suits it, and only offer bays that do.
+    slots().forEach(function (s) {
+      var fits = fitsSize(s), others = chosenBays(s), sel = s.querySelector('.bay-select');
+      if (bayOf(s) && (others[bayOf(s)] || sizeOfBay(bayOf(s)) !== fits)) setBay(s, '');
+      Array.prototype.forEach.call(sel.options, function (o) { if (o.value) o.disabled = !!others[o.value] || o.dataset.size !== fits; });
+    });
+    var mine = chosenBays(null), fits = activePet && fitsSize(activePet);
+    bayBtns.forEach(function (b) {
+      var taken = b.classList.contains('taken');
+      b.classList.toggle('mine', !!mine[b.dataset.bay]);
+      b.classList.toggle('current', !!activePet && mine[b.dataset.bay] === activePet);
+      b.classList.toggle('off', !taken && !mine[b.dataset.bay] && (!activePet || b.dataset.size !== fits));
+      b.title = b.dataset.bay + (taken ? ' (taken)' : mine[b.dataset.bay] ? ': ' + petName(mine[b.dataset.bay]) : '');
+    });
+    var st = document.getElementById('bay-status');
+    if (!st) return;
+    if (!activePet) st.textContent = 'Add a pet to a passenger to choose its bay.';
+    else if (!petSize(activePet)) st.textContent = 'Choose ' + petName(activePet) + "'s weight to see which bays suit it.";
+    else if (!fits) st.textContent = 'Sorry, there are no bays left that suit ' + petName(activePet) + '.';
+    else st.textContent = 'Choosing for ' + petName(activePet) + ': ' + (bayOf(activePet) || 'automatic, or click a ' + fits + ' bay') + '.';
+  }
+  bayBtns.forEach(function (btn) {
+    if (btn.disabled) return;
+    btn.addEventListener('click', function () {
+      var label = btn.dataset.bay, owner = chosenBays(null)[label], st = document.getElementById('bay-status');
+      if (owner) { setBay(owner, owner === activePet ? '' : label); if (owner !== activePet) { setActivePet(owner); setActive(sets.indexOf(owner.closest('fieldset'))); } refresh(); return; }
+      if (!activePet) { refresh(); return; }
+      var fits = fitsSize(activePet);
+      if (!petSize(activePet) || btn.dataset.size !== fits) {
+        refresh();
+        if (st && petSize(activePet) && fits) st.textContent = btn.dataset.bay + ' is a ' + btn.dataset.size + ' bay. ' + petName(activePet) + ' needs a ' + fits + ' bay.';
+        return;
+      }
+      setBay(activePet, label);
+      // Move on to the next pet still on automatic.
+      var next = slots().filter(function (s) { return !bayOf(s) && petSize(s); })[0];
+      if (next) { setActivePet(next); setActive(sets.indexOf(next.closest('fieldset'))); }
+      refresh();
+    });
+  });
+  form.addEventListener('focusin', function (e) { var s = e.target.closest && e.target.closest('.pet-slot'); if (s) setActivePet(s); });
+  form.addEventListener('click', function (e) { var s = e.target.closest && e.target.closest('.pet-slot'); if (s && !e.target.classList.contains('remove-pet')) setActivePet(s); });
+
   sets.forEach(function (fs, i) {
     fs.addEventListener('focusin', function () { setActive(i); });
     fs.addEventListener('click', function () { setActive(i); });
@@ -130,7 +209,7 @@
     var t = e.target;
     if (t.classList.contains('add-pet')) {
       var slot = t.closest('fieldset').querySelector('.pet-slot[hidden]');
-      if (slot) { slot.hidden = false; slot.querySelector('input').focus(); }
+      if (slot) { slot.hidden = false; setActivePet(slot); slot.querySelector('input').focus(); }
     } else if (t.classList.contains('remove-pet')) {
       var ps = t.closest('.pet-slot'); clear(ps); ps.hidden = true;
     } else if (t.classList.contains('remove-pax')) {
@@ -142,6 +221,7 @@
   var pick = document.getElementById('trip_pick');
   if (pick) pick.addEventListener('change', function () { location.href = '/trips/' + encodeURIComponent(pick.value); });
   setActive(0);
+  setActivePet(slots()[0] || null);
   syncButtons();
   refresh();
 })();

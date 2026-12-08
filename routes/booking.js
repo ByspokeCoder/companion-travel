@@ -61,22 +61,45 @@ function seatMapHtml(map, { interactive = false, mine = new Set() } = {}) {
   </div>`;
 }
 
-/** ' (bays 1 to 9)' for a size, from the trip's layout. */
-function bayRange(map, size) {
-  const ns = map.kennels.filter(k => k.size === size).map(k => k.n);
-  return ns.length ? ` (bay${ns.length > 1 ? 's' : ''} ${Math.min(...ns)}${ns.length > 1 ? ` to ${Math.max(...ns)}` : ''})` : '';
+/**
+ * Lower deck bay map, laid out like Sheet 2 of the coach drawing (both sides seen from the aisle,
+ * rear on the left, front on the right), showing which bays are taken. On the booking page
+ * (interactive) a bay can be clicked to give it to the highlighted pet; public/js/booking.js
+ * greys out bays that don't suit that pet.
+ */
+const SIZE_SHORT = { small: 'S', medium: 'M', large: 'L' };
+function bayMapHtml(map, { interactive = false } = {}) {
+  const byLabel = new Map(map.kennels.map(k => [k.label, k]));
+  const bayBtn = (k, w) => html`<button type="button"
+        class="bay k-${k.size}${k.available ? '' : ' taken'}" data-bay="${k.label}" data-size="${k.size}" ${w ? raw(`style="flex:${w} 1 0"`) : ''}
+        ${!k.available || !interactive ? raw('disabled') : ''} title="${k.label}${k.available ? '' : ' (taken)'}"
+        aria-label="${k.label}, ${k.size}${k.available ? '' : ', taken'}"><b>${k.label.replace(/^Bay /, '')}</b><small>${SIZE_SHORT[k.size]}</small></button>`;
+  const body = B.usesElevation(map.kennels)
+    ? html`<p class="hint bay-swipe">Swipe sideways to see every bay.</p><div class="bay-scroll"><div class="bay-deck">
+        <div class="bay-ends"><span>Rear</span><span>Front</span></div>
+        ${B.BAY_ELEVATION.map(side => html`<div class="bay-side"><div class="bay-side-head">${side.side}</div>
+          ${side.rows.map(r => html`<div class="bay-tier ${r.tier === 'Floor tier' ? 'floor' : 'upper'}" aria-label="${side.side}, ${r.tier.toLowerCase()}">
+            ${r.cells.map(c => c.fixed ? html`<span class="bay-fixed" style="flex:${c.w} 1 0">${c.fixed}</span>` : bayBtn(byLabel.get(`Bay ${c.bay}`), c.w))}
+          </div>`)}
+        </div>`)}
+      </div></div>`
+    : html`${[...B.DOG_SIZES].reverse().filter(s => map.kennelsBySize[s].total).map(s => html`<div class="bay-tier bay-grid">${map.kennels.filter(k => k.size === s).map(k => bayBtn(k))}</div>`)}`;
+  return html`<div class="baymap" id="baymap" aria-label="Pet bay map">
+    ${interactive ? html`<p class="bay-status" id="bay-status" aria-live="polite">Add a pet to a passenger to choose its bay.</p>` : ''}
+    ${body}
+    <ul class="bay-sizes">${[...B.DOG_SIZES].reverse().filter(s => map.kennelsBySize[s].total).map(s => html`<li><b>${SIZE_SHORT[s]}</b> ${B.SIZE_LABEL[s]}: ${map.kennelsBySize[s].available} of ${map.kennelsBySize[s].total} free</li>`)}</ul>
+    <div class="seat-legend">
+      <span><i class="bay demo"></i> Free</span>
+      <span><i class="bay demo taken"></i> Taken</span>
+      <span><i class="bay demo mine"></i> Your choice</span>
+      ${interactive ? html`<span><i class="bay demo off"></i> Not for this pet</span>` : ''}
+    </div>
+  </div>`;
 }
 
-function kennelPanelHtml(trip, map, { detailed = false } = {}) {
-  return html`<div class="kennels">
-    <h3>Lower deck pet bays</h3>
-    <p class="hint">Each pet gets its own bay, sized by weight. Your bay number is confirmed with your seat when you book.</p>
-    <table class="tbl kennel-tbl"><thead><tr><th>Bays</th><th>Left</th></tr></thead><tbody>
-      ${[...B.DOG_SIZES].reverse().map(s => html`<tr><td>${B.SIZE_LABEL[s]}${bayRange(map, s)}</td>
-        <td>${map.kennelsBySize[s].available} of ${map.kennelsBySize[s].total}</td></tr>`)}
-    </tbody></table>
-    ${detailed ? html`<div class="kennel-grid">${map.kennels.map(k => html`<span class="kennel k-${k.size}${k.available ? '' : ' taken'}" title="${k.label} ${k.size}${k.available ? '' : ' (taken)'}">${k.label}</span>`)}</div>` : ''}
-  </div>`;
+/** Bay map for the admin trip page (read only). */
+function kennelPanelHtml(trip, map) {
+  return html`<div class="kennels"><h3>Lower deck pet bays</h3>${bayMapHtml(map)}</div>`;
 }
 
 /** Fares by how far you travel: the trip's three price bands. */
@@ -90,7 +113,7 @@ function faresTableHtml(trip) {
   </tbody></table></div>`;
 }
 
-function dogFields(i, j, v) {
+function dogFields(i, j, v, map) {
   const k = (f) => `p${i}_d${j}_${f}`;
   const shown = !!(v(`d${j}_name`) || v(`d${j}_size`));
   const other = v(`d${j}_species`) === 'other';
@@ -107,6 +130,10 @@ function dogFields(i, j, v) {
         ${B.WEIGHT_CHOICES.map(([s, label]) => html`<option value="${s}" ${v(`d${j}_size`) === s ? raw('selected') : ''}>${label}</option>`)}
       </select></label>
     </div>
+    <label class="bay-pick">Bay<select name="${k('bay')}" class="bay-select">
+      <option value="">Automatic: best free bay for its weight</option>
+      ${map.kennels.filter(b => b.available).map(b => html`<option value="${b.label}" data-size="${b.size}" ${v(`d${j}_bay`) === b.label ? raw('selected') : ''}>${b.label} (${b.size})</option>`)}
+    </select></label>
   </div>`;
 }
 
@@ -125,7 +152,7 @@ function passengerFieldset(i, map, values = {}) {
         ${seats.map(s => html`<option value="${s.label}" ${v('seat') === s.label ? raw('selected') : ''}>${s.label}</option>`)}
       </select></label>
     </div>
-    ${Array.from({ length: B.MAX_DOGS_PER_PASSENGER }, (_, j) => dogFields(i, j, v))}
+    ${Array.from({ length: B.MAX_DOGS_PER_PASSENGER }, (_, j) => dogFields(i, j, v, map))}
     <button type="button" class="btn btn-light btn-small add-pet">+ Add a pet</button>
   </fieldset>`;
 }
@@ -136,7 +163,7 @@ function formToRequest(body) {
     const dogs = [];
     for (let j = 0; j < B.MAX_DOGS_PER_PASSENGER; j++) {
       const f = (k) => body[`p${i}_d${j}_${k}`];
-      dogs.push({ name: f('name'), species: f('species'), breed: f('breed'), size: f('size') });
+      dogs.push({ name: f('name'), species: f('species'), breed: f('breed'), size: f('size'), bay: f('bay') });
     }
     passengers.push({ name: body[`p${i}_name`], seat: body[`p${i}_seat`], dogs });
   }
@@ -357,6 +384,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           ${Array.from({ length: B.MAX_PASSENGERS }, (_, i) => passengerFieldset(i, map, values))}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint">Up to ${B.MAX_PASSENGERS} passengers, each with up to ${B.MAX_DOGS_PER_PASSENGER} pets.</p>
+          <h2 class="bay-head">Choose pet bays</h2>
+          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Click a free bay to give it to the highlighted pet, or leave it on automatic and we'll pick the best free bay.</p>
+          ${bayMapHtml(map, { interactive: true })}
           <fieldset class="card">
             <legend>Payment</legend>
             ${(() => {
@@ -378,7 +408,6 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           <h2>Choose seats</h2>
           <p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger, or use the seat lists.</p>
           ${seatMapHtml(map, { interactive: true })}
-          ${kennelPanelHtml(trip, map)}
         </div>
         </div>
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">${money(0)}</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
@@ -625,3 +654,4 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
 module.exports.seatMapHtml = seatMapHtml;
 module.exports.itineraryHtml = itineraryHtml;
 module.exports.kennelPanelHtml = kennelPanelHtml;
+module.exports.bayMapHtml = bayMapHtml;

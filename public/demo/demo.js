@@ -128,6 +128,15 @@
   const bay = (from, to, size) => Array.from({ length: to - from + 1 }, (_, i) => ({ label: 'Bay ' + (from + i), size }));
   const KENNELS = [].concat(bay(1, 9, 'large'), bay(10, 15, 'small'), bay(16, 24, 'medium'));
   const SIZES = ['small', 'medium', 'large'];
+  const SIZE_SHORT = { small: 'S', medium: 'M', large: 'L' };
+  const SIZE_LABEL = { large: 'Large, over 20 kg', medium: 'Medium, 10 to 20 kg', small: 'Small, under 10 kg' };
+  // Where each bay sits, from Sheet 2 (bay elevations) of the coach drawing: both sides seen from the
+  // aisle, rear on the left, front on the right, widths in cm. Same as BAY_ELEVATION in lib/booking.js.
+  const run = (from, to, w) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => ({ bay: from + (to > from ? i : -i), w }));
+  const ELEVATION = [
+    { side: 'Left side', rows: [{ tier: 'upper', cells: run(10, 15, 50).concat(run(16, 18, 100)) }, { tier: 'floor', cells: run(1, 4, 111).concat([{ bay: 5, w: 156 }]) }] },
+    { side: 'Right side', rows: [{ tier: 'upper', cells: run(24, 19, 100) }, { tier: 'floor', cells: run(9, 6, 111).concat([{ fixed: 'Kit locker', w: 156 }]) }] },
+  ];
   const WEIGHTS = [['large', 'Over 20 kg'], ['medium', '10 to 20 kg'], ['small', 'Under 10 kg']];
   // A few seats already sold, so the demo coach looks like a real one.
   const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '5A', '7C'], kennels: ['Bay 1', 'Bay 10', 'Bay 16'] }, 'MAI-MAL-2027-06-08': { seats: ['3A', '3B', '8C'], kennels: ['Bay 2', 'Bay 17'] } };
@@ -279,6 +288,17 @@
     const fromSel = v.from || canonStop(t, q.from) || pts[0].location, toSel = v.to || canonStop(t, q.to) || pts[last].location;
     const seatBtns = (r) => LETTERS.map((L) => L === '-' ? '<span class="aisle"></span>' : r + L === STAIRS ? '<span class="seat-stairs" title="Stairs">Stairs</span>' : NO_SEAT.has(r + L) ? '<span class="seat-none" title="No seat"></span>' : `<button type="button" class="seat${taken.seats.has(r + L) ? ' taken' : ''}" data-seat="${r + L}" ${taken.seats.has(r + L) ? 'disabled' : ''}>${r + L}</button>`).join('');
     const kLeft = (s) => KENNELS.filter((k) => k.size === s && !taken.kennels.has(k.label)).length;
+    const kTotal = (s) => KENNELS.filter((k) => k.size === s).length;
+    const bayBtn = (label, w) => {
+      const k = KENNELS.find((x) => x.label === label), off = taken.kennels.has(label);
+      return `<button type="button" class="bay k-${k.size}${off ? ' taken' : ''}" data-bay="${label}" data-size="${k.size}" style="flex:${w} 1 0" ${off ? 'disabled' : ''} title="${label}${off ? ' (taken)' : ''}" aria-label="${label}, ${k.size}${off ? ', taken' : ''}"><b>${label.slice(4)}</b><small>${SIZE_SHORT[k.size]}</small></button>`;
+    };
+    const bayMap = `<div class="baymap" id="baymap" aria-label="Pet bay map"><p class="bay-status" id="bay-status" aria-live="polite">Add a pet to a passenger to choose its bay.</p>
+      <p class="hint bay-swipe">Swipe sideways to see every bay.</p><div class="bay-scroll"><div class="bay-deck"><div class="bay-ends"><span>Rear</span><span>Front</span></div>
+      ${ELEVATION.map((sd) => `<div class="bay-side"><div class="bay-side-head">${sd.side}</div>${sd.rows.map((r) => `<div class="bay-tier ${r.tier}">${r.cells.map((c) => c.fixed ? `<span class="bay-fixed" style="flex:${c.w} 1 0">${c.fixed}</span>` : bayBtn('Bay ' + c.bay, c.w)).join('')}</div>`).join('')}</div>`).join('')}
+      </div></div>
+      <ul class="bay-sizes">${['large', 'medium', 'small'].map((sz) => `<li><b>${SIZE_SHORT[sz]}</b> ${SIZE_LABEL[sz]}: ${kLeft(sz)} of ${kTotal(sz)} free</li>`).join('')}</ul>
+      <div class="seat-legend"><span><i class="bay demo"></i> Free</span><span><i class="bay demo taken"></i> Taken</span><span><i class="bay demo mine"></i> Your choice</span><span><i class="bay demo off"></i> Not for this pet</span></div></div>`;
     const freeSeats = ALL_SEATS.filter((x) => !taken.seats.has(x));
     const pax = (i) => {
       const g = (k) => esc(v[`p${i}_${k}`] || '');
@@ -287,7 +307,8 @@
         <label>Name<input name="p${i}_d${j}_name" value="${g(`d${j}_name`)}"></label>
         <label>Animal<select name="p${i}_d${j}_species">${[['dog', 'Dog'], ['cat', 'Cat'], ['other', 'Other']].map(([val, l]) => `<option value="${val}" ${(v[`p${i}_d${j}_species`] || 'dog') === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label><span class="breed-label">${v[`p${i}_d${j}_species`] === 'other' ? 'What animal?' : 'Breed'}</span><input name="p${i}_d${j}_breed" value="${g(`d${j}_breed`)}" placeholder="${v[`p${i}_d${j}_species`] === 'other' ? 'e.g. rabbit' : 'optional'}"></label>
-        <label>Weight<select name="p${i}_d${j}_size"><option value="">Choose</option>${WEIGHTS.map(([val, l]) => `<option value="${val}" ${v[`p${i}_d${j}_size`] === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div></div>`;
+        <label>Weight<select name="p${i}_d${j}_size" class="dog-size"><option value="">Choose</option>${WEIGHTS.map(([val, l]) => `<option value="${val}" ${v[`p${i}_d${j}_size`] === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <label class="bay-pick">Bay<select name="p${i}_d${j}_bay" class="bay-select"><option value="">Automatic: best free bay for its weight</option>${KENNELS.filter((k) => !taken.kennels.has(k.label)).map((k) => `<option value="${k.label}" data-size="${k.size}" ${v[`p${i}_d${j}_bay`] === k.label ? 'selected' : ''}>${k.label} (${k.size})</option>`).join('')}</select></label></div>`;
       const shown = i === 0 || v[`p${i}_name`] || v[`p${i}_seat`] || v[`p${i}_d0_name`];
       return `<fieldset class="card passenger${i === 0 ? ' active' : ''}" data-i="${i}" ${shown ? '' : 'hidden'}><legend>${i === 0 ? 'Passenger 1 (you)' : `Passenger ${i + 1}`}</legend>
         ${i > 0 ? '<button type="button" class="link remove-pax">Remove passenger</button>' : ''}
@@ -323,6 +344,9 @@
           <h2>Who's travelling</h2>${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
+          <h2 class="bay-head">Choose pet bays</h2>
+          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Click a free bay to give it to the highlighted pet, or leave it on automatic and we'll pick the best free bay.</p>
+          ${bayMap}
           <fieldset class="card"><legend>Payment</legend>
             <label class="radio"><input type="radio" name="mode" value="pay_now" ${v.mode !== 'deposit' ? 'checked' : ''}> Pay the full price now</label>
             <label class="radio" id="deposit-option"><input type="radio" name="mode" value="deposit" ${v.mode === 'deposit' ? 'checked' : ''}>
@@ -337,9 +361,6 @@
           <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
             ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
             <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
-          <div class="kennels"><h3>Lower deck pet bays</h3><p class="hint">Each pet gets its own bay, sized by weight. Your bay number is confirmed with your seat when you book.</p>
-            <table class="tbl kennel-tbl"><thead><tr><th>Bays</th><th>Left</th></tr></thead><tbody>
-            <tr><td>Large, over 20 kg (bays 1 to 9)</td><td>${kLeft('large')} of 9</td></tr><tr><td>Medium, 10 to 20 kg (bays 16 to 24)</td><td>${kLeft('medium')} of 9</td></tr><tr><td>Small, under 10 kg (bays 10 to 15)</td><td>${kLeft('small')} of 6</td></tr></tbody></table></div>
         </div>
         </div>
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">€0</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
@@ -374,6 +395,7 @@
       document.getElementById('fare-lines').innerHTML = pax.length ? fareRows(fareLines(f, bandLabel(Math.max(1, j.stops), last), pax))
         : '<tr><td class="hint">Add a passenger to see the price.</td><td></td></tr>';
       form.querySelectorAll('button.seat[data-seat]').forEach((btn) => btn.classList.toggle('mine', mine.has(btn.dataset.seat)));
+      refreshBays();
       document.getElementById('total').textContent = money(total);
       document.getElementById('total-m').textContent = money(total);
       const depBox = form.querySelector('input[name="mode"][value="deposit"]'), ok = depositOk(t, fromEl.value);
@@ -390,6 +412,59 @@
       const where = { to_gb: 'into the UK', to_eu: 'from the UK into the EU', eu_internal: 'between Spain and France' }[dir];
       document.getElementById('docs-hint').innerHTML = need.length ? `<div class="alert alert-info">This journey travels ${where}. Every pet needs: ${need.map((r) => esc(r.label) + (cat.has(r.key) ? '' : ' (dogs only)')).join(', ')}. You upload these in My account after booking, and they must be approved before we issue your boarding passes.</div>` : '';
     }
+    // ---------- Pet bays: click a bay to give it to the highlighted pet (same rules as public/js/booking.js) ----------
+    const bayBtns = Array.from(form.querySelectorAll('.bay[data-bay]'));
+    let activePet = null;
+    const slots = () => Array.from(form.querySelectorAll('.pet-slot')).filter((x) => !x.hidden && !x.closest('fieldset').hidden);
+    const petSize = (x) => x.querySelector('.dog-size').value;
+    const petName = (x) => x.querySelector('input[name$="_name"]').value.trim() || `Pet ${Number(x.dataset.pet) + 1} of passenger ${Number(x.closest('fieldset').dataset.i) + 1}`;
+    const bayOf = (x) => x.querySelector('.bay-select').value;
+    const setBay = (x, label) => { x.querySelector('.bay-select').value = label; };
+    const sizeOfBay = (label) => (KENNELS.find((k) => k.label === label) || {}).size;
+    const chosenBays = (except) => { const out = {}; slots().forEach((x) => { if (x !== except && bayOf(x)) out[bayOf(x)] = x; }); return out; };
+    function fitsSize(x) {
+      const size = petSize(x); if (!size) return null;
+      const others = chosenBays(x);
+      return SIZES.slice(SIZES.indexOf(size)).find((sz) => KENNELS.some((k) => k.size === sz && !taken.kennels.has(k.label) && !others[k.label])) || null;
+    }
+    function setActivePet(x) { activePet = x; form.querySelectorAll('.pet-slot').forEach((y) => y.classList.toggle('active-pet', y === x)); }
+    function refreshBays() {
+      if (activePet && !slots().includes(activePet)) setActivePet(slots()[0] || null);
+      slots().forEach((x) => {
+        const fits = fitsSize(x), others = chosenBays(x);
+        if (bayOf(x) && (others[bayOf(x)] || sizeOfBay(bayOf(x)) !== fits)) setBay(x, '');
+        Array.from(x.querySelector('.bay-select').options).forEach((o) => { if (o.value) o.disabled = !!others[o.value] || o.dataset.size !== fits; });
+      });
+      const mine = chosenBays(null), fits = activePet && fitsSize(activePet);
+      bayBtns.forEach((b) => {
+        const tk = b.classList.contains('taken');
+        b.classList.toggle('mine', !!mine[b.dataset.bay]);
+        b.classList.toggle('current', !!activePet && mine[b.dataset.bay] === activePet);
+        b.classList.toggle('off', !tk && !mine[b.dataset.bay] && (!activePet || b.dataset.size !== fits));
+      });
+      const st = document.getElementById('bay-status');
+      st.textContent = !activePet ? 'Add a pet to a passenger to choose its bay.'
+        : !petSize(activePet) ? `Choose ${petName(activePet)}'s weight to see which bays suit it.`
+        : !fits ? `Sorry, there are no bays left that suit ${petName(activePet)}.`
+        : `Choosing for ${petName(activePet)}: ${bayOf(activePet) || `automatic, or click a ${fits} bay`}.`;
+    }
+    bayBtns.forEach((btn) => { if (!btn.disabled) btn.addEventListener('click', () => {
+      const label = btn.dataset.bay, owner = chosenBays(null)[label];
+      if (owner) { if (owner === activePet) setBay(owner, ''); else { setActivePet(owner); setActive(sets.indexOf(owner.closest('fieldset'))); } refresh(); return; }
+      if (!activePet) return refresh();
+      const fits = fitsSize(activePet);
+      if (!petSize(activePet) || btn.dataset.size !== fits) {
+        refresh();
+        if (petSize(activePet) && fits) document.getElementById('bay-status').textContent = `${label} is a ${btn.dataset.size} bay. ${petName(activePet)} needs a ${fits} bay.`;
+        return;
+      }
+      setBay(activePet, label);
+      const next = slots().find((x) => !bayOf(x) && petSize(x));
+      if (next) { setActivePet(next); setActive(sets.indexOf(next.closest('fieldset'))); }
+      refresh();
+    }); });
+    form.addEventListener('focusin', (e) => { const x = e.target.closest('.pet-slot'); if (x) setActivePet(x); });
+    form.addEventListener('click', (e) => { const x = e.target.closest('.pet-slot'); if (x && !e.target.classList.contains('remove-pet')) setActivePet(x); });
     const setActive = (i) => { active = i; sets.forEach((s, k) => s.classList.toggle('active', k === i)); };
     const clear = (el) => el.querySelectorAll('input, select').forEach((x) => { if (x.tagName === 'SELECT') x.selectedIndex = 0; else x.value = ''; });
     function syncButtons() {
@@ -408,7 +483,7 @@
       const el = e.target;
       if (el.classList.contains('add-pet')) {
         const slot = el.closest('fieldset').querySelector('.pet-slot[hidden]');
-        if (slot) { slot.hidden = false; slot.querySelector('input').focus(); }
+        if (slot) { slot.hidden = false; setActivePet(slot); slot.querySelector('input').focus(); }
       } else if (el.classList.contains('remove-pet')) {
         const ps = el.closest('.pet-slot'); clear(ps); ps.hidden = true;
       } else if (el.classList.contains('remove-pax')) {
@@ -424,7 +499,7 @@
       if (other) box.focus();
     });
     document.getElementById('trip_pick').addEventListener('change', (e) => go(`/trip/${e.target.value}`));
-    form.addEventListener('input', refresh); form.addEventListener('change', refresh); syncButtons(); refresh();
+    form.addEventListener('input', refresh); form.addEventListener('change', refresh); setActivePet(slots()[0] || null); syncButtons(); refresh();
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -442,7 +517,7 @@
           const size = data[`p${i}_d${k}_size`], species = data[`p${i}_d${k}_species`], breed = (data[`p${i}_d${k}_breed`] || '').trim();
           if (!SIZES.includes(size)) return fail(`Please choose ${pn}'s weight: over 20 kg, 10 to 20 kg or under 10 kg. It sets the price and the size of the bay.`);
           if (species === 'other' && !breed) return fail(`Please tell us what kind of animal ${pn} is.`);
-          pets.push({ name: pn, species, breed, size });
+          pets.push({ name: pn, species, breed, size, bay: data[`p${i}_d${k}_bay`] || '' });
         }
         if (!name && !seat && !pets.length) continue;
         if (!name) return fail(`Please enter a name for passenger ${i + 1}.`);
@@ -455,9 +530,22 @@
       const taken2 = takenFor(code);
       const clash = seats.filter((s) => taken2.seats.has(s));
       if (clash.length) return fail(`Sorry, seat ${clash.join(', ')} has just been taken. Please choose another.`);
-      // Pet bays: the pet's own size, or the next size up if that size is full. Largest pets first.
+      // Pet bays: a bay chosen on the map if it is still free and suits the pet (its own size, or a bigger
+      // one only once every smaller size that fits is sold out); the rest get their own size, else the next up.
       const used = new Set(taken2.kennels);
-      const allPetsNow = [].concat.apply([], passengers.map((p) => p.pets)).sort((a, b) => SIZES.indexOf(b.size) - SIZES.indexOf(a.size));
+      const petsNow = [].concat.apply([], passengers.map((p) => p.pets));
+      const chosen = petsNow.filter((p) => p.bay);
+      if (new Set(chosen.map((p) => p.bay)).size !== chosen.length) return fail('Each pet needs its own bay.');
+      chosen.sort((a, b) => (sizeOfBay(a.bay) !== a.size) - (sizeOfBay(b.bay) !== b.size));
+      for (const pet of chosen) {
+        const k = KENNELS.find((x) => x.label === pet.bay);
+        if (!k) return fail(`${pet.bay} does not exist on this coach.`);
+        if (used.has(k.label)) return fail(`Sorry, ${k.label} has just been taken. Please choose another bay for ${pet.name}, or leave it on automatic.`);
+        const fits = SIZES.slice(SIZES.indexOf(pet.size)).find((sz) => KENNELS.some((x) => x.size === sz && !used.has(x.label)));
+        if (k.size !== fits) return fail(`${k.label} doesn't suit ${pet.name}. Please choose a ${fits} bay, or leave it on automatic.`);
+        used.add(k.label); pet.kennel = k.label; pet.kennelSize = k.size;
+      }
+      const allPetsNow = petsNow.filter((p) => !p.bay).sort((a, b) => SIZES.indexOf(b.size) - SIZES.indexOf(a.size));
       for (const pet of allPetsNow) {
         const want = pet.size;
         const k = SIZES.slice(SIZES.indexOf(want)).map((sz) => KENNELS.find((x) => x.size === sz && !used.has(x.label))).find(Boolean);
