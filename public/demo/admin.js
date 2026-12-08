@@ -76,7 +76,7 @@
     if (nav && nav.scrollIntoView && window.innerWidth < 600) nav.scrollIntoView({ block: 'nearest', inline: 'center' });
     document.getElementById('dadm-reset').addEventListener('click', () => {
       if (!window.confirm('Remove the sample data and any bookings made in this demo?')) return;
-      try { localStorage.removeItem('ct_demo_v1'); } catch (e) { /* ignore */ }
+      try { localStorage.removeItem('ct_demo_v1'); localStorage.removeItem('ct_demo_trips'); } catch (e) { /* ignore */ }
       location.hash = '#/admin'; location.reload();
     });
   }
@@ -336,4 +336,7 @@
       default: return viewDashboard();
     }
   };
+  // demo.js draws the Schedule screens inside the same console layout.
+  window.CTDemoAdmin.shell = shell;
+  window.CTDemoAdmin.seed = seed;
 })();

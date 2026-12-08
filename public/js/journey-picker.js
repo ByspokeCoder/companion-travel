@@ -125,6 +125,7 @@
     function closeCal(focusBtn) { if (cal.hidden) return; cal.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (focusBtn) btn.focus(); }
     btn.addEventListener('click', function () { if (cal.hidden) openCal(); else closeCal(); });
     cal.addEventListener('click', function (e) {
+      e.stopPropagation(); // the calendar redraws, so the click target may no longer be in it
       var t = e.target.closest('button');
       if (!t) return;
       if (t.classList.contains('jp-nav')) { var ms = months(available()); shown = ms[ms.indexOf(shown) + Number(t.dataset.step)] || shown; drawCal(); var n = cal.querySelector('.jp-nav[data-step="' + t.dataset.step + '"]'); if (n && !n.disabled) n.focus(); return; }

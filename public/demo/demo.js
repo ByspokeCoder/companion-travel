@@ -25,11 +25,23 @@
     ['Clermont-Ferrand', 'Bourges', 'Versailles', 'Calais', 'Maidstone'],
   ];
   const buildDays = (byDay) => byDay.map((places, i) => ({ day: i + 1, stops: places.map((location, j) => ({ time: TIMES[j], location, activity: j === places.length - 1 && i === byDay.length - 1 ? 'Arrive' : ACTS[j] })) }));
-  const TRIPS = [
-    { code: 'MAL-MAI-2027-06-01', origin: 'Malaga', destination: 'Maidstone', date: '2027-06-01', days: buildDays(SOUTH) },
-    { code: 'MAI-MAL-2027-06-08', origin: 'Maidstone', destination: 'Malaga', date: '2027-06-08', days: buildDays(SOUTH.slice().reverse().map((d) => d.slice().reverse())) },
+  const SOUTH_DAYS = buildDays(SOUTH), NORTH_DAYS = buildDays(SOUTH.slice().reverse().map((d) => d.slice().reverse()));
+  const DEFAULT_TRIPS = () => [
+    { code: 'MAL-MAI-2027-06-01', origin: 'Malaga', destination: 'Maidstone', date: '2027-06-01', status: 'open', days: buildDays(SOUTH) },
+    { code: 'MAI-MAL-2027-06-08', origin: 'Maidstone', destination: 'Malaga', date: '2027-06-08', status: 'open', days: buildDays(SOUTH.slice().reverse().map((d) => d.slice().reverse())) },
   ];
+  // The coach schedule: kept in this browser so the demo admin can add trips and change times.
+  const TRIP_STORE = 'ct_demo_trips';
+  function loadTrips() {
+    try { const v = JSON.parse(localStorage.getItem(TRIP_STORE) || 'null'); if (Array.isArray(v) && v.length) return v; } catch (e) { /* fall back */ }
+    return DEFAULT_TRIPS();
+  }
+  let TRIPS = loadTrips();
+  const saveTrips = () => { try { localStorage.setItem(TRIP_STORE, JSON.stringify(TRIPS)); } catch (e) { /* private mode */ } };
   const tripBy = (code) => TRIPS.find((t) => t.code === code);
+  const openTrips = () => TRIPS.filter((t) => (t.status || 'open') === 'open').sort((a, b) => a.date.localeCompare(b.date));
+  const overnightsOf = (t) => t.days.slice(0, -1).map((d) => d.stops[d.stops.length - 1].location);
+  const tripStart = (t) => t.days[0].stops[0].time;
 
   /** Every stop; an overnight town is one stop (arrive 18:00, board again 08:00). */
   function points(trip) {
@@ -39,8 +51,16 @@
       if (i === 0 && prev && prev.location === s.location) { prev.day = d.day; prev.time = s.time; return; }
       pts.push({ location: s.location, day: d.day, time: s.time, arriveDay: d.day, arriveTime: s.time });
     }));
+    if (pts.length) { delete pts[0].arriveDay; delete pts[0].arriveTime; }
     return pts;
   }
+  /** The journey picker's data: each open coach's stops with the dates it calls there. */
+  const journeyData = () => openTrips().map((t) => ({ code: t.code, points: points(t).map((p) => ({ l: p.location, d: addDays(t.date, p.day - 1), t: p.time, ad: p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null, at: p.arriveTime })) }));
+  const pickerFields = (names, fromOpts, toOpts, date) => `<div class="jp-fields">
+      <label>Departure<select name="${names.from}" id="${names.fromId}" class="jp-from" required>${fromOpts}</select></label>
+      <div class="jp-date-field"><label for="jp_date">Departure date</label><input type="date" name="${names.date}" id="jp_date" class="jp-date" value="${date || ''}"></div>
+      <label>Destination<select name="${names.to}" id="${names.toId}" class="jp-to" required>${toOpts}</select></label>
+    </div><p class="hint jp-hint" aria-live="polite"></p>`;
   const dayDate = (trip, n) => fmtDate(addDays(trip.date, n - 1), { weekday: 'short', day: 'numeric', month: 'short' });
   // ---------- Payment options (Andrew, 8 Dec 2026) ----------
   // Pay in full now, or a 20% deposit now and the balance 5 days before the journey (not offered
@@ -80,7 +100,7 @@
     return `<strong>Pay ${money(d.cents)} within 48 hours</strong> to keep your seats.`;
   }
   const canonStop = (trip, v) => (points(trip).find((p) => key(p.location) === key(v)) || {}).location;
-  const allStops = () => { const s = []; TRIPS.forEach((t) => points(t).forEach((p) => { if (!s.includes(p.location)) s.push(p.location); })); return s; };
+  const allStops = () => { const s = []; openTrips().forEach((t) => points(t).forEach((p) => { if (!s.includes(p.location)) s.push(p.location); })); return s; };
 
   // ---------- Fares (cents): three bands by stops travelled ----------
   // 1 to 6 stops, 7 to 8 stops, 9 to 12 stops: 50%, 75% and 100% of the full fare (Andrew, 29 Nov 2026).
@@ -243,14 +263,15 @@
     const from = stops.find((s) => key(s) === key(q.from)) || '', to = stops.find((s) => key(s) === key(q.to)) || '';
     const date = /^\d{4}-\d{2}-\d{2}$/.test(q.date || '') ? q.date : '';
     const results = [];
-    if (from && to) TRIPS.forEach((t) => {
+    if (from && to) openTrips().forEach((t) => {
       const pts = points(t), i = pts.findIndex((p) => p.location === from), j = pts.findIndex((p) => p.location === to);
       if (i < 0 || j <= i) return;
       if (date && addDays(t.date, pts[i].day - 1) < date) return;
       results.push({ t, a: pts[i], b: pts[j], stops: j - i, f: faresFor(j - i, pts.length - 1), left: ALL_SEATS.length - takenFor(t.code).seats.size });
     });
     // One page: a matching search (or no search) opens the booking form straight away.
-    if (!from || !to) return viewTrip(TRIPS[0].code, {});
+    // Nothing chosen yet: a blank journey picker (Andrew, 8 Dec 2026).
+    if ((!from || !to) && !q.list) return viewStart();
     if (results.length) return viewTrip(results[0].t.code, { from, to });
     const opts = (sel) => stops.map((s) => `<option ${s === sel ? 'selected' : ''}>${esc(s)}</option>`).join('');
     page('Book a journey', `${steps(1)}
@@ -270,14 +291,25 @@
           <div class="trip-seats">${r.left} seats left</div>
           <a class="btn" href="#/trip/${r.t.code}?from=${encodeURIComponent(r.a.location)}&to=${encodeURIComponent(r.b.location)}">Select</a></div>`).join('')}</div>`
         : `<div class="card"><p>No coach runs from ${esc(from)} to ${esc(to)}${date ? ` on or after ${fmtDate(date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction.</p></div>`}`
-      : `<h2>Upcoming coaches</h2><div class="trip-list">${TRIPS.map((t) => `<a class="card trip-card" href="#/book?from=${encodeURIComponent(t.origin)}&to=${encodeURIComponent(t.destination)}">
+      : `<h2>Upcoming coaches</h2><div class="trip-list">${openTrips().map((t) => `<a class="card trip-card" href="#/book?from=${encodeURIComponent(t.origin)}&to=${encodeURIComponent(t.destination)}">
           <div class="trip-route">${esc(t.origin)} <span>→</span> ${esc(t.destination)}</div>
-          <div class="trip-meta">${fmtDate(t.date)} · departs 08:00 · 3 days, overnight in ${esc(t.days[0].stops[4].location)} and ${esc(t.days[1].stops[4].location)}</div></a>`).join('')}</div>`}`);
+          <div class="trip-meta">${fmtDate(t.date)} · departs ${tripStart(t)} · ${t.days.length} days${overnightsOf(t).length ? `, overnight in ${overnightsOf(t).map(esc).join(' and ')}` : ''}</div></a>`).join('')}</div>`}`);
     document.getElementById('search').addEventListener('submit', (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
       go(`/book?from=${encodeURIComponent(f.get('from'))}&to=${encodeURIComponent(f.get('to'))}&date=${f.get('date') || ''}`);
     });
+  }
+
+  function viewStart() {
+    const data = journeyData();
+    page('Book a journey', `${steps(1)}
+      <h1>Book a journey</h1>
+      <p class="lead">Choose where you join the coach, the day you travel, then where you get off.</p>
+      ${data.length ? `<form class="card journey-pick jp-start" id="journey-start">${pickerFields({ from: 'from', fromId: 'from', date: 'date', to: 'to', toId: 'to' }, '', '')}</form>`
+        : '<div class="card"><p>There are no coaches open for booking right now.</p></div>'}`);
+    const f = document.getElementById('journey-start');
+    if (f) window.CTJourney.mount(f, { trips: data, onChange: (st) => { if (st.complete) go(`/trip/${st.code}?from=${encodeURIComponent(st.from)}&to=${encodeURIComponent(st.to)}`); } });
   }
 
   // ---------- Step 2: tickets, seats, pets, details ----------
@@ -320,7 +352,8 @@
     const mode = v.account_mode || 'guest';
     page(`${t.origin} to ${t.destination}`, `${steps(1)}
       <h1>${esc(t.origin)} → ${esc(t.destination)}</h1>
-      <p class="lead">Departs ${fmtDate(t.date)} at 08:00. Three days through Spain and France, with overnight stays in pet-friendly hotels.</p>
+      <p class="lead">Departs ${fmtDate(t.date)} at ${tripStart(t)}. ${t.days.length} days through Spain and France${overnightsOf(t).length ? `, with overnight stays in pet-friendly hotels in ${overnightsOf(t).map(esc).join(' and ')}` : ''}.</p>
+      ${(t.status || 'open') !== 'open' ? '<div class="card"><p>This coach is not open for booking. <a href="#/book">Choose another journey</a>.</p></div>' : ''}
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
       <form id="book" novalidate>
         ${user ? `<div class="card account-top signed-in"><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}). It will appear in <a href="#/account">My account</a>.</p>
@@ -335,12 +368,12 @@
             ${CTPhone.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone })}</div>
             <label class="account-password">Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8"></label>
             <p class="hint account-hint">Registering keeps your bookings, documents and boarding passes together in My account.</p></fieldset>`}
-        <fieldset class="card journey-pick"><legend>Your journey</legend>
-          <label>Coach<select id="trip_pick">${TRIPS.map((o) => `<option value="${o.code}" ${o.code === t.code ? 'selected' : ''}>${esc(o.origin)} → ${esc(o.destination)}, departs ${fmtDate(o.date)}</option>`).join('')}</select></label>
-          <div class="grid2">
-          <label>Joining at<select name="from" id="from_stop">${pts.slice(0, -1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k}" ${p.location === fromSel ? 'selected' : ''}>${esc(p.location)}, day ${p.day} at ${p.time}</option>`).join('')}</select></label>
-          <label>Leaving at<select name="to" id="to_stop">${pts.slice(1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k + 1}" ${p.location === toSel ? 'selected' : ''}>${esc(p.location)}, day ${p.arriveDay} around ${p.arriveTime}</option>`).join('')}</select></label>
-        </div><p class="hint" id="journey-kind"></p></fieldset>
+        <fieldset class="card journey-pick" id="journey"><legend>Your journey</legend>
+          ${pickerFields({ from: 'from', fromId: 'from_stop', date: 'trip_date', to: 'to', toId: 'to_stop' },
+            pts.slice(0, -1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k}" ${p.location === fromSel ? 'selected' : ''}>${esc(p.location)}</option>`).join(''),
+            pts.slice(1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k + 1}" ${p.location === toSel ? 'selected' : ''}>${esc(p.location)}</option>`).join(''),
+            addDays(t.date, ((pts.find((p) => p.location === fromSel) || pts[0]).day || 1) - 1))}
+          <p class="hint" id="journey-kind"></p></fieldset>
         <div class="book-grid"><div class="book-form">
           <h2>Who's travelling</h2>${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
@@ -386,6 +419,7 @@
       return { a, b, ok: b > a, stops: b - a };
     }
     function refresh() {
+      if (form.classList.contains('journey-pending')) return;
       const j = current(), f = faresFor(Math.max(1, j.stops), last);
       let total = 0; const mine = new Set(), pax = [];
       sets.forEach((fs, i) => {
@@ -512,7 +546,20 @@
       box.placeholder = other ? 'e.g. rabbit' : 'optional';
       if (other) box.focus();
     });
-    document.getElementById('trip_pick').addEventListener('change', (e) => go(`/trip/${e.target.value}`));
+    // Journey picker: departure, then a calendar date, then destination. The rest of the form
+    // waits until all three are chosen; another date's coach opens its own page.
+    const jdata = journeyData();
+    if (!jdata.some((x) => x.code === t.code)) jdata.unshift({ code: t.code, points: points(t).map((p) => ({ l: p.location, d: addDays(t.date, p.day - 1), t: p.time, ad: p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null, at: p.arriveTime })) });
+    let pickerReady = false;
+    window.CTJourney.mount(document.getElementById('journey'), {
+      trips: jdata, from: fromSel, date: document.getElementById('jp_date').value, to: toSel,
+      onChange: (st) => {
+        if (st.complete && st.code !== t.code) return go(`/trip/${st.code}?from=${encodeURIComponent(st.from)}&to=${encodeURIComponent(st.to)}`);
+        form.classList.toggle('journey-pending', !st.complete);
+        if (pickerReady && st.complete) refresh();
+      },
+    });
+    pickerReady = true;
     form.addEventListener('input', refresh); form.addEventListener('change', refresh); setActivePet(slots()[0] || null); syncButtons(); refresh();
 
     form.addEventListener('submit', async (e) => {
@@ -818,9 +865,145 @@
     });
   }
 
+  // ---------- Admin: coach schedule (same screens as /admin/schedule on the server) ----------
+  const ISO = /^\d{4}-\d{2}-\d{2}$/, HM = /^([01]?\d|2[0-3]):?([0-5]\d)$/;
+  const normTime = (v) => { const m = HM.exec(String(v || '').trim()); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null; };
+  const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400e3);
+  const longDay = (iso) => fmtDate(iso, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const tripRows = (t) => [].concat.apply([], t.days.map((d) => d.stops.map((s) => ({ date: addDays(t.date, d.day - 1), time: s.time, until: s.until || '', location: s.location, activity: s.activity }))));
+  /** Reads the editor's rows (same rules as lib/itinerary.js fromRows). Throws Error with a readable message. */
+  function rowsToTrip(rows) {
+    const stops = [];
+    rows.forEach((r, n) => {
+      if (!['time', 'until', 'location'].some((k) => String(r[k] || '').trim())) return;
+      const row = `Row ${n + 1}`, time = normTime(r.time), until = String(r.until || '').trim() ? normTime(r.until) : null, location = String(r.location || '').trim().slice(0, 80);
+      if (!ISO.test(r.date || '')) throw new Error(`${row}: choose a date`);
+      if (!time) throw new Error(`${row}: the time should look like 08:00`);
+      if (String(r.until || '').trim() && (!until || until <= time)) throw new Error(`${row}: "until" should be a time after ${time}, or left empty`);
+      if (!location) throw new Error(`${row}: add the place`);
+      stops.push({ date: r.date, time, until, location, activity: String(r.activity || '').trim().slice(0, 60) || 'Stop' });
+    });
+    if (stops.length < 2) throw new Error('A trip needs at least two stops');
+    for (let i = 1; i < stops.length; i++) {
+      const a = stops[i - 1], b = stops[i];
+      if (`${b.date}T${b.time}` <= `${a.date}T${a.until || a.time}`) throw new Error(`Row ${i + 1} (${b.location}) is not after row ${i} (${a.location}). List the stops in the order the coach calls there.`);
+    }
+    const days = [];
+    stops.forEach((x) => {
+      const day = daysBetween(stops[0].date, x.date) + 1;
+      let d = days[days.length - 1];
+      if (!d || d.day !== day) { d = { day, stops: [] }; days.push(d); }
+      d.stops.push({ time: x.time, until: x.until, activity: x.activity, location: x.location });
+    });
+    return { date: stops[0].date, days, origin: stops[0].location, destination: stops[stops.length - 1].location };
+  }
+  const adminShell = (title, body) => (window.CTDemoAdmin && window.CTDemoAdmin.shell ? window.CTDemoAdmin.shell('schedule', title, body) : page(`${title} · Admin`, body));
+  const liveBookings = (code) => db.bookings.filter((b) => b.trip === code && b.status !== 'cancelled');
+
+  function viewAdminSchedule(q) {
+    if (window.CTDemoAdmin && window.CTDemoAdmin.seed) window.CTDemoAdmin.seed();
+    const today = isoDay(new Date()), past = q && q.past === '1';
+    const end = (t) => addDays(t.date, t.days[t.days.length - 1].day - 1);
+    const list = TRIPS.slice().sort((a, b) => a.date.localeCompare(b.date)).filter((t) => (end(t) < today) === past);
+    if (past) list.reverse();
+    const table = (t) => {
+      const rows = tripRows(t), groups = [];
+      rows.forEach((r) => { const g = groups[groups.length - 1]; if (g && g.date === r.date) g.rows.push(r); else groups.push({ date: r.date, rows: [r] }); });
+      return `<div class="tbl-wrap"><table class="tbl sched-table"><thead><tr><th>Time</th><th>Place</th><th>What happens</th></tr></thead>
+        ${groups.map((g) => `<tbody><tr class="sched-day"><th colspan="3">${longDay(g.date)}</th></tr>${g.rows.map((r) => `<tr><td>${r.time}${r.until ? '–' + r.until : ''}</td><td>${esc(r.location)}</td><td>${esc(r.activity)}</td></tr>`).join('')}</tbody>`).join('')}</table></div>`;
+    };
+    adminShell('Schedule', `<h1>Coach schedule</h1>
+      <p class="lead">The days and times the coach calls at each place. Customers can only book the dates listed here: they choose a departure, then one of these dates, then a destination.</p>
+      <div id="sched-err"></div>
+      <form class="card" id="add-trip"><h2>Add a trip</h2>
+        <p class="hint">Starts from the standard route and times (08:00 departures, overnight in Peñíscola and Clermont-Ferrand). You can change any stop, date or time on the next page.</p>
+        <div class="grid3"><label>Route<select name="route"><option value="south">Malaga to Maidstone (3 days)</option><option value="north">Maidstone to Malaga (3 days)</option></select></label>
+          <label>First day<input type="date" name="start" required min="${today}"></label>
+          <label>Status<select name="status"><option value="open">Open for booking</option><option value="closed">Closed (not bookable yet)</option></select></label></div>
+        <button class="btn" type="submit">Add trip</button></form>
+      <p>${past ? '<a href="#/admin/schedule">← Upcoming trips</a>' : '<a href="#/admin/schedule?past=1">Past trips</a>'}</p>
+      ${list.length ? '' : `<div class="card"><p>No ${past ? 'past' : 'upcoming'} trips.</p></div>`}
+      ${list.map((t) => `<section class="card sched-trip" id="trip-${t.code}"><h2>${esc(t.origin)} → ${esc(t.destination)} <span class="badge badge-${t.status || 'open'}">${t.status || 'open'}</span></h2>
+        <p>${longDay(t.date)} to ${longDay(end(t))} · ${takenFor(t.code).seats.size} of ${ALL_SEATS.length} seats sold · <small>${t.code}</small></p>
+        <p><a class="btn btn-small" href="#/admin/schedule/${t.code}">Edit dates and times</a></p>${table(t)}</section>`).join('')}`);
+    document.getElementById('add-trip').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target), start = f.get('start'), south = f.get('route') === 'south';
+      if (!ISO.test(start || '')) { document.getElementById('sched-err').innerHTML = '<div class="alert">Choose the first day.</div>'; return; }
+      let code = `${south ? 'MAL-MAI' : 'MAI-MAL'}-${start}`;
+      for (let n = 2; tripBy(code); n++) code = `${south ? 'MAL-MAI' : 'MAI-MAL'}-${start}-${n}`;
+      const days = JSON.parse(JSON.stringify(south ? SOUTH_DAYS : NORTH_DAYS));
+      TRIPS.push({ code, origin: days[0].stops[0].location, destination: days[days.length - 1].stops.slice(-1)[0].location, date: start, status: f.get('status') === 'closed' ? 'closed' : 'open', days });
+      saveTrips();
+      go(`/admin/schedule/${code}?added=1`);
+    });
+  }
+
+  function viewAdminTrip(code, q, state) {
+    const t = tripBy(code);
+    if (!t) return go('/admin/schedule');
+    const st = state || {};
+    const rows = st.rows || tripRows(t), blank = { date: '', time: '', until: '', location: '', activity: '' };
+    const booked = liveBookings(code);
+    const places = SOUTH_DAYS.reduce((a, d) => a.concat(d.stops.map((x) => x.location)), []).filter((x, i, a) => a.indexOf(x) === i);
+    const rowHtml = (r) => `<tr><td class="c-date" data-label="Date"><input type="date" name="date" value="${esc(r.date)}" aria-label="Date"></td>
+      <td class="c-time" data-label="Time"><input type="time" name="time" value="${esc(r.time)}" aria-label="Time"></td>
+      <td class="c-time" data-label="Until"><input type="time" name="until" value="${esc(r.until || '')}" aria-label="Until"></td>
+      <td class="c-place" data-label="Place"><input name="location" value="${esc(r.location)}" list="places" aria-label="Place"></td>
+      <td class="c-act" data-label="What happens"><input name="activity" value="${esc(r.activity)}" list="activities" aria-label="What happens"></td></tr>`;
+    const status = t.status || 'open';
+    adminShell(`Schedule ${code}`, `<p><a href="#/admin/schedule">← Schedule</a></p>
+      <h1>${esc(t.origin)} → ${esc(t.destination)} <span class="badge badge-${status}">${status}</span></h1>
+      <p class="hint">${code}${booked.length ? ` · ${booked.length} booking${booked.length === 1 ? '' : 's'} on this trip: if you change a time, let those customers know.` : ''}</p>
+      ${st.notice || (q && q.added) ? `<div class="alert alert-ok">${st.notice || 'Trip added with the standard times. Check the dates and times, then save.'}</div>` : ''}
+      ${st.error ? `<div class="alert" role="alert">${esc(st.error)}</div>` : ''}
+      <form class="card" id="sched-form">
+        <p class="hint">One line per stop, in the order the coach calls. "Time" is when the coach arrives (or departs, for the first stop of a day); "Until" is when it leaves after a break. An overnight stay is two lines: arriving in the evening, then departing from the same place next morning. Customers can join and leave at any stop. Clear a line to remove it.</p>
+        <div class="tbl-wrap"><table class="tbl sched-edit"><thead><tr><th>Date</th><th>Time</th><th>Until</th><th>Place</th><th>What happens</th></tr></thead>
+          <tbody id="sched-rows">${rows.concat([blank, blank, blank]).map(rowHtml).join('')}</tbody></table></div>
+        <datalist id="places">${places.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+        <datalist id="activities">${['Depart', 'Animal welfare stop', 'Lunch', 'Overnight stay, pet-friendly hotel', 'Arrive'].map((a) => `<option value="${a}">`).join('')}</datalist>
+        <p><button type="button" class="btn btn-light btn-small" id="add-stop">+ Add a stop</button></p>
+        <div class="grid2"><label>Move the whole trip so it starts on <small>optional: keeps every time and the gaps between days</small><input type="date" name="move_to"></label>
+          <label>Status<select name="status">${[['open', 'Open for booking'], ['closed', 'Closed (not bookable)'], ['cancelled', 'Cancelled']].map(([v, l]) => `<option value="${v}" ${status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <button class="btn" type="submit">Save schedule</button></form>`);
+    const body = document.getElementById('sched-rows'), form = document.getElementById('sched-form');
+    document.getElementById('add-stop').addEventListener('click', () => {
+      const all = body.querySelectorAll('tr'), row = all[all.length - 1].cloneNode(true);
+      row.querySelectorAll('input').forEach((i) => { i.value = ''; });
+      const filled = Array.from(all).filter((r) => r.querySelector('[name="date"]').value);
+      if (filled.length) row.querySelector('[name="date"]').value = filled[filled.length - 1].querySelector('[name="date"]').value;
+      body.appendChild(row); row.querySelector('[name="time"]').focus();
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      let next = Array.from(body.querySelectorAll('tr')).map((tr) => Object.fromEntries(['date', 'time', 'until', 'location', 'activity'].map((k) => [k, tr.querySelector(`[name="${k}"]`).value])));
+      const moveTo = form.move_to.value;
+      if (ISO.test(moveTo)) {
+        const first = next.find((r) => ISO.test(r.date));
+        if (first) { const shift = daysBetween(first.date, moveTo); next = next.map((r) => (ISO.test(r.date) ? Object.assign({}, r, { date: addDays(r.date, shift) }) : r)); }
+      }
+      const kept = next.filter((r) => ['time', 'until', 'location'].some((k) => String(r[k]).trim()));
+      try {
+        const sch = rowsToTrip(next);
+        // Every booked passenger's stops must still be on the trip, in the same order.
+        const pts = points({ days: sch.days }).map((p) => p.location);
+        const broken = liveBookings(code).filter((b) => { const i = pts.indexOf(b.from), j = pts.lastIndexOf(b.to); return i < 0 || j <= i; });
+        if (broken.length) throw new Error(`These bookings join or leave at a stop this change removes or reorders: ${broken.map((b) => `${b.ref} (${b.from} to ${b.to})`).join(', ')}. Cancel them first.`);
+        Object.assign(t, sch, { status: form.status.value });
+        saveTrips();
+        viewAdminTrip(code, {}, { notice: 'Schedule saved. The booking calendar now uses these dates and times.' });
+      } catch (err) {
+        viewAdminTrip(code, {}, { rows: kept, error: err.message });
+      }
+      window.scrollTo(0, 0);
+    });
+  }
+
   // ---------- Router ----------
   function route() {
     db = load();
+    TRIPS = loadTrips();
     const h = location.hash.replace(/^#/, '') || '/book';
     const [path, qs] = h.split('?');
     const q = Object.fromEntries(new URLSearchParams(qs || ''));
@@ -836,7 +1019,7 @@
       case 'booking': return viewBooking(parts[1]);
       case 'pass': return viewPass(parts[1]);
       case 'admin': // Demo admin console (admin.js); its Schedule screen lives in this file.
-        if (parts[1] === 'schedule' && typeof viewAdminSchedule === 'function') return parts[2] ? viewAdminTrip(parts[2]) : viewAdminSchedule();
+        if (parts[1] === 'schedule') return parts[2] ? viewAdminTrip(parts[2], q) : viewAdminSchedule(q);
         if (window.CTDemoAdmin) return window.CTDemoAdmin(parts.slice(1), q);
         break;
       default: return viewBook(q);
@@ -844,7 +1027,7 @@
   }
   // For the demo admin console (admin.js): read and change the same browser-only data.
   window.CTDemo = {
-    get db() { return db; }, save, go, page, esc, money, fmtDate, addDays, dayDate, trips: () => TRIPS, tripBy, points, allPets, takenFor,
+    get db() { return db; }, save, go, page, esc, money, fmtDate, addDays, dayDate, trips: () => TRIPS, saveTrips, tripBy, points, allPets, takenFor,
     seats: ALL_SEATS, kennels: KENNELS, docStatus, amountDue, legStart, depositFor, faresFor, passengerFare, newRef, presold: PRESOLD,
     DEPOSIT_PERCENT, REFUND_DAYS, docLabel: STATUS_LABEL,
   };
