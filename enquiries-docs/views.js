@@ -49,8 +49,14 @@ const SITE_FOOTER = `<footer class="site-footer">
   <div class="container footer-small">© 2026 Companion Travel. All rights reserved.</div>
 </footer>`;
 
-const ADMIN_HEADER = `<header class="top"><a href="/admin" class="brand">Companion Travel · Admin</a>
+// Staff pages share the admin console header (lib/adminNav.js); this
+// module's own simple header is only used if that file is missing.
+const ADMIN_HEADER = (() => {
+  try { return require('../lib/adminNav').adminHeader(); } catch {
+    return `<header class="top"><a href="/admin" class="brand">Companion Travel · Admin</a>
 <nav><a href="/admin/documents">Documents</a><a href="/admin/enquiries">Enquiries</a><form method="post" action="/admin/logout"><button class="link">Sign out</button></form></nav></header>`;
+  }
+})();
 
 function page(title, body, { admin = false } = {}) {
   return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
@@ -61,11 +67,11 @@ function page(title, body, { admin = false } = {}) {
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/css/site.css">
 <link rel="stylesheet" href="/enquiries-docs/static/style.css">
-${admin ? '<meta name="robots" content="noindex">' : ''}
+${admin ? '<link rel="stylesheet" href="/css/admin.css?v=1">\n<meta name="robots" content="noindex">' : ''}
 </head><body class="ed ${admin ? 'ed-admin' : 'ed-public'}">
 ${admin ? ADMIN_HEADER : SITE_HEADER}
 <main class="ed-main">${body}</main>
-${admin ? '' : SITE_FOOTER}
+${admin ? '<script src="/js/admin.js?v=2" defer></script>' : SITE_FOOTER}
 </body></html>`;
 }
 

@@ -47,7 +47,10 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
 
   app.use(account.router);
   app.use(require('./routes/booking')({ db, baseUrl, account }));
+  app.use(require('./routes/adminConsole')({ db, requireAdmin }));
   app.use(require('./routes/admin')({ db, requireAdmin, baseUrl }));
+  // Until the schedule screen is installed, the console's Schedule tab shows the trips list.
+  app.get('/admin/schedule', requireAdmin, (req, res) => res.redirect(302, '/admin/trips'));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use((req, res) => res.status(404).sendFile(path.join(__dirname, 'public', '404.html'), (err) => err && res.send('Page not found')));

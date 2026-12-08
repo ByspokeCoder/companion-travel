@@ -1,0 +1,47 @@
+/* Admin console: shared header and navigation on every staff page, plus the
+   dashboard tiles. Used by lib/html.js (bookings, schedule, refunds) and
+   enquiries-docs/views.js (documents, enquiries). Builds on site.css tokens. */
+.adm-header { background: var(--ink, #123F3A); color: #fff; position: sticky; top: 0; z-index: 20; }
+.adm-header-inner { max-width: 1120px; margin: 0 auto; padding: 12px 16px 6px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.adm-brand { color: #fff; font: 700 1.2rem "Fraunces", Georgia, serif; text-decoration: none; }
+.adm-brand span { font: 600 .72rem "Inter", sans-serif; text-transform: uppercase; letter-spacing: .08em; background: var(--accent, #E8A33D); color: var(--ink, #123F3A); padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
+.adm-tools { display: flex; gap: 14px; align-items: center; font-size: .9rem; white-space: nowrap; }
+.adm-tools a, .adm-link { color: #fff; opacity: .85; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.adm-link { font-weight: 400 !important; color: #fff !important; }
+.adm-tools a:hover, .adm-link:hover { opacity: 1; text-decoration: underline; }
+.adm-tools form { margin: 0; }
+/* Section tabs: one line that scrolls sideways on a phone. */
+.adm-nav { max-width: 1120px; margin: 0 auto; padding: 0 8px; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.adm-nav::-webkit-scrollbar { display: none; }
+.adm-nav a { flex: none; color: #fff; opacity: .8; text-decoration: none; padding: 10px 12px 12px; border-bottom: 3px solid transparent; font-weight: 500; white-space: nowrap; }
+.adm-nav a:hover { opacity: 1; }
+.adm-nav a[aria-current="page"] { opacity: 1; border-bottom-color: var(--accent, #E8A33D); }
+
+/* Dashboard */
+.adm-tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 20px; }
+.adm-tile { display: block; background: var(--card, #fff); border: 1px solid var(--line, #E4DDD0); border-radius: 14px; padding: 14px 16px; color: inherit; text-decoration: none; }
+a.adm-tile:hover { border-color: var(--ink-2, #1D5C55); }
+.adm-tile span { display: block; color: var(--muted, #5E6B69); font-size: .85rem; }
+.adm-tile strong { display: block; font: 700 1.7rem "Fraunces", Georgia, serif; color: var(--ink, #123F3A); margin-top: 2px; }
+.adm-tile small { color: var(--muted, #5E6B69); }
+.adm-tile.attn { border-left: 5px solid var(--accent, #E8A33D); }
+.adm-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.adm-grid > .card { margin: 0; }
+.adm-list { list-style: none; margin: 0; padding: 0; }
+.adm-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line, #E4DDD0); }
+.adm-list li:first-child { border-top: 0; }
+.adm-list small { color: var(--muted, #5E6B69); }
+.adm-bar { height: 6px; background: var(--line, #E4DDD0); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+.adm-bar i { display: block; height: 100%; background: var(--ink-2, #1D5C55); }
+.adm-note { background: #FFF8E6; border: 1px solid #F2DCA6; border-radius: 10px; padding: 10px 14px; font-size: .92rem; }
+.badge-to_pay, .badge-deposit_paid, .badge-new { background: #FFF1D6; color: #7A4B00; }
+.badge-refunded { background: #DDF1E6; color: #155E3A; }
+.badge-withdrawn { background: #EEE; color: #444; }
+@media (max-width: 600px) {
+  .adm-header-inner { padding-top: 10px; }
+  .adm-brand { font-size: 1.05rem; }
+  .adm-tiles { grid-template-columns: 1fr 1fr; }
+  .adm-tile strong { font-size: 1.4rem; }
+  .adm-grid { grid-template-columns: 1fr; }
+}
+@media print { .adm-header { display: none !important; } }
