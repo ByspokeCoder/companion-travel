@@ -278,3 +278,57 @@ fieldset.passenger { position: relative; }
 .pet-docs-pet li { margin: .2rem 0; }
 .docs-ack { display: flex; gap: .6rem; align-items: flex-start; margin-top: .75rem; font-weight: 600; }
 .docs-ack input { margin-top: .25rem; flex: none; width: 1.1rem; height: 1.1rem; }
+
+/* Journey picker: departure, then a calendar of the days the coach calls there, then destination */
+.jp-fields { display: grid; gap: 0 16px; grid-template-columns: 1fr; }
+@media (min-width: 640px) { .jp-fields { grid-template-columns: 1fr 1fr 1fr; } }
+.jp-date-field { margin-bottom: 12px; }
+.jp-date-field > label { margin-bottom: 0; }
+.jp-date-wrap { position: relative; }
+.jp-date-btn { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 10px 12px; border: 1px solid var(--bk-line); border-radius: 10px;
+  font: inherit; background: #fff; text-align: left; cursor: pointer; color: var(--bk-text); }
+.jp-date-btn::after { content: "▾"; float: right; color: var(--bk-muted); }
+.jp-date-btn.empty { color: var(--bk-muted); }
+.jp-date-btn:disabled { background: #f4f1ea; cursor: not-allowed; }
+select.jp-to:disabled { background: #f4f1ea; color: var(--bk-muted); }
+.jp-cal { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box;
+  background: var(--bk-card); border: 1px solid var(--bk-line); border-radius: 14px; padding: 12px; box-shadow: 0 12px 32px rgba(18,63,58,.18); }
+.jp-cal[hidden] { display: none; }
+.jp-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.jp-nav { width: 40px; height: 40px; border: 1px solid var(--bk-line); border-radius: 10px; background: #fff; font-size: 1.3rem; cursor: pointer; color: var(--bk-ink); }
+.jp-nav:disabled { opacity: .3; cursor: default; }
+.jp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.jp-wd { font-size: .75rem; color: var(--bk-muted); padding: 2px 0; }
+.jp-grid > span:not(.jp-wd) { padding: 8px 0; color: #b9b3a8; font-size: .9rem; }
+.jp-day { border: 0; border-radius: 10px; background: var(--bk-ink); color: #fff; font: inherit; font-weight: 600; padding: 5px 0 4px; cursor: pointer; line-height: 1.1; min-height: 40px; }
+.jp-day small { display: block; font-size: .62rem; font-weight: 400; opacity: .85; }
+.jp-day:hover, .jp-day:focus-visible { background: var(--bk-ink-2); outline: 2px solid var(--bk-accent); outline-offset: 1px; }
+.jp-day.on { background: var(--bk-accent); color: var(--bk-ink); }
+.jp-cal-foot { margin: 10px 0 0; font-size: .82rem; color: var(--bk-muted); }
+.jp-cal-none { margin: 0; }
+.jp-hint:empty { display: none; }
+.jp-start { max-width: 860px; }
+@media (max-width: 639px) {
+  .jp-cal { position: fixed; top: auto; bottom: 0; left: 0; right: 0; width: auto; max-width: none; border-radius: 16px 16px 0 0;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .jp-day { min-height: 46px; }
+}
+/* The rest of the booking form waits until the journey is chosen */
+#book-form.journey-pending > :not(.journey-pick), #book.journey-pending > :not(.journey-pick) { display: none; }
+#journey-kind:empty { display: none; }
+
+/* Admin schedule */
+.sched-trip { margin-bottom: 20px; }
+.sched-trip h2 { margin-bottom: 4px; }
+.sched-day th { text-align: left; background: #f4f1ea; }
+.sched-edit td { padding: 4px; vertical-align: top; }
+.sched-edit input { margin: 0; padding: 8px; }
+.sched-edit .c-date { min-width: 150px; } .sched-edit .c-time { width: 110px; } .sched-edit .c-place { min-width: 160px; }
+.sched-edit .row-del { white-space: nowrap; }
+@media (max-width: 759px) {
+  .sched-edit thead { display: none; }
+  .sched-edit tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; padding: 10px 0; border-bottom: 1px solid var(--bk-line); }
+  .sched-edit td { display: block; padding: 0; }
+  .sched-edit td::before { content: attr(data-label); display: block; font-size: .78rem; color: var(--bk-muted); }
+  .sched-edit .c-place, .sched-edit .c-act { grid-column: span 2; }
+}

@@ -1,6 +1,7 @@
 'use strict';
 // Public booking pages and JSON API.
-//   GET  /book                          journey search: date, joining and leaving stops
+//   GET  /book                          journey picker: departure, then date, then destination
+//   GET  /api/journeys                  open coaches with dated stops (for the journey picker)
 //   GET  /trips                         upcoming trips
 //   GET  /trips/:code                   seat map + booking form
 //   POST /trips/:code/book              create booking (form)
@@ -277,7 +278,26 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   const remember = (req, res, b) => account && account.remember(req, res, b);
   const base = (req) => baseUrl || `${req.protocol}://${req.get('host')}`;
 
-  // ---------- Step 1: journey search ----------
+  // ---------- Step 1: journey picker ----------
+  /** What the journey picker needs: each open coach's stops with the dates it calls there. */
+  function journeyData(trips) {
+    return trips.map(t => ({ code: t.code, points: itin.datedPoints(t).map(p => ({ l: p.location, d: p.date, t: p.time, ad: p.arriveDate, at: p.arriveTime })) }));
+  }
+  /**
+   * The three journey fields: where you join, the date (a calendar of the days the coach calls
+   * there), then where you get off. Without JavaScript they are plain selects and a date field.
+   */
+  function journeyFieldsHtml({ names, fromOpts, toOpts, date }) {
+    return html`<div class="jp-fields">
+        <label>Departure<select name="${names.from}" id="${names.from}" class="jp-from" required>${fromOpts}</select></label>
+        <div class="jp-date-field"><label for="jp_date">Departure date</label><input type="date" name="${names.date}" id="jp_date" class="jp-date" value="${date || ''}"></div>
+        <label>Destination<select name="${names.to}" id="${names.to}" class="jp-to" required>${toOpts}</select></label>
+      </div>
+      <p class="hint jp-hint" aria-live="polite"></p>`;
+  }
+  const pickerScripts = html`<script src="/js/journey-picker.js?v=20261208a"></script>`;
+
+  // ---------- Journey search (no JavaScript, and links from the home page) ----------
   /** Every place you can join or leave, in route order. */
   function allStops(trips) {
     const seen = [];
@@ -309,7 +329,23 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     const results = searched ? searchTrips(trips, q.from, q.to, q.date) : [];
     // One page: with a matching coach (or no search yet) show the booking form straight away.
     if (searched && results.length) return tripPage(req, res, results[0].t, { values: { from_stop: results[0].from.location, to_stop: results[0].to.location } });
-    if (!searched && trips.length) return tripPage(req, res, trips[0], { values: {} });
+    // Nothing chosen yet: a blank journey picker (Andrew, 8 Dec 2026).
+    if (!searched && !req.query.list) {
+      const opt = (s) => html`<option>${s}</option>`;
+      return res.send(layout({ title: 'Book a journey', body: html`
+      ${stepsHtml(1)}
+      <h1>Book a journey</h1>
+      <p class="lead">Choose where you join the coach, the day you travel, then where you get off.</p>
+      ${trips.length ? html`<form method="get" action="/book" class="card journey-pick jp-start" id="journey-start" data-trips="${JSON.stringify(journeyData(trips))}">
+        ${journeyFieldsHtml({ names: { from: 'from', date: 'date', to: 'to' },
+          fromOpts: html`<option value="">Choose where you join</option>${stops.map(opt)}`,
+          toOpts: html`<option value="">Choose where you get off</option>${stops.map(opt)}` })}
+        <button class="btn jp-submit" type="submit">Continue</button>
+      </form>
+      ${pickerScripts}
+      <script src="/js/book-start.js?v=20261208a" defer></script>`
+      : html`<div class="card"><p>There are no coaches open for booking right now. <a href="/enquire?topic=booking">Ask us</a> about the next dates.</p></div>`}` }));
+    }
     const firstDate = trips.length ? trips[0].depart_at.slice(0, 10) : '';
     res.send(layout({ title: 'Book a journey', body: html`
       ${stepsHtml(1)}
@@ -339,7 +375,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} pet bays left`}</div>
             ${map.available ? html`<a class="btn" href="/trips/${t.code}?from=${encodeURIComponent(from.location)}&to=${encodeURIComponent(to.location)}">Select</a>` : ''}
           </div>`)}</div>`
-        : html`<div class="card"><p>No coach runs from ${q.from} to ${q.to}${q.date ? ` on or after ${fmtDate(q.date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction, or <a href="/book">see all journeys</a>. <a href="/enquire?topic=booking">Ask us</a> if you need another date.</p></div>`}`
+        : html`<div class="card"><p>No coach runs from ${q.from} to ${q.to}${q.date ? ` on or after ${fmtDate(q.date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction, or <a href="/book?list=1">see all journeys</a>. <a href="/enquire?topic=booking">Ask us</a> if you need another date.</p></div>`}`
       : html`<h2>Upcoming coaches</h2>
         <div class="trip-list">${trips.map(t => html`<a class="card trip-card" href="/book?from=${encodeURIComponent(t.origin)}&to=${encodeURIComponent(t.destination)}">
           <div class="trip-route">${t.origin} <span>→</span> ${t.destination}</div>
@@ -367,24 +403,20 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}"
             data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? views.dueText(B.balanceDueDate(trip, p.location)) : null])) })}">
           ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}
-          <fieldset class="card journey-pick">
+          ${(() => {
+            const trips = B.listOpenTrips(db);
+            const pts = itin.datedPoints(trip);
+            const from = pts.find(p => p.location === values.from_stop) || pts[0];
+            const to = pts.find(p => p.i > from.i && p.location === values.to_stop) || pts[pts.length - 1];
+            return html`<fieldset class="card journey-pick" id="journey" data-trip="${trip.code}" data-date="${from.date}"
+                data-trips="${JSON.stringify(journeyData(trips.some(o => o.code === trip.code) ? trips : [trip, ...trips]))}">
             <legend>Your journey</legend>
-            ${(() => {
-              const trips = B.listOpenTrips(db);
-              return trips.length > 1 ? html`<label>Coach<select id="trip_pick" name="trip_pick">
-                ${trips.map(o => html`<option value="${o.code}" ${o.code === trip.code ? raw('selected') : ''}>${o.origin} → ${o.destination}, departs ${fmtDate(o.depart_at)}</option>`)}
-              </select></label>` : '';
-            })()}
-            <div class="grid2">
-              <label>Joining at<select name="from_stop" id="from_stop">
-                ${points.slice(0, -1).map((p, k) => html`<option value="${p.location}" data-i="${k}" ${(values.from_stop || points[0].location) === p.location ? raw('selected') : ''}>${p.location}, day ${p.day} at ${p.time}</option>`)}
-              </select></label>
-              <label>Leaving at<select name="to_stop" id="to_stop">
-                ${points.slice(1).map((p, k) => html`<option value="${p.location}" data-i="${k + 1}" ${(values.to_stop || points[points.length - 1].location) === p.location ? raw('selected') : ''}>${p.location}, day ${p.arriveDay} around ${p.arriveTime}</option>`)}
-              </select></label>
-            </div>
+            ${journeyFieldsHtml({ names: { from: 'from_stop', date: 'trip_date', to: 'to_stop' }, date: from.date,
+              fromOpts: points.slice(0, -1).map((p, k) => html`<option value="${p.location}" data-i="${k}" ${from.location === p.location ? raw('selected') : ''}>${p.location}, day ${p.day} at ${p.time}</option>`),
+              toOpts: points.slice(1).map((p, k) => html`<option value="${p.location}" data-i="${k + 1}" ${to.location === p.location ? raw('selected') : ''}>${p.location}, day ${p.arriveDay} around ${p.arriveTime}</option>`) })}
             <p class="hint" id="journey-kind">Full journey</p>
-          </fieldset>
+          </fieldset>`;
+          })()}
         <div class="book-grid">
         <div class="book-form">
           <h2>Who's travelling</h2>
@@ -428,7 +460,8 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
         <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       ${itineraryHtml(trip)}
-      <script src="/js/booking.js?v=20261208d" defer></script>`}` }));
+      ${pickerScripts}
+      <script src="/js/booking.js?v=20261208e" defer></script>`}` }));
   }
 
   r.get('/trips/:code', (req, res) => {
@@ -641,6 +674,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   }
 
   // ---------- JSON API ----------
+  r.get('/api/journeys', (req, res) => res.json(journeyData(B.listOpenTrips(db))));
   r.get('/api/trips', (req, res) => {
     res.json(B.listOpenTrips(db).map(t => publicTrip(t, B.seatMap(db, t))));
   });

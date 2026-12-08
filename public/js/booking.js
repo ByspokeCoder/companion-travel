@@ -244,9 +244,24 @@
     } else return;
     syncButtons(); refresh();
   });
-  // Choosing another coach (e.g. the return trip) opens its booking page.
-  var pick = document.getElementById('trip_pick');
-  if (pick) pick.addEventListener('change', function () { location.href = '/trips/' + encodeURIComponent(pick.value); });
+  // Journey picker: departure, then a date from the calendar, then destination. The rest of the
+  // form waits until all three are chosen; a different coach (another date) opens its own page.
+  var jp = document.getElementById('journey');
+  if (jp && window.CTJourney) {
+    var started = false;
+    window.CTJourney.mount(jp, {
+      trips: JSON.parse(jp.dataset.trips || '[]'), from: fromSel.value, date: jp.dataset.date, to: toSel.value,
+      onChange: function (s) {
+        if (s.complete && s.code !== jp.dataset.trip) {
+          location.href = '/trips/' + encodeURIComponent(s.code) + '?from=' + encodeURIComponent(s.from) + '&to=' + encodeURIComponent(s.to);
+          return;
+        }
+        form.classList.toggle('journey-pending', !s.complete);
+        if (started && s.complete) form.dispatchEvent(new Event('change'));
+      },
+    });
+    started = true;
+  }
   setActive(0);
   setActivePet(slots()[0] || null);
   syncButtons();

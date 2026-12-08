@@ -341,8 +341,13 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   assert.match(text, /<option value="\+33">France \+33<\/option>/);
   res = await me.get('/book?from=malaga&to=Peniscola');
   assert.match(await res.text(), /<option value="Peñíscola" data-i="4" selected>/);
+  // Book journey starts blank: departure, then a calendar date, then destination.
   res = await me.get('/book');
-  assert.match(await res.text(), /id="book-form"/);
+  text = await res.text();
+  assert.doesNotMatch(text, /id="book-form"/);
+  assert.match(text, /id="journey-start"/);
+  assert.match(text, /<option value="">Choose where you join<\/option>/);
+  assert.match(text, /journey-picker\.js/);
   res = await me.get('/book?from=Maidstone&to=Malaga');
   assert.match(await res.text(), /action="\/trips\/MAI-MAL-2027-06-08\/book"/);
   res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
@@ -508,7 +513,7 @@ test('itinerary: real route, reverse, and admin text format', async (t) => {
   const page = await (await fetch(`${base}/trips/${TRIP}`)).text();
   assert.match(page, /Clermont-Ferrand/);
   assert.match(page, /Animal welfare stop/);
-  const list = await (await fetch(`${base}/trips`)).text();
+  const list = await (await fetch(`${base}/book?list=1`)).text();
   assert.match(list, /3 days, overnight in Peñíscola and Clermont-Ferrand/);
 });
 
