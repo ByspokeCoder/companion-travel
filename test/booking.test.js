@@ -177,10 +177,10 @@ test('customer lookup needs matching reference and email', () => {
 });
 
 // ---------- HTTP, end to end ----------
-async function startServer() {
+async function startServer({ weekly = false } = {}) {
   const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-up-'));
   const db = openDb(':memory:');
-  const app = createApp({ db, baseUrl: 'http://pass.test', adminPassword: 'pw', enquiriesDocs: { uploadDir, secret: 's', adminPassword: 'pw' } });
+  const app = createApp({ db, weekly, baseUrl: 'http://pass.test', adminPassword: 'pw', enquiriesDocs: { uploadDir, secret: 's', adminPassword: 'pw' } });
   const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
   return { db, base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
@@ -640,4 +640,56 @@ test('admin schedule: add a trip, edit its dates and times, and booking follows 
   text = await (await fetch(`${base}/admin/trips/MAL-MAI-2027-06-01`, { headers: H })).text();
   assert.doesNotMatch(text, /name="itinerary_text"/);
   assert.match(text, /Edit the stops, dates and times on the schedule/);
+});
+
+test('weekly timetable: one journey a week, each starting where the last one ended', async (t) => {
+  const W = require('../lib/weekly');
+  const db = freshDb();
+  const added = W.topUp(db, new Date('2026-12-08T12:00:00Z'));
+  const trips = db.prepare('SELECT code, origin, destination, depart_at, arrive_at FROM trips ORDER BY depart_at').all();
+  // 1 June 2027 to 52 weeks after 1 June (the first journey is after today) = 53 weeks; the two seeded weeks are kept.
+  assert.equal(trips.length, 53);
+  assert.equal(added.length, 51);
+  assert.deepEqual(trips.slice(0, 4).map(x => [x.depart_at, x.origin, x.destination]), [
+    ['2027-06-01T08:00', 'Malaga', 'Maidstone'], ['2027-06-08T08:00', 'Maidstone', 'Malaga'],
+    ['2027-06-15T08:00', 'Malaga', 'Maidstone'], ['2027-06-22T08:00', 'Maidstone', 'Malaga']]);
+  assert.equal(trips[2].code, 'MAL-MAI-2027-06-15');
+  assert.equal(trips[2].arrive_at, '2027-06-17T18:00');
+  assert.ok(trips.every(x => new Date(x.depart_at.slice(0, 10) + 'T12:00:00Z').getUTCDay() === 2), 'every week on a Tuesday');
+
+  // A cancelled or deleted week isn't added again
+  db.prepare("UPDATE trips SET status = 'cancelled' WHERE code = 'MAL-MAI-2027-06-15'").run();
+  db.prepare("DELETE FROM trips WHERE code = 'MAI-MAL-2027-06-22'").run();
+  assert.deepEqual(W.topUp(db, new Date('2026-12-08T12:00:00Z')), []);
+
+  // A time change can be copied to later weeks from the same place, except weeks with bookings
+  B.createBooking(db, 'MAL-MAI-2027-07-13', req());
+  const first = B.getTripByCode(db, 'MAL-MAI-2027-06-01');
+  const days = itin.parse(first.itinerary); days[0].stops[0].time = '07:30';
+  db.prepare('UPDATE trips SET itinerary = ?, depart_at = ? WHERE id = ?').run(JSON.stringify(days), '2027-06-01T07:30', first.id);
+  const changed = W.applyToLaterWeeks(db, B.getTripByCode(db, 'MAL-MAI-2027-06-01'));
+  assert.ok(changed.includes('MAL-MAI-2027-06-29'));
+  assert.ok(!changed.includes('MAL-MAI-2027-07-13'), 'booked week left alone');
+  assert.ok(!changed.includes('MAL-MAI-2027-06-15'), 'cancelled week left alone');
+  assert.equal(B.getTripByCode(db, 'MAL-MAI-2027-06-29').depart_at, '2027-06-29T07:30');
+  assert.equal(B.getTripByCode(db, 'MAL-MAI-2027-07-13').depart_at, '2027-07-13T08:00');
+
+  // Admin settings: switch it off, then on with fewer weeks ahead
+  const { db: db2, base, close } = await startServer({ weekly: true });
+  t.after(close);
+  assert.ok(db2.prepare('SELECT COUNT(*) AS n FROM trips').get().n > 50);
+  const login = await post(`${base}/admin/login`, { password: 'pw', next: '/admin' });
+  const H = adminHeaders((login.headers.get('set-cookie') || '').split(';')[0]);
+  const page = await (await fetch(`${base}/admin/schedule`, { headers: H })).text();
+  assert.match(page, /Weekly timetable/);
+  assert.match(page, /name="enabled" value="1" checked/);
+  let res = await post(`${base}/admin/schedule/weekly`, { first_date: '2027-06-01', first_origin: 'Malaga', weeks_ahead: '10' }, H);
+  assert.equal(res.headers.get('location'), '/admin/schedule?added=0');
+  assert.equal(W.settings(db2).enabled, false);
+  res = await post(`${base}/admin/schedule/weekly`, { enabled: '1', first_date: '2027-06-01', first_origin: 'Malaga', weeks_ahead: '10' }, H);
+  assert.equal(res.headers.get('location'), '/admin/schedule?added=0');
+  // The booking calendar offers every week from Malaga
+  const journeys = await (await fetch(`${base}/api/journeys`)).json();
+  const mal = journeys.filter(j => j.points[0].l === 'Malaga').map(j => j.points[0].d);
+  assert.deepEqual(mal.slice(0, 3), ['2027-06-01', '2027-06-15', '2027-06-29']);
 });

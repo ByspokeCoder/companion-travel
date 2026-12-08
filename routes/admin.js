@@ -170,9 +170,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
     south: { label: 'Malaga to Maidstone (3 days)', prefix: 'MAL-MAI', days: itin.MALAGA_TO_MAIDSTONE, direction: 'to_gb' },
     north: { label: 'Maidstone to Malaga (3 days)', prefix: 'MAI-MAL', days: itin.MAIDSTONE_TO_MALAGA, direction: 'to_eu' },
   };
-  // Andrew's prices (29 Nov 2026) for a new trip when there's no earlier trip to copy them from.
-  const DEFAULT_FARES = { full_single: 50000, full_pet_large: 150000, full_pet_small: 130000, full_extra_pet: 60000,
-    half_single: 25000, half_pet_large: 75000, half_pet_small: 65000, half_extra_pet: 30000 };
+  const W = require('../lib/weekly');
   const todayIso = () => new Date().toISOString().slice(0, 10);
   const longDay = (iso) => fmtDate(iso, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const directionFor = (origin, destination, fallback) => {
@@ -197,54 +195,61 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
     const trips = db.prepare('SELECT * FROM trips ORDER BY depart_at').all().filter(t => (ends(t) < today) === past);
     if (past) trips.reverse();
     const err = req.query.error ? String(req.query.error).slice(0, 200) : '';
+    const added = req.query.added !== undefined ? Number(req.query.added) || 0 : null;
     res.send(page('Schedule', html`
       <h1>Coach schedule</h1>
       <p class="lead">The days and times the coach calls at each place. Customers can only book the dates listed here: they choose a departure, then one of these dates, then a destination.</p>
       ${err ? html`<div class="alert">${err}</div>` : ''}
-      <form method="post" action="/admin/schedule/new" class="card" id="add">
-        <h2>Add a trip</h2>
-        <p class="hint">Starts from the standard route and times (08:00 departures, overnight in Peñíscola and Clermont-Ferrand). You can change any stop, date or time on the next page.</p>
+      ${added !== null ? html`<div class="alert alert-ok">Weekly timetable saved. ${added ? `${added} new week${added === 1 ? '' : 's'} added.` : 'No weeks were missing.'}</div>` : ''}
+      ${(() => { const w = W.settings(db); return html`<form method="post" action="/admin/schedule/weekly" class="card" id="weekly">
+        <h2>Weekly timetable</h2>
+        <p class="hint">The same journey every week, on the same weekday. Each week starts where the last one ended: ${w.firstOrigin} to ${w.firstOrigin === 'Malaga' ? 'Maidstone' : 'Malaga'}, then back the next week, and so on. New weeks copy the stops, times and prices of the latest trip from the same place. You can still change or cancel any single week below.</p>
+        <div class="grid2">
+          <label class="check"><input type="checkbox" name="enabled" value="1" ${w.enabled ? raw('checked') : ''}> <span>Repeat every week</span></label><span></span>
+          <label>First weekly journey<input type="date" name="first_date" value="${w.firstDate}" required></label>
+          <label>It starts from<select name="first_origin">${['Malaga', 'Maidstone'].map(o => html`<option ${w.firstOrigin === o ? raw('selected') : ''}>${o}</option>`)}</select></label>
+          <label>Keep this many weeks bookable ahead<input type="number" name="weeks_ahead" min="1" max="104" value="${w.weeksAhead}"></label>
+        </div>
+        <button class="btn" type="submit">Save and add missing weeks</button>
+      </form>`; })()}
+      <details class="card" id="add"${err ? raw(' open') : ''}><summary><strong>Add an extra trip</strong> <small>outside the weekly timetable</small></summary>
+      <form method="post" action="/admin/schedule/new">
+        <p class="hint">Starts from the stops and times of the latest trip from the same place. You can change any stop, date or time on the next page.</p>
         <div class="grid3">
           <label>Route<select name="route">${Object.entries(ROUTES).map(([k, v]) => html`<option value="${k}">${v.label}</option>`)}</select></label>
           <label>First day<input type="date" name="start" required min="${todayIso()}"></label>
           <label>Status<select name="status"><option value="open">Open for booking</option><option value="closed">Closed (not bookable yet)</option></select></label>
         </div>
         <button class="btn" type="submit">Add trip</button>
-      </form>
+      </form></details>
+      <h2>${past ? 'Past trips' : 'Upcoming trips'} <small>(${trips.length})</small></h2>
       <p>${past ? html`<a href="/admin/schedule">← Upcoming trips</a>` : html`<a href="/admin/schedule?past=1">Past trips</a>`}</p>
       ${trips.length ? '' : html`<div class="card"><p>No ${past ? 'past' : 'upcoming'} trips.</p></div>`}
-      ${trips.map(t => { const m = B.seatMap(db, t); return html`<section class="card sched-trip" id="${t.code}">
-        <h2>${t.origin} → ${t.destination} ${badge(t.status)}</h2>
-        <p>${longDay(t.depart_at.slice(0, 10))}${t.arrive_at ? ` to ${longDay(t.arrive_at.slice(0, 10))}` : ''} · ${m.total - m.available} of ${m.total} seats sold · <small>${t.code}</small></p>
+      <div class="sched-list">${trips.map((t, n) => { const m = B.seatMap(db, t); return html`<details class="card sched-trip" id="${t.code}" ${n === 0 && !past ? raw('open') : ''}>
+        <summary><span class="sched-when">${fmtDate(t.depart_at.slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          <span class="sched-route">${t.origin} → ${t.destination}</span> ${badge(t.status)}
+          <small>${m.total - m.available} of ${m.total} seats sold</small></summary>
+        <p>${longDay(t.depart_at.slice(0, 10))}${t.arrive_at ? ` to ${longDay(t.arrive_at.slice(0, 10))}` : ''} · <small>${t.code}</small></p>
         <p><a class="btn btn-small" href="/admin/schedule/${t.code}">Edit dates and times</a>
           <a class="btn btn-small btn-light" href="/admin/trips/${t.code}">Prices and seats</a>
           <a class="btn btn-small btn-light" href="/admin/trips/${t.code}/manifest">Manifest</a></p>
         ${scheduleTable(t)}
-      </section>`; })}`));
+      </details>`; })}</div>`));
+  });
+
+  r.post('/admin/schedule/weekly', form, (req, res) => {
+    try {
+      W.saveSettings(db, { enabled: req.body.enabled === '1', firstDate: String(req.body.first_date || ''), firstOrigin: String(req.body.first_origin || ''), weeksAhead: req.body.weeks_ahead });
+    } catch (e) { return res.redirect(303, `/admin/schedule?error=${encodeURIComponent(e.message)}`); }
+    const added = W.topUp(db);
+    res.redirect(303, `/admin/schedule?added=${added.length}`);
   });
 
   r.post('/admin/schedule/new', form, (req, res) => {
     const route = ROUTES[req.body.route];
     const start = String(req.body.start || '');
     if (!route || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return res.redirect(303, `/admin/schedule?error=${encodeURIComponent('Choose a route and the first day')}#add`);
-    // Copy prices, seats and bays from the latest trip on the same route, if there is one.
-    const like = db.prepare('SELECT * FROM trips WHERE origin = ? ORDER BY depart_at DESC LIMIT 1').get(route.days[0].stops[0].location) || {};
-    let code = `${route.prefix}-${start}`;
-    for (let n = 2; B.getTripByCode(db, code); n++) code = `${route.prefix}-${start}-${n}`;
-    const rows = [];
-    for (const d of route.days) for (const s of d.stops) rows.push({ ...s, date: itin.addDays(start, d.day - 1) });
-    const sch = itin.fromRows(rows);
-    const fare = (k) => like[`fare_${k}_cents`] ?? DEFAULT_FARES[k];
-    db.prepare(`INSERT INTO trips (code, title, origin, destination, pickup_point, depart_at, arrive_at, international, travel_direction,
-        seat_rows, seat_letters, kennel_layout,
-        fare_full_single_cents, fare_full_pet_large_cents, fare_full_pet_small_cents, fare_full_extra_pet_cents,
-        fare_half_single_cents, fare_half_pet_large_cents, fare_half_pet_small_cents, fare_half_extra_pet_cents, itinerary, status, notes)
-      VALUES (?,?,?,?,?,?,?,1,?, ?,?,?, ?,?,?,?,?,?,?,?, ?,?,?)`).run(
-      code, `${sch.origin} to ${sch.destination}`, sch.origin, sch.destination, like.pickup_point || null, sch.departAt, sch.arriveAt, route.direction,
-      like.seat_rows || 8, like.seat_letters || 'AB-C/6B,6C*', like.kennel_layout || 'L1-9,S10-15,M16-24',
-      fare('full_single'), fare('full_pet_large'), fare('full_pet_small'), fare('full_extra_pet'),
-      fare('half_single'), fare('half_pet_large'), fare('half_pet_small'), fare('half_extra_pet'),
-      JSON.stringify(sch.days), req.body.status === 'closed' ? 'closed' : 'open', like.notes || null);
+    const code = W.addTrip(db, { origin: route.days[0].stops[0].location, date: start, status: req.body.status === 'closed' ? 'closed' : 'open' });
     res.redirect(303, `/admin/schedule/${code}?added=1`);
   });
 
@@ -277,6 +282,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           <label>Move the whole trip so it starts on <small>optional: keeps every time and the gaps between days</small><input type="date" name="move_to"></label>
           <label>Status<select name="status">${['open', 'closed', 'cancelled'].map(s => html`<option value="${s}" ${trip.status === s ? raw('selected') : ''}>${{ open: 'Open for booking', closed: 'Closed (not bookable)', cancelled: 'Cancelled' }[s]}</option>`)}</select></label>
         </div>
+        <label class="check"><input type="checkbox" name="apply_later" value="1"> <span>Also use these stops and times for every later week from ${trip.origin} that has no bookings yet (each keeps its own date)</span></label>
         <button class="btn" type="submit">Save schedule</button>
       </form>
       <script src="/js/admin-schedule.js?v=20261208a" defer></script>`));
@@ -285,7 +291,9 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
   r.get('/admin/schedule/:code', (req, res) => {
     const trip = B.getTripByCode(db, req.params.code);
     if (!trip) return res.status(404).send(page('Not found', html`<h1>Trip not found</h1><p><a href="/admin/schedule">Schedule</a></p>`));
-    scheduleEditor(res, trip, { notice: req.query.added ? 'Trip added with the standard times. Check the dates and times, then save.' : req.query.saved ? 'Schedule saved.' : null });
+    const later = Number(req.query.later) || 0;
+    scheduleEditor(res, trip, { notice: req.query.added ? 'Trip added with the standard times. Check the dates and times, then save.'
+      : req.query.saved ? `Schedule saved.${req.query.later !== undefined ? ` ${later} later week${later === 1 ? '' : 's'} updated to match.` : ''}` : null });
   });
 
   r.post('/admin/schedule/:code', form, (req, res) => {
@@ -320,7 +328,9 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
       if (!(err instanceof B.BookingError) && !/^(Row|A trip|Itinerary)/.test(err.message) && !/is not after row/.test(err.message)) throw err;
       return scheduleEditor(res, trip, { rows: rows.filter(r => Object.values(r).some(v => String(v).trim())), error: err.message, status: 400 });
     }
-    res.redirect(303, `/admin/schedule/${trip.code}?saved=1`);
+    let later = '';
+    if (req.body.apply_later === '1') later = `&later=${W.applyToLaterWeeks(db, B.getTripByCode(db, trip.code)).length}`;
+    res.redirect(303, `/admin/schedule/${trip.code}?saved=1${later}`);
   });
 
   // ---------- Trips ----------

@@ -334,3 +334,14 @@ select.jp-to:disabled { background: #f4f1ea; color: var(--bk-muted); }
   .sched-edit td::before { content: attr(data-label); display: block; font-size: .78rem; color: var(--bk-muted); }
   .sched-edit .c-date, .sched-edit .c-place, .sched-edit .c-act { grid-column: 1 / -1; }
 }
+label.check { display: flex; gap: .6rem; align-items: flex-start; font-weight: 500; }
+label.check input { width: 1.1rem; height: 1.1rem; margin-top: .2rem; flex: none; }
+details.sched-trip { margin-bottom: 10px; padding-top: 12px; padding-bottom: 12px; }
+details.sched-trip > summary, details#add > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; list-style: none; }
+details.sched-trip > summary::-webkit-details-marker, details#add > summary::-webkit-details-marker { display: none; }
+details.sched-trip > summary::before, details#add > summary::before { content: "▸"; color: var(--bk-muted); }
+details[open].sched-trip > summary::before, details#add[open] > summary::before { content: "▾"; }
+details.sched-trip[open] > summary { margin-bottom: 8px; }
+.sched-when { font-weight: 600; min-width: 9.5em; }
+.sched-route { font-family: var(--heading, Georgia, serif); color: var(--bk-ink); font-weight: 600; }
+details.sched-trip summary small { color: var(--bk-muted); margin-left: auto; }

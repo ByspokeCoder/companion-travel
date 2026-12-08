@@ -7,8 +7,15 @@ const path = require('node:path');
 const express = require('express');
 const { openDb, seedDemoTrips } = require('./lib/db');
 
-function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL, seed = process.env.SEED_DEMO_TRIPS !== 'false', ...opts } = {}) {
+function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL, seed = process.env.SEED_DEMO_TRIPS !== 'false',
+  weekly = process.env.WEEKLY_TRIPS !== 'false', ...opts } = {}) {
   if (seed) seedDemoTrips(db);
+  // Weekly timetable (lib/weekly.js): keeps a year of weekly journeys bookable, checked hourly.
+  const W = require('./lib/weekly');
+  W.ensureTable(db);
+  let toppedUp = 0;
+  const topUp = () => { if (weekly && Date.now() - toppedUp > 3600e3) { toppedUp = Date.now(); W.topUp(db); } };
+  topUp();
   const app = express();
   app.disable('x-powered-by');
   // Behind a hosting proxy (Render etc.): a number means "trust that many hops", otherwise a list of IPs.
@@ -19,6 +26,7 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
     next();
   });
 
+  app.use((req, res, next) => { topUp(); next(); });
   app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], maxAge: '1h' }));
 
   // Customer accounts, sign-in and guest sessions: sets req.customer for every page.

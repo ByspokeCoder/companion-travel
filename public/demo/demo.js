@@ -33,8 +33,49 @@
   // The coach schedule: kept in this browser so the demo admin can add trips and change times.
   const TRIP_STORE = 'ct_demo_trips';
   function loadTrips() {
-    try { const v = JSON.parse(localStorage.getItem(TRIP_STORE) || 'null'); if (Array.isArray(v) && v.length) return v; } catch (e) { /* fall back */ }
-    return DEFAULT_TRIPS();
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(TRIP_STORE) || 'null'); } catch (e) { /* fall back */ }
+    const trips = Array.isArray(v) && v.length ? v : DEFAULT_TRIPS();
+    if (weeklyTopUp(trips).length) { try { localStorage.setItem(TRIP_STORE, JSON.stringify(trips)); } catch (e) { /* private mode */ } }
+    return trips;
+  }
+  // ---------- Weekly timetable (Andrew, 8 Dec 2026; same rules as lib/weekly.js) ----------
+  // The same journey every week on the same weekday, each starting where the last one ended.
+  // Missing weeks are added up to `weeksAhead` weeks ahead; a week once added (then moved,
+  // cancelled or removed) is never added again.
+  const WEEKLY_STORE = 'ct_demo_weekly';
+  function weeklySettings() {
+    let v = {};
+    try { v = JSON.parse(localStorage.getItem(WEEKLY_STORE) || '{}') || {}; } catch (e) { /* defaults */ }
+    return Object.assign({ enabled: true, firstDate: '2027-06-01', firstOrigin: 'Malaga', weeksAhead: 52, done: [] }, v);
+  }
+  const saveWeekly = (w) => { try { localStorage.setItem(WEEKLY_STORE, JSON.stringify(w)); } catch (e) { /* private mode */ } };
+  const otherEnd = (o) => (key(o) === 'malaga' ? 'Maidstone' : 'Malaga');
+  function addWeekTrip(trips, origin, date, status) {
+    const like = trips.filter((t) => t.origin === origin && t.date < date && t.status !== 'cancelled').sort((a, b) => b.date.localeCompare(a.date))[0]
+      || trips.filter((t) => t.origin === origin).sort((a, b) => b.date.localeCompare(a.date))[0];
+    const days = JSON.parse(JSON.stringify(like ? like.days : (key(origin) === 'malaga' ? SOUTH_DAYS : NORTH_DAYS)));
+    const first = days[0].stops[0].location, last = days[days.length - 1].stops.slice(-1)[0].location;
+    const prefix = key(first) === 'malaga' ? 'MAL-MAI' : key(first) === 'maidstone' ? 'MAI-MAL' : first.slice(0, 3).toUpperCase() + '-' + last.slice(0, 3).toUpperCase();
+    let code = `${prefix}-${date}`;
+    for (let n = 2; trips.some((t) => t.code === code); n++) code = `${prefix}-${date}-${n}`;
+    trips.push({ code, origin: first, destination: last, date, status: status || 'open', days });
+    return code;
+  }
+  function weeklyTopUp(trips) {
+    const w = weeklySettings();
+    if (!w.enabled) return [];
+    const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const end = addDays(today > w.firstDate ? today : w.firstDate, w.weeksAhead * 7), added = [];
+    for (let k = 0; k < 520; k++) {
+      const date = addDays(w.firstDate, k * 7);
+      if (date > end) break;
+      if (addDays(date, 3) < today || w.done.includes(date)) continue;
+      if (!trips.some((t) => t.date === date)) added.push(addWeekTrip(trips, k % 2 === 0 ? w.firstOrigin : otherEnd(w.firstOrigin), date));
+      w.done.push(date);
+    }
+    saveWeekly(w);
+    return added;
   }
   let TRIPS = loadTrips();
   const saveTrips = () => { try { localStorage.setItem(TRIP_STORE, JSON.stringify(TRIPS)); } catch (e) { /* private mode */ } };
@@ -912,28 +953,47 @@
       return `<div class="tbl-wrap"><table class="tbl sched-table"><thead><tr><th>Time</th><th>Place</th><th>What happens</th></tr></thead>
         ${groups.map((g) => `<tbody><tr class="sched-day"><th colspan="3">${longDay(g.date)}</th></tr>${g.rows.map((r) => `<tr><td>${r.time}${r.until ? '–' + r.until : ''}</td><td>${esc(r.location)}</td><td>${esc(r.activity)}</td></tr>`).join('')}</tbody>`).join('')}</table></div>`;
     };
+    const w = weeklySettings(), notice = q && q.added !== undefined ? `Weekly timetable saved. ${Number(q.added) ? `${q.added} new week${q.added === '1' ? '' : 's'} added.` : 'No weeks were missing.'}` : '';
     adminShell('Schedule', `<h1>Coach schedule</h1>
       <p class="lead">The days and times the coach calls at each place. Customers can only book the dates listed here: they choose a departure, then one of these dates, then a destination.</p>
-      <div id="sched-err"></div>
-      <form class="card" id="add-trip"><h2>Add a trip</h2>
-        <p class="hint">Starts from the standard route and times (08:00 departures, overnight in Peñíscola and Clermont-Ferrand). You can change any stop, date or time on the next page.</p>
+      <div id="sched-err"></div>${notice ? `<div class="alert alert-ok">${notice}</div>` : ''}
+      <form class="card" id="weekly"><h2>Weekly timetable</h2>
+        <p class="hint">The same journey every week, on the same weekday. Each week starts where the last one ended: ${esc(w.firstOrigin)} to ${esc(otherEnd(w.firstOrigin))}, then back the next week, and so on. New weeks copy the stops and times of the latest trip from the same place. You can still change or cancel any single week below.</p>
+        <div class="grid2"><label class="check"><input type="checkbox" name="enabled" value="1" ${w.enabled ? 'checked' : ''}> <span>Repeat every week</span></label><span></span>
+          <label>First weekly journey<input type="date" name="first_date" value="${w.firstDate}" required></label>
+          <label>It starts from<select name="first_origin">${['Malaga', 'Maidstone'].map((o) => `<option ${w.firstOrigin === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+          <label>Keep this many weeks bookable ahead<input type="number" name="weeks_ahead" min="1" max="104" value="${w.weeksAhead}"></label></div>
+        <button class="btn" type="submit">Save and add missing weeks</button></form>
+      <details class="card" id="add"><summary><strong>Add an extra trip</strong> <small>outside the weekly timetable</small></summary>
+      <form id="add-trip">
+        <p class="hint">Starts from the stops and times of the latest trip from the same place. You can change any stop, date or time on the next page.</p>
         <div class="grid3"><label>Route<select name="route"><option value="south">Malaga to Maidstone (3 days)</option><option value="north">Maidstone to Malaga (3 days)</option></select></label>
           <label>First day<input type="date" name="start" required min="${today}"></label>
           <label>Status<select name="status"><option value="open">Open for booking</option><option value="closed">Closed (not bookable yet)</option></select></label></div>
-        <button class="btn" type="submit">Add trip</button></form>
+        <button class="btn" type="submit">Add trip</button></form></details>
+      <h2>${past ? 'Past trips' : 'Upcoming trips'} <small>(${list.length})</small></h2>
       <p>${past ? '<a href="#/admin/schedule">← Upcoming trips</a>' : '<a href="#/admin/schedule?past=1">Past trips</a>'}</p>
       ${list.length ? '' : `<div class="card"><p>No ${past ? 'past' : 'upcoming'} trips.</p></div>`}
-      ${list.map((t) => `<section class="card sched-trip" id="trip-${t.code}"><h2>${esc(t.origin)} → ${esc(t.destination)} <span class="badge badge-${t.status || 'open'}">${t.status || 'open'}</span></h2>
-        <p>${longDay(t.date)} to ${longDay(end(t))} · ${takenFor(t.code).seats.size} of ${ALL_SEATS.length} seats sold · <small>${t.code}</small></p>
-        <p><a class="btn btn-small" href="#/admin/schedule/${t.code}">Edit dates and times</a></p>${table(t)}</section>`).join('')}`);
+      <div class="sched-list">${list.map((t, n) => `<details class="card sched-trip" id="trip-${t.code}" ${n === 0 && !past ? 'open' : ''}>
+        <summary><span class="sched-when">${fmtDate(t.date)}</span><span class="sched-route">${esc(t.origin)} → ${esc(t.destination)}</span> <span class="badge badge-${t.status || 'open'}">${t.status || 'open'}</span>
+          <small>${takenFor(t.code).seats.size} of ${ALL_SEATS.length} seats sold</small></summary>
+        <p>${longDay(t.date)} to ${longDay(end(t))} · <small>${t.code}</small></p>
+        <p><a class="btn btn-small" href="#/admin/schedule/${t.code}">Edit dates and times</a></p>${table(t)}</details>`).join('')}</div>`);
+    document.getElementById('weekly').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target), cur = weeklySettings();
+      if (!ISO.test(f.get('first_date') || '')) { document.getElementById('sched-err').innerHTML = '<div class="alert">Choose the date of the first weekly journey.</div>'; return; }
+      saveWeekly(Object.assign(cur, { enabled: f.get('enabled') === '1', firstDate: f.get('first_date'), firstOrigin: f.get('first_origin') === 'Maidstone' ? 'Maidstone' : 'Malaga',
+        weeksAhead: Math.max(1, Math.min(104, parseInt(f.get('weeks_ahead'), 10) || 52)) }));
+      const added = weeklyTopUp(TRIPS);
+      saveTrips();
+      go(`/admin/schedule?added=${added.length}`);
+    });
     document.getElementById('add-trip').addEventListener('submit', (e) => {
       e.preventDefault();
       const f = new FormData(e.target), start = f.get('start'), south = f.get('route') === 'south';
       if (!ISO.test(start || '')) { document.getElementById('sched-err').innerHTML = '<div class="alert">Choose the first day.</div>'; return; }
-      let code = `${south ? 'MAL-MAI' : 'MAI-MAL'}-${start}`;
-      for (let n = 2; tripBy(code); n++) code = `${south ? 'MAL-MAI' : 'MAI-MAL'}-${start}-${n}`;
-      const days = JSON.parse(JSON.stringify(south ? SOUTH_DAYS : NORTH_DAYS));
-      TRIPS.push({ code, origin: days[0].stops[0].location, destination: days[days.length - 1].stops.slice(-1)[0].location, date: start, status: f.get('status') === 'closed' ? 'closed' : 'open', days });
+      const code = addWeekTrip(TRIPS, south ? 'Malaga' : 'Maidstone', start, f.get('status') === 'closed' ? 'closed' : 'open');
       saveTrips();
       go(`/admin/schedule/${code}?added=1`);
     });
@@ -966,6 +1026,7 @@
         <p><button type="button" class="btn btn-light btn-small" id="add-stop">+ Add a stop</button></p>
         <div class="grid2"><label>Move the whole trip so it starts on <small>optional: keeps every time and the gaps between days</small><input type="date" name="move_to"></label>
           <label>Status<select name="status">${[['open', 'Open for booking'], ['closed', 'Closed (not bookable)'], ['cancelled', 'Cancelled']].map(([v, l]) => `<option value="${v}" ${status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <label class="check"><input type="checkbox" name="apply_later" value="1"> <span>Also use these stops and times for every later week from ${esc(t.origin)} that has no bookings yet (each keeps its own date)</span></label>
         <button class="btn" type="submit">Save schedule</button></form>`);
     const body = document.getElementById('sched-rows'), form = document.getElementById('sched-form');
     document.getElementById('add-stop').addEventListener('click', () => {
@@ -991,8 +1052,14 @@
         const broken = liveBookings(code).filter((b) => { const i = pts.indexOf(b.from), j = pts.lastIndexOf(b.to); return i < 0 || j <= i; });
         if (broken.length) throw new Error(`These bookings join or leave at a stop this change removes or reorders: ${broken.map((b) => `${b.ref} (${b.from} to ${b.to})`).join(', ')}. Cancel them first.`);
         Object.assign(t, sch, { status: form.status.value });
+        let later = '';
+        if (form.apply_later.checked) {
+          const upd = TRIPS.filter((x) => x !== t && x.origin === t.origin && x.date > t.date && x.status !== 'cancelled' && !liveBookings(x.code).length);
+          upd.forEach((x) => { x.days = JSON.parse(JSON.stringify(t.days)); x.destination = t.destination; });
+          later = ` ${upd.length} later week${upd.length === 1 ? '' : 's'} updated to match.`;
+        }
         saveTrips();
-        viewAdminTrip(code, {}, { notice: 'Schedule saved. The booking calendar now uses these dates and times.' });
+        viewAdminTrip(code, {}, { notice: `Schedule saved.${later} The booking calendar now uses these dates and times.` });
       } catch (err) {
         viewAdminTrip(code, {}, { rows: kept, error: err.message });
       }
