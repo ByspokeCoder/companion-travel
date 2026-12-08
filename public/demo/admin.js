@@ -1,0 +1,339 @@
+// Demo admin console for the GitHub Pages site: the same screens as the real
+// console (routes/adminConsole.js, routes/admin.js, enquiries-docs/) but working on
+// this browser's demo data (localStorage, see demo.js). Load before demo.js.
+// The Schedule screen lives in demo.js (viewAdminSchedule); this file has the rest.
+(function () {
+  'use strict';
+  const D = () => window.CTDemo;
+  const NAV = [['', 'Dashboard'], ['bookings', 'Bookings'], ['schedule', 'Schedule'], ['documents', 'Documents'], ['enquiries', 'Enquiries'], ['refunds', 'Refunds']];
+  const NO_PROVIDER = 'No payment provider is connected yet, so recording a refund here does not send any money. Pay it back yourself (bank transfer or card terminal), then mark it as refunded.';
+  const BOOKING_LABEL = { reserved: 'awaiting payment', deposit_paid: 'deposit paid', paid: 'paid', cancelled: 'cancelled' };
+  const REFUND_LABEL = { to_pay: 'To pay', refunded: 'Refunded', withdrawn: 'Withdrawn' };
+  const ENQ_LABEL = { new: 'New', in_progress: 'In progress', closed: 'Closed' };
+  const DOC_LABEL = { pending: 'Pending review', approved: 'Approved', rejected: 'Rejected' };
+  const badge = (cls, label) => `<span class="badge badge-${cls}">${D().esc(label)}</span>`;
+  const bBadge = (b) => badge(b.status, BOOKING_LABEL[b.status]);
+  const fmtWhen = (iso) => iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  const tripDate = (b) => D().fmtDate(D().tripBy(b.trip).date);
+  const paidCents = (b) => b.paidAt || (b.status === 'paid') ? b.total : b.depositPaidAt || b.status === 'deposit_paid' ? (b.deposit || 0) : 0;
+  const committed = (b) => (b.refunds || []).filter((r) => r.status !== 'withdrawn').reduce((s, r) => s + r.amount, 0);
+  const overdue = (b) => b.status === 'deposit_paid' && b.balanceDue && new Date(`${b.balanceDue}T17:00:00`) < new Date();
+  const allDocs = () => [].concat.apply([], D().db.bookings.map((b) => (b.docs || []).map((d) => ({ d, b }))));
+
+  // ---------- Sample data, added the first time the console opens ----------
+  function seed() {
+    const db = D().db;
+    if (db.samples) return;
+    const now = Date.now(), ago = (h) => new Date(now - h * 3600e3).toISOString();
+    const mk = (trip, from, to, name, email, pax, status, created) => {
+      const t = D().tripBy(trip), pts = D().points(t), last = pts.length - 1;
+      const stops = pts.findIndex((p) => p.location === to) - pts.findIndex((p) => p.location === from);
+      const f = D().faresFor(stops, last);
+      let id = 0;
+      pax.forEach((p) => p.pets.forEach((pet) => { pet.id = ++id; }));
+      const b = { ref: D().newRef(), trip, from, to, stops, journey: stops === last ? 'full' : 'part', name, email, phone: '+44 7700900123', account: null, sample: true,
+        passengers: pax, total: pax.reduce((s, p) => s + D().passengerFare(f, p.pets), 0), status: 'reserved', mode: 'pay_now', created: ago(created), docs: [] };
+      if (status === 'deposit_paid') { b.mode = 'deposit'; b.deposit = D().depositFor(b.total); b.balanceDue = D().addDays(t.date, -5); b.depositPaidAt = ago(created - 1); }
+      if (status === 'paid') b.paidAt = ago(created - 1);
+      if (status === 'reserved') b.holdUntil = new Date(now + 40 * 3600e3).toISOString();
+      b.status = status;
+      db.bookings.push(b);
+      return b;
+    };
+    const pet = (name, size, kennel, kennelSize, species) => ({ name, species: species || 'dog', size, kennel, kennelSize, breed: '' });
+    const a = mk('MAL-MAI-2027-06-01', 'Malaga', 'Maidstone', 'Helen Carter', 'helen@example.com',
+      [{ name: 'Helen Carter', seat: '1A', pets: [pet('Bramble', 'large', 'Bay 1', 'large')] }, { name: 'Tom Carter', seat: '1B', pets: [pet('Misty', 'small', 'Bay 10', 'small', 'cat')] }], 'paid', 70);
+    const b = mk('MAL-MAI-2027-06-01', 'Valencia', 'Maidstone', 'Javier Ruiz', 'javier@example.com',
+      [{ name: 'Javier Ruiz', seat: '2C', pets: [pet('Coco', 'medium', 'Bay 16', 'medium')] }], 'deposit_paid', 30);
+    mk('MAL-MAI-2027-06-01', 'Malaga', 'Barcelona', 'Anna Schmidt', 'anna@example.com', [{ name: 'Anna Schmidt', seat: '5A', pets: [] }], 'paid', 50);
+    mk('MAL-MAI-2027-06-01', 'Murcia', 'Perpignan', 'Owen Davies', 'owen@example.com', [{ name: 'Owen Davies', seat: '7C', pets: [] }], 'reserved', 6);
+    mk('MAI-MAL-2027-06-08', 'Maidstone', 'Malaga', 'Priya Shah', 'priya@example.com',
+      [{ name: 'Priya Shah', seat: '3A', pets: [pet('Rolo', 'large', 'Bay 2', 'large')] }, { name: 'Dev Shah', seat: '3B', pets: [] }], 'paid', 20);
+    mk('MAI-MAL-2027-06-08', 'Maidstone', 'Valencia', 'Grace Lee', 'grace@example.com', [{ name: 'Grace Lee', seat: '8C', pets: [pet('Pepper', 'medium', 'Bay 17', 'medium')] }], 'deposit_paid', 10);
+    // Some documents waiting for review.
+    [[a, 3], [b, 2]].forEach(([bk, n]) => {
+      const items = [].concat.apply([], D().docStatus(bk).lists.map((l) => l.items)).slice(0, n);
+      items.forEach((i, k) => bk.docs.push({ id: now + Math.random(), req: i.key, type: i.type, pet: i.pet, file: `${i.type.replace(/_/g, '-')}-${k + 1}.pdf`, status: 'pending', uploaded: ago(5 + k) }));
+    });
+    db.enquiries = [
+      { id: 1, name: 'Maria Lopez', email: 'maria@example.com', topic: 'Booking a seat and pet bay', message: 'Can my two cats share one bay, or do they need a bay each?', status: 'new', created: ago(3), note: '' },
+      { id: 2, name: 'Peter Hughes', email: 'peter@example.com', topic: 'Pet documents', message: 'My dog has an EU pet passport issued in Spain. Is that enough to travel into the UK?', status: 'new', created: ago(26), note: '' },
+      { id: 3, name: 'Sofia Rossi', email: 'sofia@example.com', topic: 'Group or private hire', message: 'We are a group of 8 with 5 pets travelling in September. Can we book the whole lower deck?', status: 'in_progress', created: ago(80), note: 'Sent group rates' },
+    ];
+    db.samples = true;
+    D().save();
+  }
+
+  // ---------- Layout ----------
+  function shell(active, title, body) {
+    D().page(`${title} · Admin`, `<div class="dadm">
+      <div class="dadm-head"><a class="dadm-brand" href="#/admin">Companion Travel <span>Admin</span></a>
+        <a class="dadm-exit" href="#/book">Back to booking</a></div>
+      <nav class="dadm-nav" aria-label="Admin">${NAV.map(([k, l]) => `<a href="#/admin${k ? '/' + k : ''}"${k === active ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
+      <p class="dadm-demo">Demo admin console with sample bookings, saved only in this browser. The real console needs the admin password. <button type="button" class="dadm-link" id="dadm-reset">Reset demo data</button></p>
+      ${body}</div>`);
+    const nav = document.querySelector('.dadm-nav [aria-current]');
+    if (nav && nav.scrollIntoView && window.innerWidth < 600) nav.scrollIntoView({ block: 'nearest', inline: 'center' });
+    document.getElementById('dadm-reset').addEventListener('click', () => {
+      if (!window.confirm('Remove the sample data and any bookings made in this demo?')) return;
+      try { localStorage.removeItem('ct_demo_v1'); } catch (e) { /* ignore */ }
+      location.hash = '#/admin'; location.reload();
+    });
+  }
+  const on = (sel, ev, fn) => document.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, fn));
+
+  // ---------- Dashboard ----------
+  function viewDashboard() {
+    const db = D().db, bk = db.bookings;
+    const docsPending = allDocs().filter((x) => x.d.status === 'pending');
+    const enqNew = (db.enquiries || []).filter((e) => e.status === 'new');
+    const refundsToPay = [].concat.apply([], bk.map((b) => (b.refunds || []).filter((r) => r.status === 'to_pay')));
+    const refunded = [].concat.apply([], bk.map((b) => (b.refunds || []).filter((r) => r.status === 'refunded'))).reduce((s, r) => s + r.amount, 0);
+    const late = bk.filter(overdue);
+    const unpaid = bk.filter((b) => b.status === 'reserved');
+    const taken = bk.reduce((s, b) => s + paidCents(b), 0) - refunded;
+    const owed = bk.reduce((s, b) => s + (b.status === 'reserved' ? b.total : b.status === 'deposit_paid' ? b.total - b.deposit : 0), 0);
+    const m = D().money;
+    const tile = (href, label, n, sub, attn) => `<a class="adm-tile ${attn && n ? 'attn' : ''}" href="${href}"><span>${label}</span><strong>${n}</strong><small>${sub}</small></a>`;
+    const recent = bk.slice().sort((a, b) => (b.created || '').localeCompare(a.created || '')).slice(0, 6);
+    shell('', 'Dashboard', `<h1>Dashboard</h1>
+      <div class="adm-tiles">
+        ${tile('#/admin/documents', 'Documents to review', docsPending.length, 'pet documents waiting', true)}
+        ${tile('#/admin/enquiries', 'New enquiries', enqNew.length, 'not answered yet', true)}
+        ${tile('#/admin/refunds', 'Refunds to pay', refundsToPay.length, refundsToPay.length ? m(refundsToPay.reduce((s, r) => s + r.amount, 0)) : 'none outstanding', true)}
+        ${tile('#/admin/bookings?status=overdue', 'Overdue balances', late.length, 'deposit paid, balance late', true)}
+        ${tile('#/admin/bookings?status=reserved', 'Awaiting payment', unpaid.length, 'seats held 48 hours')}
+        ${tile('#/admin/bookings', 'Payments taken', m(taken), `${m(owed)} still to come`)}
+      </div>
+      <div class="adm-grid">
+        <section class="card"><h2>Next departures</h2><ul class="adm-list">${D().trips().map((t) => {
+          const tk = D().takenFor(t.code), sold = tk.seats.size, total = D().seats.length;
+          return `<li><div><a href="#/admin/schedule/${t.code}"><strong>${D().fmtDate(t.date)}</strong>, ${t.days[0].stops[0].time}</a><br><small>${D().esc(t.origin)} → ${D().esc(t.destination)}</small>
+            <div class="adm-bar"><i style="width:${Math.round(100 * sold / total)}%"></i></div></div>
+            <div style="text-align:right"><strong>${sold}/${total}</strong> seats<br><small>${tk.kennels.size}/${D().kennels.length} pet bays</small></div></li>`; }).join('')}</ul>
+          <p><a href="#/admin/schedule">Open the schedule →</a></p></section>
+        <section class="card"><h2>Latest bookings</h2><ul class="adm-list">${recent.map((b) => `<li><div><a href="#/admin/booking/${b.ref}">${b.ref}</a> ${D().esc(b.name)}<br><small>${tripDate(b)} · ${D().esc(b.from)} → ${D().esc(b.to)}</small></div>
+            <div style="text-align:right">${m(b.total)}<br>${bBadge(b)}</div></li>`).join('') || '<li>No bookings yet.</li>'}</ul>
+          <form class="inline" id="dash-find"><label style="flex:1">Find a booking<input name="q" placeholder="Reference, name, email or pet"></label><button class="btn" type="submit">Search</button></form></section>
+        <section class="card"><h2>Documents waiting</h2>${docsPending.length ? `<ul class="adm-list">${docsPending.slice(0, 4).map(({ d, b }) => `<li><div><a href="#/admin/booking/${b.ref}">${D().esc(typeLabel(d.type))}</a><br><small>${b.ref} · ${D().esc(petName(b, d.pet))}</small></div></li>`).join('')}</ul>` : '<p>Nothing waiting for review.</p>'}
+          <p><a href="#/admin/documents">Review documents →</a></p></section>
+        <section class="card"><h2>New enquiries</h2>${enqNew.length ? `<ul class="adm-list">${enqNew.slice(0, 4).map((e) => `<li><div>${D().esc(e.name)}<br><small>${D().esc(e.topic)}</small></div><small>${fmtWhen(e.created)}</small></li>`).join('')}</ul>` : '<p>No new enquiries.</p>'}
+          <p><a href="#/admin/enquiries">Handle enquiries →</a></p></section>
+      </div>`);
+    document.getElementById('dash-find').addEventListener('submit', (e) => { e.preventDefault(); D().go(`/admin/bookings?q=${encodeURIComponent(new FormData(e.target).get('q'))}`); });
+  }
+  const typeLabel = (t) => { const s = String(t || '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+  const petName = (b, id) => { const p = D().allPets(b).find((x) => x.id === id); return p ? p.name : 'all pets'; };
+
+  // ---------- Bookings ----------
+  function viewBookings(q) {
+    const term = String(q.q || '').trim().toLowerCase(), status = q.status || '', trip = q.trip || '';
+    const rows = D().db.bookings.filter((b) => {
+      if (trip && b.trip !== trip) return false;
+      if (status === 'overdue' ? !overdue(b) : status && b.status !== status) return false;
+      if (!term) return true;
+      const hay = [b.ref, b.name, b.email, b.phone].concat(b.passengers.map((p) => p.name), D().allPets(b).map((p) => p.name)).join(' ').toLowerCase();
+      return hay.includes(term);
+    }).sort((a, b) => (b.created || '').localeCompare(a.created || ''));
+    const opt = (v, l, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
+    shell('bookings', 'Bookings', `<h1>Bookings</h1>
+      <form class="filters card" id="bk-filter">
+        <label>Search<input name="q" value="${D().esc(q.q || '')}" placeholder="Reference, name, email, phone or pet"></label>
+        <label>Departure<select name="trip">${opt('', 'All departures', trip)}${D().trips().map((t) => opt(t.code, `${D().fmtDate(t.date)} ${D().esc(t.origin)} → ${D().esc(t.destination)}`, trip)).join('')}</select></label>
+        <label>Status<select name="status">${[['', 'Any'], ['reserved', 'Awaiting payment'], ['deposit_paid', 'Deposit paid'], ['overdue', 'Balance overdue'], ['paid', 'Paid'], ['cancelled', 'Cancelled']].map(([v, l]) => opt(v, l, status)).join('')}</select></label>
+        <button class="btn" type="submit">Search</button></form>
+      <p class="hint">${rows.length} booking${rows.length === 1 ? '' : 's'}. Open a booking to cancel it, take a payment or record a refund.</p>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Ref</th><th>Departure</th><th>Lead booker</th><th>Seats</th><th>Pets</th><th>Total</th><th>Status</th></tr></thead><tbody>
+      ${rows.length ? rows.map((b) => `<tr><td data-label="Ref"><a href="#/admin/booking/${b.ref}"><strong>${b.ref}</strong></a></td>
+        <td data-label="Departure">${tripDate(b)}<br><small>${D().esc(b.from)} → ${D().esc(b.to)}</small></td>
+        <td data-label="Lead booker">${D().esc(b.name)}<br><small>${D().esc(b.email)}</small></td>
+        <td data-label="Seats">${b.passengers.map((p) => p.seat).join(' ')}</td><td data-label="Pets">${D().allPets(b).length}</td>
+        <td data-label="Total">${D().money(b.total)}</td><td data-label="Status">${bBadge(b)}${overdue(b) ? ' <strong>overdue</strong>' : ''}</td></tr>`).join('') : '<tr><td colspan="7">No bookings match.</td></tr>'}
+      </tbody></table></div>`);
+    document.getElementById('bk-filter').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const p = new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v));
+      D().go(`/admin/bookings${p.toString() ? '?' + p : ''}`);
+    });
+  }
+
+  // ---------- One booking ----------
+  function suggestion(b) {
+    const paid = paidCents(b), already = committed(b), left = Math.max(0, paid - already);
+    const start = D().legStart(D().tripBy(b.trip), b.from);
+    const days = Math.floor((start - new Date()) / 86400e3);
+    const inTime = days >= D().REFUND_DAYS;
+    const keep = inTime ? 0 : Math.min(paid, b.deposit || D().depositFor(b.total));
+    const cents = Math.max(0, Math.min(left, paid - keep - already));
+    const why = !paid ? 'Nothing has been paid on this booking, so there is nothing to refund.'
+      : inTime ? `The journey is ${days} days away, so the deposit is still refundable (${D().REFUND_DAYS} days or more before departure): the suggestion is everything paid.`
+        : `The journey is ${Math.max(0, days)} days away, past the ${D().REFUND_DAYS}-day deposit refund deadline, so the suggestion keeps the ${D().DEPOSIT_PERCENT}% deposit (${D().money(keep)}).`;
+    return { paid, already, left, cents, why };
+  }
+
+  function viewBooking(ref, notice) {
+    const db = D().db, b = db.bookings.find((x) => x.ref === String(ref || '').toUpperCase());
+    if (!b) return shell('bookings', 'Not found', '<h1>Booking not found</h1><p><a href="#/admin/bookings">← All bookings</a></p>');
+    const t = D().tripBy(b.trip), m = D().money, esc = D().esc, st = D().docStatus(b), s = suggestion(b);
+    const pts = D().points(t), from = pts.find((p) => p.location === b.from) || pts[0];
+    const docs = b.docs || [];
+    shell('bookings', `Booking ${b.ref}`, `<p><a href="#/admin/bookings">← All bookings</a></p>
+      <h1>${b.ref} ${bBadge(b)}</h1>
+      ${notice ? `<div class="alert alert-ok" role="status">${esc(notice)}</div>` : ''}
+      <div class="grid2">
+        <div class="card"><h2>Customer</h2><p>${esc(b.name)}<br><a href="mailto:${esc(b.email)}">${esc(b.email)}</a>${b.phone ? `<br>${esc(b.phone)}` : ''}</p>
+          <p><small>Booked ${fmtWhen(b.created)} · ${b.mode === 'deposit' ? `${D().DEPOSIT_PERCENT}% deposit, balance later` : 'Pay in full now'}</small></p>
+          ${b.deposit ? `<p>Deposit ${m(b.deposit)}${b.depositPaidAt || b.status === 'paid' ? ' paid' : ' not paid yet'}. Balance ${m(b.total - b.deposit)} due by 5pm UK time on ${D().fmtDate(b.balanceDue)}${overdue(b) ? ' <strong>(overdue)</strong>' : ''}.</p>` : ''}
+          ${b.paidAt ? `<p>Paid ${fmtWhen(b.paidAt)}</p>` : ''}
+          ${b.cancelledAt ? `<p>Cancelled ${fmtWhen(b.cancelledAt)}${b.cancelReason ? `: ${esc(b.cancelReason)}` : ''}</p>` : ''}</div>
+        <div class="card"><h2>Journey</h2><p>${esc(b.from)} → ${esc(b.to)}<br>${D().dayDate(t, from.day)}, ${from.time}</p>
+          <p><small>${esc(t.origin)} to ${esc(t.destination)} coach, ${D().fmtDate(t.date)}</small></p><p class="total">${m(b.total)}</p></div>
+      </div>
+      <div class="card"><h2>Passengers</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Name</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
+        ${b.passengers.map((p) => `<tr><td data-label="Name">${esc(p.name)}</td><td data-label="Seat">${p.seat}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</td>
+          <td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)} (${esc(d.species || 'pet')}): <strong>${d.kennel}</strong> ${d.kennelSize || ''}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</div>`).join('') : '-'}</td></tr>`).join('')}
+      </tbody></table></div></div>
+      ${st.lists.length ? `<div class="card"><h2>Pet documents</h2>
+        ${st.ok ? '<p>All documents are approved.</p>' : `<p>Boarding passes are issued once every document is approved. Still outstanding: ${[].concat.apply([], st.lists.map((l) => l.items.filter((i) => i.status !== 'approved').map((i) => `${esc(l.pet.name)}: ${esc(i.label)} (${D().docLabel[i.status].toLowerCase()})`))).join('; ')}.</p>`}
+        ${docs.length ? `<ul class="adm-list">${docs.map((d) => docRow(b, d)).join('')}</ul>` : '<p class="hint">Nothing uploaded yet.</p>'}</div>` : ''}
+      <div class="card actions">
+        ${b.status === 'reserved' || b.status === 'deposit_paid' ? `${b.status === 'reserved' && b.mode === 'deposit' ? '<button class="btn btn-light" id="pay-dep">Mark deposit paid</button>' : ''}<button class="btn" id="pay-full">Mark as paid in full</button>` : ''}
+        ${b.status !== 'cancelled' ? `<form class="inline" id="cancel"><label>Reason<input name="reason" placeholder="optional"></label><button class="btn btn-danger" type="submit">Cancel booking and release seats and pet bays</button></form>` : '<p>This booking is cancelled. Its seats and pet bays are back on sale.</p>'}
+      </div>
+      ${s.paid || (b.refunds || []).length ? `<div class="card" id="refunds"><h2>Refunds</h2>
+        <p>Paid so far ${m(s.paid)}${s.already ? ` · refunds recorded ${m(s.already)}` : ''} · left to refund ${m(s.left)}</p>
+        ${(b.refunds || []).length ? `<ul class="adm-list">${b.refunds.map((r) => refundRow(b, r)).join('')}</ul>` : ''}
+        ${s.left > 0 ? `<form class="inline" id="refund"><label>Amount (€)<input name="amount" type="number" step="0.01" min="0.01" max="${(s.left / 100).toFixed(2)}" value="${(s.cents / 100).toFixed(2)}" required></label>
+          <label>Reason<input name="reason" value="${b.status === 'cancelled' ? 'Booking cancelled' : ''}" placeholder="e.g. booking cancelled"></label><button class="btn" type="submit">Record refund</button></form>
+          <p class="hint">${s.why}</p>` : ''}
+        <p class="adm-note">${NO_PROVIDER}</p></div>` : ''}`);
+    const save = (msg) => { D().save(); viewBooking(b.ref, msg); };
+    const pd = document.getElementById('pay-dep');
+    if (pd) pd.addEventListener('click', () => { b.status = 'deposit_paid'; b.depositPaidAt = new Date().toISOString(); b.holdUntil = null; save('Deposit marked as paid.'); });
+    const pf = document.getElementById('pay-full');
+    if (pf) pf.addEventListener('click', () => { b.status = 'paid'; b.paidAt = new Date().toISOString(); b.holdUntil = null; save('Marked as paid in full.'); });
+    const cf = document.getElementById('cancel');
+    if (cf) cf.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!window.confirm(`Cancel ${b.ref}? Its seats and pet bays go back on sale straight away.`)) return;
+      b.status = 'cancelled'; b.cancelledAt = new Date().toISOString(); b.cancelReason = new FormData(cf).get('reason') || 'Cancelled by Companion Travel';
+      save(`Cancelled. Seats ${b.passengers.map((p) => p.seat).join(', ')}${D().allPets(b).length ? ` and ${D().allPets(b).map((p) => p.kennel).join(', ')}` : ''} are back on sale.`);
+    });
+    const rf = document.getElementById('refund');
+    if (rf) rf.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(rf), cents = Math.round(parseFloat(f.get('amount')) * 100);
+      if (!(cents > 0) || cents > s.left) return viewBooking(b.ref, `Please enter an amount between €0.01 and ${m(s.left)}.`);
+      (b.refunds = b.refunds || []).push({ id: Date.now(), amount: cents, reason: String(f.get('reason') || '').trim(), status: 'to_pay', created: new Date().toISOString() });
+      save(`Refund of ${m(cents)} recorded. Pay it back to the customer, then mark it as refunded.`);
+    });
+    wireRefunds(() => viewBooking(b.ref));
+    wireDocs(() => viewBooking(b.ref));
+  }
+
+  function docRow(b, d) {
+    const esc = D().esc;
+    return `<li><div><strong>${esc(typeLabel(d.type))}</strong> · ${esc(petName(b, d.pet))}<br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small>${d.note ? `<br><small>Note: ${esc(d.note)}</small>` : ''}</div>
+      <div class="dadm-doc">${badge(d.status, DOC_LABEL[d.status] || d.status)}${d.status === 'pending' ? `
+        <button class="btn btn-small" data-doc="${d.id}" data-ref="${b.ref}" data-act="approved">Approve</button>
+        <button class="btn btn-small btn-light" data-doc="${d.id}" data-ref="${b.ref}" data-act="rejected">Reject</button>` : ''}</div></li>`;
+  }
+  function wireDocs(after) {
+    on('[data-doc]', 'click', (e) => {
+      const el = e.currentTarget, b = D().db.bookings.find((x) => x.ref === el.dataset.ref);
+      const d = b && b.docs.find((x) => String(x.id) === el.dataset.doc);
+      if (!d) return;
+      if (el.dataset.act === 'rejected') {
+        const note = window.prompt('Note to the customer: why is this document rejected?');
+        if (!note) return;
+        d.note = note;
+      }
+      d.status = el.dataset.act; D().save(); after();
+    });
+  }
+
+  function refundRow(b, r) {
+    return `<li><div><strong>${D().money(r.amount)}</strong> ${D().esc(r.reason || '')}<br><small>recorded ${fmtWhen(r.created)}${r.note ? ` · ${D().esc(r.note)}` : ''}</small></div>
+      <div class="dadm-doc">${badge(r.status, REFUND_LABEL[r.status])}${r.status === 'to_pay'
+        ? `<button class="btn btn-small" data-refund="${r.id}" data-ref="${b.ref}" data-act="refunded">Mark refunded</button><button class="btn btn-small btn-light" data-refund="${r.id}" data-ref="${b.ref}" data-act="withdrawn">Withdraw</button>`
+        : `<button class="btn btn-small btn-light" data-refund="${r.id}" data-ref="${b.ref}" data-act="to_pay">Undo</button>`}</div></li>`;
+  }
+  function wireRefunds(after) {
+    on('[data-refund]', 'click', (e) => {
+      const el = e.currentTarget, b = D().db.bookings.find((x) => x.ref === el.dataset.ref);
+      const r = b && (b.refunds || []).find((x) => String(x.id) === el.dataset.refund);
+      if (!r) return;
+      if (el.dataset.act === 'refunded') {
+        const note = window.prompt('How was it paid back? (e.g. bank transfer 3 May)', '');
+        if (note === null) return;
+        r.note = note;
+      }
+      r.status = el.dataset.act; r.processed = el.dataset.act === 'to_pay' ? null : new Date().toISOString();
+      D().save(); after();
+    });
+  }
+
+  // ---------- Documents ----------
+  function viewDocuments(q) {
+    const status = ['pending', 'approved', 'rejected', 'all'].includes(q.status) ? q.status : 'pending';
+    const rows = allDocs().filter((x) => status === 'all' || x.d.status === status);
+    shell('documents', 'Documents', `<h1>Pet documents</h1>
+      <nav class="dadm-tabs">${['pending', 'approved', 'rejected', 'all'].map((s) => `<a href="#/admin/documents?status=${s}"${s === status ? ' aria-current="page"' : ''}>${s[0].toUpperCase() + s.slice(1)}</a>`).join('')}</nav>
+      <div class="card">${rows.length ? `<ul class="adm-list">${rows.map(({ d, b }) => docRow(b, d).replace('</strong> ·', `</strong> · <a href="#/admin/booking/${b.ref}">${b.ref}</a> ·`)).join('')}</ul>` : '<p>Nothing here.</p>'}
+      <p class="hint">In the real console you open each file to check it before approving. Here the uploads are only file names.</p></div>`);
+    wireDocs(() => viewDocuments(q));
+  }
+
+  // ---------- Enquiries ----------
+  function viewEnquiries(q) {
+    const status = ['new', 'in_progress', 'closed', 'all'].includes(q.status) ? q.status : 'new';
+    const list = (D().db.enquiries || []).filter((e) => status === 'all' || e.status === status);
+    const esc = D().esc;
+    shell('enquiries', 'Enquiries', `<h1>Enquiries</h1>
+      <nav class="dadm-tabs">${['new', 'in_progress', 'closed', 'all'].map((s) => `<a href="#/admin/enquiries?status=${s}"${s === status ? ' aria-current="page"' : ''}>${ENQ_LABEL[s] || 'All'}</a>`).join('')}</nav>
+      ${list.length ? list.map((e) => `<article class="card"><h3>${esc(e.name)} · ${esc(e.topic)} ${badge(e.status === 'new' ? 'new' : e.status === 'closed' ? 'closed' : 'pending', ENQ_LABEL[e.status])}</h3>
+        <p class="hint">${fmtWhen(e.created)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a></p><p>${esc(e.message)}</p>
+        <form class="inline" data-enq="${e.id}"><label>Status<select name="status">${Object.entries(ENQ_LABEL).map(([k, l]) => `<option value="${k}"${k === e.status ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label style="flex:1">Private note<input name="note" value="${esc(e.note)}" maxlength="1000"></label><button class="btn" type="submit">Save</button></form></article>`).join('') : '<div class="card"><p>Nothing here.</p></div>'}`);
+    on('form[data-enq]', 'submit', (ev) => {
+      ev.preventDefault();
+      const f = ev.currentTarget, e = D().db.enquiries.find((x) => String(x.id) === f.dataset.enq), d = new FormData(f);
+      e.status = d.get('status'); e.note = d.get('note'); D().save(); viewEnquiries(q);
+    });
+  }
+
+  // ---------- Refunds ----------
+  function viewRefunds(q) {
+    const status = ['to_pay', 'refunded', 'withdrawn'].includes(q.status) ? q.status : '';
+    const all = [].concat.apply([], D().db.bookings.map((b) => (b.refunds || []).map((r) => ({ r, b }))));
+    const rows = all.filter((x) => !status || x.r.status === status).sort((a, b) => (a.r.status !== 'to_pay') - (b.r.status !== 'to_pay') || b.r.created.localeCompare(a.r.created));
+    const sum = (s) => all.filter((x) => x.r.status === s).reduce((n, x) => n + x.r.amount, 0);
+    shell('refunds', 'Refunds', `<h1>Refunds</h1>
+      <p class="adm-note">${NO_PROVIDER} To start a refund, open the booking and use "Record refund". The ${D().DEPOSIT_PERCENT}% deposit is refundable if the booking is cancelled ${D().REFUND_DAYS} or more days before the journey.</p>
+      <div class="adm-tiles" style="margin-top:16px"><a class="adm-tile ${sum('to_pay') ? 'attn' : ''}" href="#/admin/refunds?status=to_pay"><span>To pay</span><strong>${D().money(sum('to_pay'))}</strong></a>
+        <a class="adm-tile" href="#/admin/refunds?status=refunded"><span>Refunded so far</span><strong>${D().money(sum('refunded'))}</strong></a></div>
+      <nav class="dadm-tabs">${[['', 'All'], ['to_pay', 'To pay'], ['refunded', 'Refunded'], ['withdrawn', 'Withdrawn']].map(([s, l]) => `<a href="#/admin/refunds${s ? '?status=' + s : ''}"${s === status ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
+      <div class="card">${rows.length ? `<ul class="adm-list">${rows.map(({ r, b }) => refundRow(b, r).replace('<br><small>recorded', `<br><small><a href="#/admin/booking/${b.ref}">${b.ref}</a> · ${D().esc(b.name)} · recorded`)).join('')}</ul>`
+        : '<p>No refunds here. Try it: open a paid booking, cancel it, then record the refund.</p>'}</div>`);
+    wireRefunds(() => viewRefunds(q));
+  }
+
+  // ---------- Schedule (only until demo.js has its own schedule screen) ----------
+  function viewScheduleFallback() {
+    shell('schedule', 'Schedule', `<h1>Schedule</h1><div class="card"><ul class="adm-list">${D().trips().map((t) => `<li><div><strong>${D().fmtDate(t.date)}</strong> ${D().esc(t.origin)} → ${D().esc(t.destination)}<br><small>${D().points(t).map((p) => D().esc(p.location)).join(' · ')}</small></div></li>`).join('')}</ul>
+      <p class="hint">Editing the schedule is coming to this demo shortly.</p></div>`);
+  }
+
+  window.CTDemoAdmin = function (parts, q) {
+    seed();
+    switch (parts[0]) {
+      case 'bookings': return viewBookings(q);
+      case 'booking': return viewBooking(parts[1]);
+      case 'documents': return viewDocuments(q);
+      case 'enquiries': return viewEnquiries(q);
+      case 'refunds': return viewRefunds(q);
+      case 'schedule': return viewScheduleFallback();
+      default: return viewDashboard();
+    }
+  };
+})();

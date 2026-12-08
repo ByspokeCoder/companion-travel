@@ -35,3 +35,19 @@
   body { background: #fff; }
   .pass { border: 1px solid #999; }
 }
+/* Demo admin console (admin.js): the console header inside the page. */
+.dadm-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #123F3A; color: #fff; border-radius: 14px 14px 0 0; padding: 12px 16px 4px; }
+.dadm-brand { color: #fff; font: 700 1.15rem Fraunces, Georgia, serif; text-decoration: none; }
+.dadm-brand span { font: 600 .7rem Inter, sans-serif; text-transform: uppercase; letter-spacing: .08em; background: #E8A33D; color: #123F3A; padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
+.dadm-exit { color: #fff; opacity: .85; font-size: .9rem; white-space: nowrap; }
+.dadm-nav { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; background: #123F3A; border-radius: 0 0 14px 14px; padding: 0 8px; margin-bottom: 12px; }
+.dadm-nav::-webkit-scrollbar { display: none; }
+.dadm-nav a { flex: none; color: #fff; opacity: .8; text-decoration: none; padding: 10px 12px 12px; border-bottom: 3px solid transparent; font-weight: 500; }
+.dadm-nav a[aria-current] { opacity: 1; border-bottom-color: #E8A33D; }
+.dadm-demo { font-size: .85rem; color: var(--bk-muted); margin: 0 0 8px; }
+.dadm-link { background: none; border: 0; padding: 0; color: var(--bk-ink-2); text-decoration: underline; font: inherit; cursor: pointer; }
+.dadm-doc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.dadm-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.dadm-tabs a { padding: 6px 14px; border: 1px solid var(--bk-line); border-radius: 999px; background: #fff; text-decoration: none; color: var(--bk-ink); }
+.dadm-tabs a[aria-current] { background: var(--bk-ink); color: #fff; border-color: var(--bk-ink); }
+@media (max-width: 600px) { .adm-list li { flex-wrap: wrap; } .dadm-doc { justify-content: flex-start; } }

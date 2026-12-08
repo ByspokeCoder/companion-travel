@@ -200,7 +200,8 @@
   const owns = (b) => myBookings().includes(b);
   const bookingBy = (ref) => db.bookings.find((b) => b.ref === String(ref || '').toUpperCase());
   function takenFor(code) {
-    const pre = PRESOLD[code] || { seats: [], kennels: [] };
+    // Once the demo admin console has added its sample bookings, they stand in for these pre-sold seats.
+    const pre = (!db.samples && PRESOLD[code]) || { seats: [], kennels: [] };
     const live = db.bookings.filter((b) => b.trip === code && b.status !== 'cancelled');
     return {
       seats: new Set(pre.seats.concat([].concat.apply([], live.map((b) => b.passengers.map((p) => p.seat))))),
@@ -834,9 +835,19 @@
       case 'register': return viewRegister(q);
       case 'booking': return viewBooking(parts[1]);
       case 'pass': return viewPass(parts[1]);
+      case 'admin': // Demo admin console (admin.js); its Schedule screen lives in this file.
+        if (parts[1] === 'schedule' && typeof viewAdminSchedule === 'function') return parts[2] ? viewAdminTrip(parts[2]) : viewAdminSchedule();
+        if (window.CTDemoAdmin) return window.CTDemoAdmin(parts.slice(1), q);
+        break;
       default: return viewBook(q);
     }
   }
+  // For the demo admin console (admin.js): read and change the same browser-only data.
+  window.CTDemo = {
+    get db() { return db; }, save, go, page, esc, money, fmtDate, addDays, dayDate, trips: () => TRIPS, tripBy, points, allPets, takenFor,
+    seats: ALL_SEATS, kennels: KENNELS, docStatus, amountDue, legStart, depositFor, faresFor, passengerFare, newRef, presold: PRESOLD,
+    DEPOSIT_PERCENT, REFUND_DAYS, docLabel: STATUS_LABEL,
+  };
   window.addEventListener('hashchange', route);
   route();
 })();
