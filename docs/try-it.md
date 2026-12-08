@@ -19,6 +19,9 @@ Only you can open that preview link, because it needs your GitHub sign-in.
 5. **My account:** see your booking, upload a document (any PDF or photo will do) and see its status.
 6. **Approve documents as admin:** go to **/admin** and sign in with the password **preview**. Open **Documents** and approve the uploads.
 7. **Print boarding passes:** back in My account, the boarding pass PDF is now available.
+8. **Admin console:** /admin opens the dashboard (documents to review, new enquiries, refunds to pay, overdue balances, next departures). The tabs along the top are Dashboard, Bookings, Schedule, Documents, Enquiries and Refunds. Open a booking to cancel it (its seats and pet bays go back on sale), mark a payment, or record a refund. No payment provider is connected yet, so a refund is only recorded: pay it back yourself, then mark it as refunded.
+
+The demo on the public site has a simulated admin console too, with sample bookings: open the booking demo and choose **Staff: admin console (demo)** at the bottom of the page, or go to `demo/index.html#/admin`.
 
 ## Stop it
 
