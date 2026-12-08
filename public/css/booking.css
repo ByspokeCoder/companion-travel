@@ -319,6 +319,7 @@ select.jp-to:disabled { background: #f4f1ea; color: var(--bk-muted); }
 
 /* Admin schedule */
 .sched-trip { margin-bottom: 20px; }
+.tbl-wrap .tbl.sched-table { min-width: 0; }
 .sched-trip h2 { margin-bottom: 4px; }
 .sched-day th { text-align: left; background: #f4f1ea; }
 .sched-edit td { padding: 4px; vertical-align: top; }
@@ -326,9 +327,10 @@ select.jp-to:disabled { background: #f4f1ea; color: var(--bk-muted); }
 .sched-edit .c-date { min-width: 150px; } .sched-edit .c-time { width: 110px; } .sched-edit .c-place { min-width: 160px; }
 .sched-edit .row-del { white-space: nowrap; }
 @media (max-width: 759px) {
+  .tbl-wrap .tbl.sched-edit, .sched-edit tbody { display: block; width: 100%; min-width: 0; }
   .sched-edit thead { display: none; }
-  .sched-edit tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; padding: 10px 0; border-bottom: 1px solid var(--bk-line); }
-  .sched-edit td { display: block; padding: 0; }
+  .sched-edit tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; padding: 12px 0; border-bottom: 1px solid var(--bk-line); }
+  .sched-edit td { display: block; padding: 0; min-width: 0 !important; width: auto !important; border: 0; }
   .sched-edit td::before { content: attr(data-label); display: block; font-size: .78rem; color: var(--bk-muted); }
-  .sched-edit .c-place, .sched-edit .c-act { grid-column: span 2; }
+  .sched-edit .c-date, .sched-edit .c-place, .sched-edit .c-act { grid-column: 1 / -1; }
 }
