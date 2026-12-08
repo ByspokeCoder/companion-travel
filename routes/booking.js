@@ -331,7 +331,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       })()}
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}"
-            data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? fmtDate(B.balanceDueDate(trip, p.location).toISOString().slice(0, 10)) : null])) })}">
+            data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? views.dueText(B.balanceDueDate(trip, p.location)) : null])) })}">
           ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}
           <fieldset class="card journey-pick">
             <legend>Your journey</legend>
@@ -361,11 +361,11 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <legend>Payment</legend>
             ${(() => {
               const from = values.from_stop || points[0].location, ok = B.depositAvailable(trip, from);
-              const due = ok ? fmtDate(B.balanceDueDate(trip, from).toISOString().slice(0, 10)) : '';
+              const due = ok ? views.dueText(B.balanceDueDate(trip, from)) : '';
               return html`<label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay !== 'deposit' || !ok ? raw('checked') : ''}> Pay the full price now</label>
             <label class="radio" id="deposit-option"><input type="radio" name="payment_mode" value="deposit" ${pay === 'deposit' && ok ? raw('checked') : ''} ${ok ? '' : raw('disabled')}>
               <span>Pay a ${B.DEPOSIT_PERCENT}% reservation deposit now (full payment must be made latest ${B.BALANCE_DAYS_BEFORE} days before departure date)
-              <small class="hint" id="deposit-note">${ok ? `Balance due by ${due}. The deposit is refundable if you cancel up to ${B.DEPOSIT_REFUND_DAYS} days before your journey.` : `Not available when your journey starts within ${B.BALANCE_DAYS_BEFORE} days.`}</small></span></label>`;
+              <small class="hint" id="deposit-note">${ok ? `Full payment due by ${due}. The deposit is refundable if you cancel up to ${B.DEPOSIT_REFUND_DAYS} days before your journey.` : `Not available when your journey starts within ${B.BALANCE_DAYS_BEFORE} days.`}</small></span></label>`;
             })()}
             <h3 class="fare-head">Price summary</h3>
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
@@ -555,7 +555,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
               <label>Security code<input name="card_cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label>
             </div>
             <button class="btn btn-big" type="submit">${views.payLabel(b).replace(/ now$/, '')}</button>
-            <p class="hint">Or <a href="${confirmUrl(b)}">pay later</a>: ${b.status === 'deposit_paid' ? `the balance is due by ${fmtDate(String(b.balance_due_at).slice(0, 10))}` : `your seats are held until ${fmtDateTime(b.hold_expires_at)}`}.</p>
+            <p class="hint">Or <a href="${confirmUrl(b)}">pay later</a>: ${b.status === 'deposit_paid' ? `full payment is due by ${views.dueText(b.balance_due_at)}` : `your seats are held until ${fmtDateTime(b.hold_expires_at)}`}.</p>
           </form>
           <div class="card">
             <h2>Order summary</h2>

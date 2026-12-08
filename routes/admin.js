@@ -143,7 +143,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           <p>${b.customer_name}<br><a href="mailto:${b.customer_email}">${b.customer_email}</a>${b.customer_phone ? html`<br>${b.customer_phone}` : ''}</p>
           <p><small>Booked ${fmtDateTime(b.created_at)} · ${{ reserve: 'Reserve now, pay later', deposit: `${B.DEPOSIT_PERCENT}% deposit, balance later` }[b.payment_mode] || 'Pay in full now'}</small></p>
           ${b.status === 'reserved' ? html`<p>Hold expires ${fmtDateTime(b.hold_expires_at)}</p>` : ''}
-          ${b.deposit_cents ? html`<p>Deposit ${money(b.deposit_cents)}${b.deposit_paid_at ? ` paid ${fmtDateTime(b.deposit_paid_at)}` : ' not paid yet'}. Balance ${money(b.total_cents - b.deposit_cents)} due by ${fmtDateTime(b.balance_due_at)}${b.status === 'deposit_paid' && new Date(b.balance_due_at) < new Date() ? html` <strong>(overdue)</strong>` : ''}.</p>` : ''}
+          ${b.deposit_cents ? html`<p>Deposit ${money(b.deposit_cents)}${b.deposit_paid_at ? ` paid ${fmtDateTime(b.deposit_paid_at)}` : ' not paid yet'}. Balance ${money(b.total_cents - b.deposit_cents)} due by ${fmtDateTime(b.balance_due_at)} (5pm UK time)${b.status === 'deposit_paid' && new Date(b.balance_due_at) < new Date() ? html` <strong>(overdue)</strong>` : ''}.</p>` : ''}
           ${b.paid_at ? html`<p>Paid ${fmtDateTime(b.paid_at)}${b.payment_ref ? ` · ${b.payment_ref}` : ''}</p>` : ''}
           ${b.cancelled_at ? html`<p>Cancelled ${fmtDateTime(b.cancelled_at)}${b.cancel_reason ? `: ${b.cancel_reason}` : ''}</p>` : ''}
         </div>

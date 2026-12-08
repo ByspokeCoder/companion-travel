@@ -63,7 +63,7 @@
       var due = dep.due[fromSel.value], note = document.getElementById('deposit-note');
       depBox.disabled = !due;
       if (!due && depBox.checked) { depBox.checked = false; form.querySelector('input[name="payment_mode"][value="pay_now"]').checked = true; }
-      if (note) note.textContent = due ? 'Balance due by ' + due + '. The deposit is refundable if you cancel up to ' + dep.refundDays + ' days before your journey.'
+      if (note) note.textContent = due ? 'Full payment due by ' + due + '. The deposit is refundable if you cancel up to ' + dep.refundDays + ' days before your journey.'
         : 'Not available when your journey starts within ' + dep.balanceDays + ' days.';
       var row = document.getElementById('deposit-row');
       if (row) {

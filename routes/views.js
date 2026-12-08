@@ -50,7 +50,9 @@ function refundNote(b) {
   const by = new Date(start.getTime() - B.DEPOSIT_REFUND_DAYS * 86400e3);
   return by > new Date() ? `The deposit is refundable if you cancel by ${fmtDate(by.toISOString().slice(0, 10))} (${B.DEPOSIT_REFUND_DAYS} days before your journey).` : '';
 }
-const dueDate = (b) => fmtDate(String(b.balance_due_at).slice(0, 10));
+/** "5pm UK local time on Thu, 27 May 2027" */
+const dueText = (when) => `5pm UK local time on ${fmtDate(B.ukDate(when))}`;
+const dueDate = (b) => dueText(b.balance_due_at);
 
 /** "Pay €300 deposit now" / "Pay €1,200 balance now" / "Pay €1,500 now" for what's due next. */
 function payLabel(b) {
@@ -129,4 +131,4 @@ function stepsHtml(current) {
   </ol>`;
 }
 
-module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, fareBreakdownHtml, payLabel, paymentDueHtml, refundNote, documentsCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };
+module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, fareBreakdownHtml, payLabel, paymentDueHtml, refundNote, dueText, documentsCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };

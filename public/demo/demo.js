@@ -52,7 +52,7 @@
   }
   const daysBefore = (d, n) => new Date(d.getTime() - n * 86400e3);
   const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const depositOk = (trip, stop) => daysBefore(legStart(trip, stop), BALANCE_DAYS) > new Date();
+  const depositOk = (trip, stop) => ukFivePm(balanceDayFor(trip, stop)) > new Date();
   const depositFor = (total) => Math.round(total * DEPOSIT_PERCENT / 100 / 100) * 100;
   function amountDue(b) {
     if (b.status === 'reserved') return b.mode === 'deposit' && b.deposit ? { kind: 'deposit', cents: b.deposit } : { kind: 'full', cents: b.total };
@@ -60,7 +60,14 @@
     return null;
   }
   const payLabel = (b) => { const d = amountDue(b); return d ? `Pay ${money(d.cents)}${d.kind === 'full' ? '' : ' ' + d.kind}` : ''; };
-  const dueDay = (b) => fmtDate(b.balanceDue);
+  // Full payment is due by 5pm UK local time, 5 days before the departure date (Andrew, 8 Dec 2026).
+  const dueDay = (b) => `5pm UK local time on ${fmtDate(b.balanceDue)}`;
+  function ukFivePm(isoDay) {
+    const guess = new Date(`${isoDay}T17:00:00Z`);
+    const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hourCycle: 'h23' }).format(guess));
+    return new Date(guess.getTime() - (h - 17) * 3600e3);
+  }
+  const balanceDayFor = (trip, stop) => { const p = points(trip).find((x) => x.location === stop) || points(trip)[0]; return addDays(trip.date, (p.day || 1) - 1 - BALANCE_DAYS); };
   function refundNote(b) {
     const by = daysBefore(legStart(tripBy(b.trip), b.from), REFUND_DAYS);
     return by > new Date() ? `The deposit is refundable if you cancel by ${fmtDate(isoDay(by))} (${REFUND_DAYS} days before your journey).` : '';
@@ -374,7 +381,7 @@
       depBox.disabled = !ok;
       if (!ok && depBox.checked) { depBox.checked = false; form.querySelector('input[name="mode"][value="pay_now"]').checked = true; }
       document.getElementById('deposit-note').textContent = ok
-        ? `Balance due by ${fmtDate(isoDay(daysBefore(legStart(t, fromEl.value), BALANCE_DAYS)))}. The deposit is refundable if you cancel up to ${REFUND_DAYS} days before your journey.`
+        ? `Full payment due by 5pm UK local time on ${fmtDate(balanceDayFor(t, fromEl.value))}. The deposit is refundable if you cancel up to ${REFUND_DAYS} days before your journey.`
         : `Not available when your journey starts within ${BALANCE_DAYS} days.`;
       document.getElementById('deposit-row').hidden = !(depBox.checked && total > 0);
       document.getElementById('deposit-amount').textContent = money(depositFor(total));
@@ -479,7 +486,7 @@
         passengers, total: passengers.reduce((s, p) => s + passengerFare(f, p.pets), 0),
         status: 'reserved', mode: data.mode === 'deposit' ? 'deposit' : 'pay_now', created: new Date().toISOString(), holdUntil: new Date(Date.now() + 48 * 3600e3).toISOString(), docs: [],
       };
-      if (b.mode === 'deposit') { b.deposit = depositFor(b.total); b.balanceDue = isoDay(daysBefore(legStart(tripBy(code), b.from), BALANCE_DAYS)); }
+      if (b.mode === 'deposit') { b.deposit = depositFor(b.total); b.balanceDue = balanceDayFor(tripBy(code), b.from); }
       db.bookings.push(b);
       if (!b.account) db.guest.push(b.ref);
       save();
@@ -502,7 +509,7 @@
         <div class="grid2"><label>Expiry (MM/YY)<input name="exp" placeholder="12/28" maxlength="5" required></label>
         <label>Security code<input name="cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label></div>
         <button class="btn btn-big" type="submit">${payLabel(b)}</button>
-        <p class="hint">Or <a href="#/confirmed/${b.ref}">pay later</a>: ${b.status === 'deposit_paid' ? `the balance is due by ${dueDay(b)}` : 'your seats are held for 48 hours'}.</p>
+        <p class="hint">Or <a href="#/confirmed/${b.ref}">pay later</a>: ${b.status === 'deposit_paid' ? `full payment is due by ${dueDay(b)}` : 'your seats are held for 48 hours'}.</p>
       </form>
       <div class="card"><h2>Order summary</h2><p>${esc(b.from)} → ${esc(b.to)}<br>Departs ${dayDate(t, from.day)} at ${from.time}</p>
         <ul class="plain">${b.passengers.map((p) => `<li>${esc(p.name)}, seat ${p.seat}${p.pets.length ? ` with ${p.pets.map((d) => `${esc(d.name)} (${d.kennel})`).join(' and ')}` : ''}</li>`).join('')}</ul>

@@ -516,7 +516,8 @@ test('deposit option: 20% now, balance 5 days before, then paid in full; not off
   assert.equal(b.payment_mode, 'deposit');
   assert.equal(b.deposit_cents, Math.round(b.total_cents * 0.2));
   const start = B.legDeparture(trip, 'Malaga');
-  assert.equal(new Date(b.balance_due_at).getTime(), start.getTime() - 5 * 86400e3);
+  assert.equal(b.balance_due_at, '2027-05-27T16:00:00.000Z'); // 5pm UK summer time (BST), 5 days before 1 June
+  assert.equal(B.ukTime('2027-01-10', 17).toISOString(), '2027-01-10T17:00:00.000Z'); // GMT in winter
   assert.deepEqual(B.amountDue(b), { kind: 'deposit', cents: b.deposit_cents });
   const dep = B.markPaid(db, b.id, 'test_dep');
   assert.equal(dep.status, 'deposit_paid');
@@ -525,6 +526,8 @@ test('deposit option: 20% now, balance 5 days before, then paid in full; not off
   assert.equal(B.releaseExpiredHolds(db, new Date('2027-05-01T00:00:00Z')), 0); // a paid deposit keeps the seats
   assert.equal(B.markPaid(db, b.id, 'test_bal').status, 'paid');
   // Four days before departure the deposit isn't available.
+  assert.equal(B.depositAvailable(trip, 'Malaga', new Date('2027-05-27T15:59:00Z')), true);
+  assert.equal(B.depositAvailable(trip, 'Malaga', new Date('2027-05-27T16:01:00Z')), false);
   const late = new Date(start.getTime() - 4 * 86400e3);
   assert.equal(B.depositAvailable(trip, 'Malaga', late), false);
   assert.throws(() => B.createBooking(db, TRIP, req({ payment_mode: 'deposit', passengers: [{ name: 'Lee', seat: '5A' }] }), late), /within 5 days/);
