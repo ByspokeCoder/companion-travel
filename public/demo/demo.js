@@ -295,7 +295,7 @@
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
       <form id="book" novalidate>
         ${user ? `<div class="card account-top signed-in"><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}). It will appear in <a href="#/account">My account</a>.</p>
-            <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || user.phone || '')}"></label></div>`
+            ${v.phone !== undefined ? CTPhone.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone }) : CTPhone.fieldHtml({ name: 'phone', stored: user.phone })}</div>`
           : `<fieldset class="card account-pick account-top"><legend>Register, sign in or continue as a guest</legend>
             <div class="account-choices">
               <label class="choice"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? 'checked' : ''}> Register</label>
@@ -303,7 +303,7 @@
               <label class="choice"><input type="radio" name="account_mode" value="guest" ${mode === 'guest' ? 'checked' : ''}> Continue as guest</label>
             </div>
             <div class="grid2"><label>Email<input type="email" name="email" value="${esc(v.email || '')}" required></label>
-            <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone || '')}"></label></div>
+            ${CTPhone.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone })}</div>
             <label class="account-password">Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8"></label>
             <p class="hint account-hint">Registering keeps your bookings, documents and boarding passes together in My account.</p></fieldset>`}
         <fieldset class="card journey-pick"><legend>Your journey</legend>
@@ -461,10 +461,12 @@
       let user2 = me();
       const email = user2 ? user2.email : String(data.email || '').trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('Please enter a valid email address.');
+      const tel = CTPhone.normalize(data.phone_cc, data.phone);
+      if (!tel.ok) return fail(tel.error);
       if (!user2 && data.account_mode === 'create') {
         if (String(data.password || '').length < 8) return fail('Please choose a password of at least 8 characters, or continue as a guest.');
         if (db.accounts.some((a) => a.email === email)) return fail('An account already uses this email. Please sign in first, or continue as a guest.');
-        user2 = { email, name: passengers[0].name, phone: data.phone || '', hash: await hash(data.password) };
+        user2 = { email, name: passengers[0].name, phone: tel.value, hash: await hash(data.password) };
         db.accounts.push(user2); db.session = email;
       }
       if (data.mode === 'deposit' && !depositOk(tripBy(code), fromEl.value)) return fail(`A deposit isn't available when the journey starts within ${BALANCE_DAYS} days. Please choose to pay the full price now.`);
@@ -473,7 +475,7 @@
       passengers.forEach((p) => p.pets.forEach((pet) => { pet.id = ++id; }));
       const b = {
         ref: newRef(), trip: code, from: fromEl.value, to: toEl.value, stops: j.stops, journey: j.stops === last ? 'full' : 'part',
-        name: user2 ? user2.name : passengers[0].name, email, phone: data.phone || '', account: user2 ? user2.email : null,
+        name: user2 ? user2.name : passengers[0].name, email, phone: tel.value, account: user2 ? user2.email : null,
         passengers, total: passengers.reduce((s, p) => s + passengerFare(f, p.pets), 0),
         status: 'reserved', mode: data.mode === 'deposit' ? 'deposit' : 'pay_now', created: new Date().toISOString(), holdUntil: new Date(Date.now() + 48 * 3600e3).toISOString(), docs: [],
       };
@@ -593,7 +595,7 @@
       <form class="card narrow" id="reg">${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
         <label>Full name<input name="name" value="${esc(v.name)}" required></label>
         <label>Email<input type="email" name="email" value="${esc(v.email)}" required></label>
-        <label>Phone <small>optional</small><input type="tel" name="phone" value="${esc(v.phone)}"></label>
+        ${CTPhone.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone })}
         <label>Password <small>at least 8 characters</small><input type="password" name="password" minlength="8" required></label>
         <button class="btn" type="submit">Create account</button>
         <p class="hint">Already have one? <a href="#/signin?next=${encodeURIComponent(next)}">Sign in</a></p></form>`);
@@ -602,9 +604,11 @@
       const d = Object.fromEntries(new FormData(e.target).entries()), email = String(d.email).trim().toLowerCase();
       if (!d.name.trim()) return viewRegister(q, 'Please enter your name.', d);
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return viewRegister(q, 'Please enter a valid email address.', d);
+      const tel = CTPhone.normalize(d.phone_cc, d.phone);
+      if (!tel.ok) return viewRegister(q, tel.error, d);
       if (String(d.password).length < 8) return viewRegister(q, 'Please choose a password of at least 8 characters.', d);
       if (db.accounts.some((a) => a.email === email)) return viewRegister(q, 'An account already uses this email. Please sign in instead.', d);
-      db.accounts.push({ email, name: d.name.trim(), phone: d.phone || '', hash: await hash(d.password) });
+      db.accounts.push({ email, name: d.name.trim(), phone: tel.value, hash: await hash(d.password) });
       signIn(email); go(next);
     });
   }

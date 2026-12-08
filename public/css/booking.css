@@ -233,3 +233,8 @@ fieldset.passenger { position: relative; }
 #deposit-option { align-items: flex-start; }
 #deposit-option small { display: block; margin-top: .15rem; }
 #deposit-option input:disabled + span { opacity: .6; }
+
+/* Mobile number: country code dropdown beside the number (public/js/phone.js). */
+.phone-field { display: flex; gap: 8px; margin-top: 4px; }
+.phone-field select { flex: 0 0 auto; width: auto; max-width: 46%; margin-top: 0; }
+.phone-field input { flex: 1 1 auto; min-width: 0; margin-top: 0; }

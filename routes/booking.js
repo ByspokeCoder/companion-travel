@@ -20,6 +20,7 @@ const { documentStatus } = require('../lib/documentsGate');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 const itin = require('../lib/itinerary');
 const A = require('../lib/accounts');
+const P = require('../lib/phone');
 const views = require('./views');
 const { statusBadge, tripSummary, dayDate, documentsCardHtml, stepsHtml } = views;
 
@@ -140,7 +141,7 @@ function formToRequest(body) {
     passengers.push({ name: body[`p${i}_name`], seat: body[`p${i}_seat`], dogs });
   }
   return {
-    customer: { name: body.customer_name || body.p0_name, email: body.customer_email, phone: body.customer_phone },
+    customer: { name: body.customer_name || body.p0_name, email: body.customer_email, phone: body.customer_phone, phone_cc: body.customer_phone_cc },
     payment_mode: body.payment_mode,
     from_stop: body.from_stop, to_stop: body.to_stop,
     passengers,
@@ -196,7 +197,9 @@ function contactFieldsetHtml(customer, values, nextUrl) {
     return html`<div class="card account-top signed-in">
       <p>Booking as <strong>${customer.name}</strong> (${customer.email}). It will appear in <a href="/account">My account</a>.</p>
       <input type="hidden" name="customer_email" value="${customer.email}">
-      <label>Phone <small>optional</small><input type="tel" name="customer_phone" value="${values.customer_phone || customer.phone || ''}" autocomplete="tel"></label>
+      ${raw(P.fieldHtml(values.customer_phone !== undefined
+        ? { name: 'customer_phone', cc: values.customer_phone_cc, number: values.customer_phone }
+        : { name: 'customer_phone', stored: customer.phone }))}
     </div>`;
   }
   const mode = values.account_mode === 'create' ? 'create' : 'guest';
@@ -209,7 +212,7 @@ function contactFieldsetHtml(customer, values, nextUrl) {
     </div>
     <div class="grid2">
       <label>Email<input type="email" name="customer_email" value="${values.customer_email || ''}" autocomplete="email" required></label>
-      <label>Phone <small>optional</small><input type="tel" name="customer_phone" value="${values.customer_phone || ''}" autocomplete="tel"></label>
+      ${raw(P.fieldHtml({ name: 'customer_phone', cc: values.customer_phone_cc, number: values.customer_phone }))}
     </div>
     <label class="account-password">Choose a password <small>at least ${A.MIN_PASSWORD} characters</small>
       <input type="password" name="account_password" minlength="${A.MIN_PASSWORD}" autocomplete="new-password"></label>

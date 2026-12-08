@@ -88,3 +88,8 @@
   .ed .req-row { grid-template-columns:1fr auto; grid-template-areas:"what status" "upload upload" }
   .ed .req-what { grid-area:what } .ed .req-status { grid-area:status; align-self:start } .ed .req-upload { grid-area:upload }
 }
+
+/* Mobile number: country code dropdown beside the number (public/js/phone.js). */
+.ed-main .phone-field { display:flex; gap:8px; margin-top:4px }
+.ed-main .phone-field select { flex:0 0 auto; width:auto; max-width:46%; margin-top:0 }
+.ed-main .phone-field input { flex:1 1 auto; min-width:0; margin-top:0 }

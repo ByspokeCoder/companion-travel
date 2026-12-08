@@ -45,11 +45,16 @@ test('enquiry flow: validates, stores, and shows in admin', async () => {
     assert.equal(r.status, 400);
     const html = await r.text();
     assert.match(html, /valid email/); assert.match(html, /at least 10/);
+    assert.match(await (await fetch(`${base}/enquire`)).text(), /<select name="phone_cc" aria-label="Country code"/);
+    r = await post(`${base}/enquire`, { name: 'Jo', email: 'jo@example.com', topic: 'coaching', message: 'A long enough message.', phone: 'abc', phone_cc: '+34' });
+    assert.equal(r.status, 400);
+    const again = await r.text();
+    assert.match(again, /check the mobile number/); assert.match(again, /<option value="\+34" selected>/);
 
-    r = await post(`${base}/enquire`, { name: 'Jo <script>', email: 'Jo@Example.com', topic: 'coaching', message: 'Flying LHR to JFK with a spaniel in March.', pet_weight_kg: '12.5' });
+    r = await post(`${base}/enquire`, { name: 'Jo <script>', email: 'Jo@Example.com', topic: 'coaching', message: 'Flying LHR to JFK with a spaniel in March.', pet_weight_kg: '12.5', phone: '612 345 678', phone_cc: '+34' });
     assert.equal(r.status, 303);
     const row = db.prepare('SELECT * FROM enquiries').get();
-    assert.equal(row.email, 'jo@example.com'); assert.equal(row.pet_weight_kg, 12.5);
+    assert.equal(row.email, 'jo@example.com'); assert.equal(row.pet_weight_kg, 12.5); assert.equal(row.phone, '+34 612345678');
     assert.equal(events[0][0], 'enquiry.created');
 
     // honeypot
