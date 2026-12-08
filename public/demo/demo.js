@@ -42,6 +42,36 @@
     return pts;
   }
   const dayDate = (trip, n) => fmtDate(addDays(trip.date, n - 1), { weekday: 'short', day: 'numeric', month: 'short' });
+  // ---------- Payment options (Andrew, 8 Dec 2026) ----------
+  // Pay in full now, or a 20% deposit now and the balance 5 days before the journey (not offered
+  // within 5 days of it). The deposit is refundable on cancellation up to 14 days before.
+  const DEPOSIT_PERCENT = 20, BALANCE_DAYS = 5, REFUND_DAYS = 14;
+  function legStart(trip, stop) {
+    const p = points(trip).find((x) => x.location === stop) || points(trip)[0];
+    return new Date(`${addDays(trip.date, (p.day || 1) - 1)}T${p.time || '08:00'}:00`);
+  }
+  const daysBefore = (d, n) => new Date(d.getTime() - n * 86400e3);
+  const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const depositOk = (trip, stop) => daysBefore(legStart(trip, stop), BALANCE_DAYS) > new Date();
+  const depositFor = (total) => Math.round(total * DEPOSIT_PERCENT / 100 / 100) * 100;
+  function amountDue(b) {
+    if (b.status === 'reserved') return b.mode === 'deposit' && b.deposit ? { kind: 'deposit', cents: b.deposit } : { kind: 'full', cents: b.total };
+    if (b.status === 'deposit_paid') return { kind: 'balance', cents: b.total - b.deposit };
+    return null;
+  }
+  const payLabel = (b) => { const d = amountDue(b); return d ? `Pay ${money(d.cents)}${d.kind === 'full' ? '' : ' ' + d.kind}` : ''; };
+  const dueDay = (b) => fmtDate(b.balanceDue);
+  function refundNote(b) {
+    const by = daysBefore(legStart(tripBy(b.trip), b.from), REFUND_DAYS);
+    return by > new Date() ? `The deposit is refundable if you cancel by ${fmtDate(isoDay(by))} (${REFUND_DAYS} days before your journey).` : '';
+  }
+  function dueText(b) {
+    const d = amountDue(b);
+    if (!d) return '';
+    if (d.kind === 'deposit') return `<strong>Pay the ${money(d.cents)} deposit within 48 hours</strong> to keep your seats. The balance of ${money(b.total - b.deposit)} is due by ${dueDay(b)}. ${refundNote(b)}`;
+    if (d.kind === 'balance') return `<strong>Pay the balance of ${money(d.cents)} by ${dueDay(b)}</strong>. Your deposit is paid and your seats are held. ${refundNote(b)}`;
+    return `<strong>Pay ${money(d.cents)} within 48 hours</strong> to keep your seats.`;
+  }
   const canonStop = (trip, v) => (points(trip).find((p) => key(p.location) === key(v)) || {}).location;
   const allStops = () => { const s = []; TRIPS.forEach((t) => points(t).forEach((p) => { if (!s.includes(p.location)) s.push(p.location); })); return s; };
 
@@ -77,7 +107,9 @@
   const fareTable = (lines, totalHtml) => `<table class="fare-lines"><tbody>${fareRows(lines)}</tbody><tfoot><tr><th scope="row">Total</th><td class="num"><strong>${totalHtml}</strong></td></tr></tfoot></table>`;
   function bookingBreakdown(b) {
     const last = points(tripBy(b.trip)).length - 1;
-    return fareTable(fareLines(faresFor(b.stops, last), bandLabel(b.stops, last), b.passengers), money(b.total));
+    const extra = b.deposit && b.status !== 'cancelled' ? `<tr class="sub"><td>Deposit (${DEPOSIT_PERCENT}%)${b.status === 'reserved' ? ', due now' : ', paid'}</td><td class="num">${money(b.deposit)}</td></tr>
+      <tr class="sub"><td>Balance${b.status === 'paid' ? ', paid' : `, due by ${dueDay(b)}`}</td><td class="num">${money(b.total - b.deposit)}</td></tr>` : '';
+    return fareTable(fareLines(faresFor(b.stops, last), bandLabel(b.stops, last), b.passengers), money(b.total)).replace('</tfoot>', extra + '</tfoot>');
   }
 
   // ---------- Coach: seats upstairs, kennels downstairs ----------
@@ -175,7 +207,7 @@
   const STEPS = ['Your booking', 'Payment', 'Confirmation'];
   const MAX_PAX = 6;
   const steps = (n) => `<ol class="progress-steps" aria-label="Booking steps">${STEPS.map((s, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}"><span>${i + 1}</span> ${s}</li>`).join('')}</ol>`;
-  const badge = (b) => `<span class="badge badge-${b.status}">${{ reserved: 'Reserved, awaiting payment', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status]}</span>`;
+  const badge = (b) => `<span class="badge badge-${b.status}">${{ reserved: 'Reserved, awaiting payment', deposit_paid: 'Deposit paid, balance due', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status]}</span>`;
   const legOf = (b) => { const t = tripBy(b.trip), pts = points(t); return { t, from: pts.find((p) => p.location === b.from), to: pts.find((p) => p.location === b.to) }; };
   function summary(b) {
     const { t, from, to } = legOf(b);
@@ -285,11 +317,13 @@
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
           <fieldset class="card"><legend>Payment</legend>
-            <label class="radio"><input type="radio" name="mode" value="pay_now" ${(v.mode || 'pay_now') === 'pay_now' ? 'checked' : ''}> Pay now by card</label>
-            <label class="radio"><input type="radio" name="mode" value="reserve" ${v.mode === 'reserve' ? 'checked' : ''}> Reserve now, pay within 48 hours</label>
+            <label class="radio"><input type="radio" name="mode" value="pay_now" ${v.mode !== 'deposit' ? 'checked' : ''}> Pay the full price now</label>
+            <label class="radio" id="deposit-option"><input type="radio" name="mode" value="deposit" ${v.mode === 'deposit' ? 'checked' : ''}>
+              <span>Pay a ${DEPOSIT_PERCENT}% reservation deposit now, and the rest ${BALANCE_DAYS} days before your journey <small class="hint" id="deposit-note"></small></span></label>
             <h3 class="fare-head">Price summary</h3>
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
-              <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">€0</strong></td></tr></tfoot></table>
+              <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">€0</strong></td></tr>
+                <tr id="deposit-row" hidden><td>Deposit to pay now (${DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
             <p class="hint">One way. The price depends on how many stops you travel: 1-6, 7-8 or 9-12. Each person pays a seat fare, the first pet is priced by weight (over 20 kg, or 20 kg or under), and each extra pet is charged separately.</p>
             <button class="btn" type="submit">Continue to payment</button></fieldset>
         </div><div class="book-map">
@@ -336,6 +370,14 @@
       form.querySelectorAll('button.seat[data-seat]').forEach((btn) => btn.classList.toggle('mine', mine.has(btn.dataset.seat)));
       document.getElementById('total').textContent = money(total);
       document.getElementById('total-m').textContent = money(total);
+      const depBox = form.querySelector('input[name="mode"][value="deposit"]'), ok = depositOk(t, fromEl.value);
+      depBox.disabled = !ok;
+      if (!ok && depBox.checked) { depBox.checked = false; form.querySelector('input[name="mode"][value="pay_now"]').checked = true; }
+      document.getElementById('deposit-note').textContent = ok
+        ? `Balance due by ${fmtDate(isoDay(daysBefore(legStart(t, fromEl.value), BALANCE_DAYS)))}. The deposit is refundable if you cancel up to ${REFUND_DAYS} days before your journey.`
+        : `Not available when your journey starts within ${BALANCE_DAYS} days.`;
+      document.getElementById('deposit-row').hidden = !(depBox.checked && total > 0);
+      document.getElementById('deposit-amount').textContent = money(depositFor(total));
       document.getElementById('journey-kind').textContent = !j.ok ? 'Please choose a leaving stop after your joining stop.'
         : j.stops === last ? 'Full journey, the whole way' : `${fromEl.value} to ${toEl.value}: ${j.stops} stop${j.stops === 1 ? '' : 's'}`;
       const dir = legDirection(fromEl.value, toEl.value), need = reqsFor(dir, 'dog'), cat = new Set(reqsFor(dir, 'cat').map((r) => r.key));
@@ -427,6 +469,7 @@
         user2 = { email, name: passengers[0].name, phone: tel.value, hash: await hash(data.password) };
         db.accounts.push(user2); db.session = email;
       }
+      if (data.mode === 'deposit' && !depositOk(tripBy(code), fromEl.value)) return fail(`A deposit isn't available when the journey starts within ${BALANCE_DAYS} days. Please choose to pay the full price now.`);
       const f = faresFor(j.stops, last);
       let id = 0;
       passengers.forEach((p) => p.pets.forEach((pet) => { pet.id = ++id; }));
@@ -434,12 +477,13 @@
         ref: newRef(), trip: code, from: fromEl.value, to: toEl.value, stops: j.stops, journey: j.stops === last ? 'full' : 'part',
         name: user2 ? user2.name : passengers[0].name, email, phone: tel.value, account: user2 ? user2.email : null,
         passengers, total: passengers.reduce((s, p) => s + passengerFare(f, p.pets), 0),
-        status: 'reserved', mode: data.mode, created: new Date().toISOString(), holdUntil: new Date(Date.now() + 48 * 3600e3).toISOString(), docs: [],
+        status: 'reserved', mode: data.mode === 'deposit' ? 'deposit' : 'pay_now', created: new Date().toISOString(), holdUntil: new Date(Date.now() + 48 * 3600e3).toISOString(), docs: [],
       };
+      if (b.mode === 'deposit') { b.deposit = depositFor(b.total); b.balanceDue = isoDay(daysBefore(legStart(tripBy(code), b.from), BALANCE_DAYS)); }
       db.bookings.push(b);
       if (!b.account) db.guest.push(b.ref);
       save();
-      go(b.mode === 'pay_now' ? `/pay/${b.ref}` : `/confirmed/${b.ref}`);
+      go(`/pay/${b.ref}`);
     });
   }
 
@@ -447,7 +491,7 @@
   function viewPay(ref, error) {
     const b = bookingBy(ref);
     if (!b || !owns(b)) return go('/account');
-    if (b.status !== 'reserved') return go(`/confirmed/${b.ref}`);
+    if (!amountDue(b)) return go(`/confirmed/${b.ref}`);
     const { t, from } = legOf(b);
     page('Payment', `${steps(2)}<h1>Payment</h1><div class="pay-grid">
       <form class="card pay-card" id="pay" autocomplete="off">
@@ -457,12 +501,12 @@
         <label>Card number<input name="number" inputmode="numeric" placeholder="4242 4242 4242 4242" maxlength="23" required></label>
         <div class="grid2"><label>Expiry (MM/YY)<input name="exp" placeholder="12/28" maxlength="5" required></label>
         <label>Security code<input name="cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label></div>
-        <button class="btn btn-big" type="submit">Pay ${money(b.total)}</button>
-        <p class="hint">Or <a href="#/confirmed/${b.ref}">pay later</a>: your seats are held for 48 hours.</p>
+        <button class="btn btn-big" type="submit">${payLabel(b)}</button>
+        <p class="hint">Or <a href="#/confirmed/${b.ref}">pay later</a>: ${b.status === 'deposit_paid' ? `the balance is due by ${dueDay(b)}` : 'your seats are held for 48 hours'}.</p>
       </form>
       <div class="card"><h2>Order summary</h2><p>${esc(b.from)} → ${esc(b.to)}<br>Departs ${dayDate(t, from.day)} at ${from.time}</p>
         <ul class="plain">${b.passengers.map((p) => `<li>${esc(p.name)}, seat ${p.seat}${p.pets.length ? ` with ${p.pets.map((d) => `${esc(d.name)} (${d.kennel})`).join(' and ')}` : ''}</li>`).join('')}</ul>
-        ${bookingBreakdown(b)}<p class="hint">Booking ${b.ref}</p></div></div>`);
+        ${bookingBreakdown(b)}${b.deposit && b.status !== 'paid' && refundNote(b) ? `<p class="hint">${refundNote(b)}</p>` : ''}<p class="hint">Booking ${b.ref}</p></div></div>`);
     document.getElementById('pay').addEventListener('submit', (e) => {
       e.preventDefault();
       const f = new FormData(e.target), num = String(f.get('number')).replace(/[\s-]/g, '');
@@ -472,7 +516,9 @@
       if (!exp || exp <= new Date()) return viewPay(ref, 'Please enter an expiry date in the future, as MM/YY.');
       if (!/^\d{3,4}$/.test(String(f.get('cvc')))) return viewPay(ref, 'Please enter the 3-digit security code.');
       if (num === '4000000000000002') return viewPay(ref, 'Your card was declined. Please try another card.');
-      b.status = 'paid'; b.paidAt = new Date().toISOString(); save();
+      if (amountDue(b).kind === 'deposit') { b.status = 'deposit_paid'; b.depositPaidAt = new Date().toISOString(); }
+      else { b.status = 'paid'; b.paidAt = new Date().toISOString(); }
+      save();
       go(`/confirmed/${b.ref}`);
     });
   }
@@ -483,11 +529,11 @@
     if (!b || !owns(b)) return go('/account');
     const st = docStatus(b), needsDocs = st.lists.length && !st.ok;
     page(`Booking ${b.ref}`, `${steps(3)}
-      <div class="card confirm-hero"><h1>${b.status === 'paid' ? 'Booking confirmed' : 'Seats reserved'}</h1>
+      <div class="card confirm-hero"><h1>${{ paid: 'Booking confirmed', deposit_paid: 'Deposit paid, seats reserved' }[b.status] || 'Seats reserved'}</h1>
         <p class="lead">Your booking reference is <strong class="ref">${b.ref}</strong>. Keep it safe: you'll need it with ${esc(b.email)} to find your booking.</p><p>${badge(b)}</p></div>
       ${summary(b)}
       <div class="card"><h2>What happens next</h2><ol class="next-steps">
-        ${b.status === 'reserved' ? `<li><strong>Pay within 48 hours</strong> to keep your seats. <a href="#/pay/${b.ref}">Pay now</a></li>` : ''}
+        ${amountDue(b) ? `<li>${dueText(b)} <a href="#/pay/${b.ref}">Pay now</a></li>` : ''}
         ${needsDocs ? `<li><strong>Upload your pet's documents.</strong> This is required before we can issue your boarding passes, and we check every document.</li>` : ''}
         <li><strong>Print your boarding passes</strong> from My account once ${b.status !== 'paid' ? 'you have paid and ' : ''}${needsDocs ? 'your documents are approved' : 'everything is confirmed'}.</li>
         <li><strong>Arrive 30 minutes before departure</strong> so we can check your pet in.</li></ol>
@@ -601,7 +647,7 @@
         <li class="${st.ok ? 'done' : 'now'}"><span>2</span> Documents approved</li><li class="${ready ? 'done' : ''}"><span>3</span> Print boarding passes</li></ol>
       ${notice ? `<div class="alert alert-ok" role="status">${esc(notice)}</div>` : ''}
       ${summary(b)}
-      ${b.status === 'reserved' ? `<div class="card"><h2>Payment</h2><p>Your seats are held for 48 hours from booking.</p><a class="btn" href="#/pay/${b.ref}">Pay ${money(b.total)} now</a></div>` : ''}
+      ${amountDue(b) ? `<div class="card"><h2>Payment</h2><p>${dueText(b)}</p><a class="btn" href="#/pay/${b.ref}">${payLabel(b)} now</a></div>` : ''}
       ${pets.length && st.lists[0] && st.lists[0].items.length ? `<div class="card"><h2>Pet documents</h2>
         <p>${st.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
         ${st.lists.map((l) => `<h3>${esc(l.pet.name)}</h3><ul class="doc-rows">${l.items.map((i) => `<li class="doc-row">

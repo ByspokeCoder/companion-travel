@@ -72,7 +72,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
     const trips = db.prepare('SELECT code, origin, destination, depart_at FROM trips ORDER BY depart_at').all();
     const stats = db.prepare(`SELECT
         SUM(status='paid') AS paid, SUM(status='reserved') AS reserved,
-        COALESCE(SUM(CASE WHEN status='paid' THEN total_cents END),0) AS revenue,
+        COALESCE(SUM(CASE WHEN status='paid' THEN total_cents WHEN status='deposit_paid' THEN deposit_cents END),0) AS revenue,
         COALESCE(SUM(CASE WHEN status='reserved' THEN total_cents END),0) AS pending
       FROM bookings`).get();
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
@@ -141,8 +141,9 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
         <div class="card">
           <h2>Customer</h2>
           <p>${b.customer_name}<br><a href="mailto:${b.customer_email}">${b.customer_email}</a>${b.customer_phone ? html`<br>${b.customer_phone}` : ''}</p>
-          <p><small>Booked ${fmtDateTime(b.created_at)} · ${b.payment_mode === 'reserve' ? 'Reserve now, pay later' : 'Pay now'}</small></p>
+          <p><small>Booked ${fmtDateTime(b.created_at)} · ${{ reserve: 'Reserve now, pay later', deposit: `${B.DEPOSIT_PERCENT}% deposit, balance later` }[b.payment_mode] || 'Pay in full now'}</small></p>
           ${b.status === 'reserved' ? html`<p>Hold expires ${fmtDateTime(b.hold_expires_at)}</p>` : ''}
+          ${b.deposit_cents ? html`<p>Deposit ${money(b.deposit_cents)}${b.deposit_paid_at ? ` paid ${fmtDateTime(b.deposit_paid_at)}` : ' not paid yet'}. Balance ${money(b.total_cents - b.deposit_cents)} due by ${fmtDateTime(b.balance_due_at)}${b.status === 'deposit_paid' && new Date(b.balance_due_at) < new Date() ? html` <strong>(overdue)</strong>` : ''}.</p>` : ''}
           ${b.paid_at ? html`<p>Paid ${fmtDateTime(b.paid_at)}${b.payment_ref ? ` · ${b.payment_ref}` : ''}</p>` : ''}
           ${b.cancelled_at ? html`<p>Cancelled ${fmtDateTime(b.cancelled_at)}${b.cancel_reason ? `: ${b.cancel_reason}` : ''}</p>` : ''}
         </div>
@@ -168,9 +169,10 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
       ${docs ? html`<div class="card"><h2>Documents</h2>${docs.length === 0 ? html`<p>None uploaded yet.</p>` : html`<ul>${docs.map(d => html`<li><a href="/admin/documents/${d.id}">${d.doc_type}</a>: ${d.original_name} ${badge(d.status)}</li>`)}</ul>`}</div>` : ''}
       <div class="card actions">
         ${b.status === 'paid' ? html`<a class="btn btn-light" href="/admin/bookings/${b.reference}/boarding-pass.pdf" target="_blank" rel="noopener">Download boarding passes${gate.ok ? '' : ' (documents not yet approved)'}</a>` : ''}
-        ${b.status === 'reserved' ? html`<form method="post" action="/admin/bookings/${b.reference}/paid" class="inline">
+        ${b.status === 'reserved' || b.status === 'deposit_paid' ? html`<form method="post" action="/admin/bookings/${b.reference}/paid" class="inline">
           <label>Payment note<input name="payment_ref" placeholder="e.g. bank transfer 12 Mar"></label>
-          <button class="btn" type="submit">Mark as paid</button></form>` : ''}
+          ${b.status === 'reserved' && b.payment_mode === 'deposit' && b.deposit_cents ? html`<button class="btn btn-light" type="submit" name="amount" value="deposit">Mark deposit paid</button>` : ''}
+          <button class="btn" type="submit" name="amount" value="full">Mark as paid in full</button></form>` : ''}
         ${b.status !== 'cancelled' ? html`<form method="post" action="/admin/bookings/${b.reference}/cancel" class="inline">
           <label>Reason<input name="reason" placeholder="optional"></label>
           <button class="btn btn-danger" type="submit">Cancel booking and release seats</button></form>` : ''}
@@ -188,7 +190,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
   });
 
   r.post('/admin/bookings/:ref/paid', loadBooking, form, (req, res) => {
-    try { B.markPaid(db, req.booking.id, String(req.body.payment_ref || 'manual').slice(0, 200)); }
+    try { B.markPaid(db, req.booking.id, String(req.body.payment_ref || 'manual').slice(0, 200), new Date(), { full: req.body.amount !== 'deposit' }); }
     catch (err) { if (!(err instanceof B.BookingError)) throw err; }
     res.redirect(303, `/admin/bookings/${req.booking.reference}`);
   });

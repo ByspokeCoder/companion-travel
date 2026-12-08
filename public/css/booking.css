@@ -229,6 +229,10 @@ fieldset.passenger { position: relative; }
 .fare-lines tfoot tr { border-top: 1px solid currentColor; }
 .fare-lines tfoot th, .fare-lines tfoot td { padding-top: .5rem; font-size: 1.1rem; font-weight: 700; }
 .fare-lines th { text-transform: none; letter-spacing: normal; color: inherit; background: none; }
+.fare-lines tr.sub td, #deposit-row td { font-size: .95rem; font-weight: normal; padding-top: .3rem; }
+#deposit-option { align-items: flex-start; }
+#deposit-option small { display: block; margin-top: .15rem; }
+#deposit-option input:disabled + span { opacity: .6; }
 
 /* Mobile number: country code dropdown beside the number (public/js/phone.js). */
 .phone-field { display: flex; gap: 8px; margin-top: 4px; }
