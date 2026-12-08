@@ -29,6 +29,7 @@ test('creates a booking with the right price and a CT- reference', () => {
   assert.match(b.reference, /^CT-[A-HJ-NP-Z2-9]{6}$/);
   assert.equal(b.status, 'reserved');
   assert.equal(b.customer_email, 'sam@example.com');
+  assert.equal(b.customer_phone, '+44 7700900000'); // no code sent: UK, trunk 0 dropped
   assert.equal(b.total_cents, 150000 + 60000 + 50000); // dog over 20 kg + extra pet, plus 1 person
   assert.equal(b.journey, 'full');
   assert.equal(b.from_stop, 'Malaga');
@@ -129,6 +130,10 @@ test('validates input', () => {
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [] })), /at least one/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '99Z' }] })), /does not exist/);
   assert.throws(() => B.createBooking(db, 'NOPE', req()), /Trip not found/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ customer: { name: 'x', email: 'a@b.co', phone: '12', phone_cc: '+34' } })), /mobile number/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ customer: { name: 'x', email: 'a@b.co', phone: '612345678', phone_cc: '+999' } })), /country code/);
+  const es = B.createBooking(db, TRIP, req({ customer: { name: 'x', email: 'a@b.co', phone: '612 34 56 78', phone_cc: '+34' }, passengers: [{ name: 'x', seat: '8A' }] }));
+  assert.equal(es.customer_phone, '+34 612345678');
 });
 
 test('cancelling releases seats; expired holds are released', () => {
@@ -314,6 +319,8 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   assert.match(text, /<option value="Maidstone" data-i="12" selected>/);
   assert.match(text, /\+ Add another passenger/);
   assert.match(text, /\+ Add a pet/);
+  assert.match(text, /<select name="customer_phone_cc" aria-label="Country code"/);
+  assert.match(text, /<option value="\+33">France \+33<\/option>/);
   res = await me.get('/book?from=malaga&to=Peniscola');
   assert.match(await res.text(), /<option value="Peñíscola" data-i="4" selected>/);
   res = await me.get('/book');
@@ -327,16 +334,26 @@ test('search, book with a new account, pay by test card, My account', async (t) 
 
   // Step 2: tickets and seats, creating an account on the way
   const form = { p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', 
-    from_stop: 'Peñíscola', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create' };
+    from_stop: 'Peñíscola', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create',
+    customer_phone: '06 12 34 56 78', customer_phone_cc: '+33' };
   res = await me.post(`/trips/${TRIP}/book`, { ...form, account_password: 'short' });
   assert.equal(res.status, 400);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings').get().n, 0, 'no booking left behind by a bad password');
+  text = await res.text();
+  assert.match(text, /<option value="\+33" selected>/, 'the chosen country code is kept when the form comes back');
+  res = await me.post(`/trips/${TRIP}/book`, { ...form, customer_phone: 'call me', account_password: 'correct horse' });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /check the mobile number/);
   res = await me.post(`/trips/${TRIP}/book`, { ...form, account_password: 'correct horse' });
   assert.equal(res.status, 303);
   assert.ok(me.jar.has('ct_account'));
   const payUrl = res.headers.get('location');
   const [, ref] = /\/pay\/(CT-\w+)\?/.exec(payUrl);
   assert.equal(db.prepare('SELECT total_cents FROM bookings WHERE reference = ?').get(ref).total_cents, 97500); // 8 stops, small pet
+  assert.equal(db.prepare('SELECT customer_phone FROM bookings WHERE reference = ?').get(ref).customer_phone, '+33 612345678');
+  assert.equal(db.prepare('SELECT phone FROM customers WHERE email = ?').get('kim@example.com').phone, '+33 612345678');
+  res = await me.get(`/trips/${TRIP}`);
+  assert.match(await res.text(), /<option value="\+33" selected>[\s\S]*name="customer_phone" value="612345678"/, 'signed in: saved number filled in');
 
   // Step 3: test card; step 4: confirmation
   res = await me.post(payUrl, card);
@@ -377,6 +394,12 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   res = await me.post('/account/signin', { email: 'KIM@example.com', password: 'correct horse', next: '//evil.example/x' });
   assert.equal(res.status, 303);
   assert.equal(res.headers.get('location'), '/account');
+  const ana = browser(base);
+  res = await ana.get('/account/register');
+  assert.match(await res.text(), /<select name="phone_cc"/);
+  res = await ana.post('/account/register', { name: 'Ana', email: 'ana@example.com', phone: '123', phone_cc: '+34', password: 'another one' });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /<option value="\+34" selected>/);
   res = await me.post('/account/register', { name: 'Kim', email: 'kim@example.com', password: 'another one' });
   assert.equal(res.status, 409);
 

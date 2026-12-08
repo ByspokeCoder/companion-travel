@@ -13,6 +13,7 @@
 
 const express = require('express');
 const A = require('../lib/accounts');
+const P = require('../lib/phone');
 const B = require('../lib/booking');
 const payments = require('../lib/payments');
 const itin = require('../lib/itinerary');
@@ -119,7 +120,7 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
         <input type="hidden" name="next" value="${next}">
         <label>Full name<input name="name" value="${values.name || ''}" autocomplete="name" required></label>
         <label>Email<input type="email" name="email" value="${values.email || ''}" autocomplete="email" required></label>
-        <label>Phone <small>optional</small><input type="tel" name="phone" value="${values.phone || ''}" autocomplete="tel"></label>
+        ${raw(P.fieldHtml({ name: 'phone', cc: values.phone_cc, number: values.phone }))}
         <label>Password <small>at least ${A.MIN_PASSWORD} characters</small><input type="password" name="password" minlength="${A.MIN_PASSWORD}" autocomplete="new-password" required></label>
         <button class="btn" type="submit">Create account</button>
         <p class="hint">Already have one? <a href="/account/signin?next=${encodeURIComponent(next)}">Sign in</a></p>

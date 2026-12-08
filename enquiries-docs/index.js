@@ -10,6 +10,7 @@ const { checklist, documentStatus } = require('./checklist');
 const { DOC_TYPES, REQUIREMENTS, SPECIES, requirementsFor, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
 const sec = require('./security');
 const { esc, page, options, errors, badge } = require('./views');
+const P = require('../lib/phone');
 
 // What a document is for: the checklist row it was uploaded on, else its type.
 const docLabel = (d) => REQUIREMENTS.find((r) => r.key === d.requirement_key)?.label || DOC_TYPES[d.doc_type]?.label || d.doc_type;
@@ -85,7 +86,7 @@ module.exports = function createEnquiriesDocsRouter({
       <fieldset><legend>About you</legend>
         <label>Your name *<input name="name" required maxlength="120" value="${esc(v.name)}" autocomplete="name"></label>
         <label>Email *<input type="email" name="email" required maxlength="200" value="${esc(v.email)}" autocomplete="email"></label>
-        <label>Phone<input type="tel" name="phone" maxlength="40" value="${esc(v.phone)}" autocomplete="tel"></label>
+        ${P.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone })}
       </fieldset>
       <fieldset><legend>About your pet</legend>
         <label>Pet's name<input name="pet_name" maxlength="80" value="${esc(v.pet_name)}"></label>
@@ -110,12 +111,14 @@ module.exports = function createEnquiriesDocsRouter({
     const b = req.body || {};
     if (b.website) return res.redirect(303, '/enquire/thanks'); // honeypot: silently drop bots
     const v = {
-      name: trim(b.name, 120), email: trim(b.email, 200).toLowerCase(), phone: trim(b.phone, 40),
+      name: trim(b.name, 120), email: trim(b.email, 200).toLowerCase(), phone: trim(b.phone, 40), phone_cc: trim(b.phone_cc, 5),
       pet_name: trim(b.pet_name, 80), pet_species: SPECIES[trim(b.pet_species, 10)] ? trim(b.pet_species, 10) : '', pet_breed: trim(b.pet_breed, 80), pet_weight_kg: trim(b.pet_weight_kg, 10),
       origin: trim(b.origin, 120), destination: trim(b.destination, 120), travel_date: trim(b.travel_date, 10),
       topic: trim(b.topic, 20), message: trim(b.message, 4000),
     };
     const errs = [];
+    const tel = P.normalize(v.phone_cc, v.phone);
+    if (!tel.ok) errs.push(tel.error);
     if (!v.name) errs.push('Please enter your name.');
     if (!EMAIL_RE.test(v.email)) errs.push('Please enter a valid email address.');
     if (!ENQUIRY_TOPICS[v.topic]) errs.push('Please choose what your enquiry is about.');
@@ -124,7 +127,7 @@ module.exports = function createEnquiriesDocsRouter({
     const weight = v.pet_weight_kg === '' ? null : Number(v.pet_weight_kg);
     if (weight !== null && !(weight >= 0 && weight <= 120)) errs.push('Please enter a weight between 0 and 120 kg.');
     if (errs.length) return res.status(400).send(enquiryForm(v, errs));
-    const r = q.insertEnquiry.run(v.name, v.email, v.phone || null, v.pet_name || null, v.pet_species || null, v.pet_breed || null, weight,
+    const r = q.insertEnquiry.run(v.name, v.email, tel.value || null, v.pet_name || null, v.pet_species || null, v.pet_breed || null, weight,
       v.origin || null, v.destination || null, v.travel_date || null, v.topic, v.message);
     notify('enquiry.created', { id: Number(r.lastInsertRowid), email: v.email, topic: v.topic });
     res.redirect(303, '/enquire/thanks');

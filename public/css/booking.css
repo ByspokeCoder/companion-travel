@@ -220,3 +220,8 @@ fieldset.passenger { position: relative; }
 .account-choices .choice:has(input:focus-visible), .account-choices a.choice:focus-visible { outline: 3px solid rgba(18,63,58,.35); outline-offset: 2px; }
 .account-choices a.choice:hover { border-color: var(--bk-ink); }
 .account-top.signed-in p { margin-top: 0; }
+
+/* Mobile number: country code dropdown beside the number (public/js/phone.js). */
+.phone-field { display: flex; gap: 8px; margin-top: 4px; }
+.phone-field select { flex: 0 0 auto; width: auto; max-width: 46%; margin-top: 0; }
+.phone-field input { flex: 1 1 auto; min-width: 0; margin-top: 0; }
