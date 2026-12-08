@@ -389,13 +389,13 @@ test('guest booking shows in My account on the same device only, and can be save
   const { db, base, close } = await startServer();
   t.after(close);
   const guest = browser(base), other = browser(base);
-  let res = await guest.post(`/trips/${TRIP}/book`, { p0_name: 'Ana Ruiz', p0_seat: '6A', customer_email: 'ana@example.com', payment_mode: 'reserve', account_mode: 'guest' });
+  let res = await guest.post(`/trips/${TRIP}/book`, { p0_name: 'Ana Ruiz', p0_seat: '6A', customer_email: 'ana@example.com', payment_mode: 'deposit', account_mode: 'guest' });
   assert.equal(res.status, 303);
-  assert.match(res.headers.get('location'), /\/confirmed\?t=/);
+  // Both payment options go to the payment page; "pay later" there leads to the confirmation.
+  const [, ref, tok] = /\/pay\/(CT-\w+)\?t=(.+)$/.exec(res.headers.get('location'));
   assert.ok(guest.jar.has('ct_guest'));
   assert.ok(!guest.jar.has('ct_account'));
-  const ref = /\/booking\/(CT-\w+)\//.exec(res.headers.get('location'))[1];
-  res = await guest.get(res.headers.get('location'));
+  res = await guest.get(`/booking/${ref}/confirmed?t=${tok}`);
   let text = await res.text();
   assert.match(text, /Seats reserved/);
   assert.match(text, /Save this booking to an account/);
@@ -406,7 +406,7 @@ test('guest booking shows in My account on the same device only, and can be save
   assert.match(text, new RegExp(ref));
   res = await guest.get(`/account/bookings/${ref}`);
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /Pay €500 now/);
+  assert.match(await res.text(), /Pay €100 deposit now/); // 20% of €500
 
   // A different browser can't see it without the reference and email
   res = await other.get(`/account/bookings/${ref}`);
@@ -429,12 +429,13 @@ test('guest booking shows in My account on the same device only, and can be save
 test('JSON API creates bookings', async (t) => {
   const { base, close } = await startServer();
   t.after(close);
-  let res = await fetch(`${base}/api/bookings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip: TRIP, ...req({ payment_mode: 'reserve' }) }) });
+  let res = await fetch(`${base}/api/bookings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip: TRIP, ...req({ payment_mode: 'deposit' }) }) });
   assert.equal(res.status, 201);
   const b = await res.json();
   assert.equal(b.status, 'reserved');
+  assert.equal(b.payment_mode, 'deposit');
   assert.equal(b.passengers[0].dogs[0].kennel, 'Bay 1');
-  assert.equal(b.checkout_url, null);
+  assert.match(b.checkout_url, /\/pay\/CT-/);
   res = await fetch(`${base}/api/bookings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip: TRIP, ...req() }) });
   assert.equal(res.status, 409);
 });
@@ -483,4 +484,27 @@ test('itemises the fare: one line per person, pet and extra pet, with the stop b
   const lines = B.bookingFareLines(part);
   assert.deepEqual(lines.map(l => [l.qty, l.label, l.amount]), [[1, 'person, 1-6 stops', 25000], [1, 'pet 20 kg or under, 1-6 stops', 40000]]);
   assert.equal(lines.reduce((s, l) => s + l.amount, 0), part.total_cents);
+});
+
+test('deposit option: 20% now, balance 5 days before, then paid in full; not offered within 5 days', () => {
+  const db = freshDb();
+  const trip = B.getTripByCode(db, TRIP);
+  const b = B.createBooking(db, TRIP, req({ payment_mode: 'deposit' }), new Date('2027-01-10T10:00:00Z'));
+  assert.equal(b.payment_mode, 'deposit');
+  assert.equal(b.deposit_cents, Math.round(b.total_cents * 0.2));
+  const start = B.legDeparture(trip, 'Malaga');
+  assert.equal(new Date(b.balance_due_at).getTime(), start.getTime() - 5 * 86400e3);
+  assert.deepEqual(B.amountDue(b), { kind: 'deposit', cents: b.deposit_cents });
+  const dep = B.markPaid(db, b.id, 'test_dep');
+  assert.equal(dep.status, 'deposit_paid');
+  assert.equal(dep.hold_expires_at, null);
+  assert.deepEqual(B.amountDue(dep), { kind: 'balance', cents: b.total_cents - b.deposit_cents });
+  assert.equal(B.releaseExpiredHolds(db, new Date('2027-05-01T00:00:00Z')), 0); // a paid deposit keeps the seats
+  assert.equal(B.markPaid(db, b.id, 'test_bal').status, 'paid');
+  // Four days before departure the deposit isn't available.
+  const late = new Date(start.getTime() - 4 * 86400e3);
+  assert.equal(B.depositAvailable(trip, 'Malaga', late), false);
+  assert.throws(() => B.createBooking(db, TRIP, req({ payment_mode: 'deposit', passengers: [{ name: 'Lee', seat: '5A' }] }), late), /within 5 days/);
+  // Joining later on the route moves the due date with the customer's own departure.
+  assert.ok(B.legDeparture(trip, 'Valencia') > start);
 });

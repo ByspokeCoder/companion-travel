@@ -3,12 +3,12 @@
 
 const B = require('../lib/booking');
 const itin = require('../lib/itinerary');
-const { html, raw, fmtDate, fmtTime } = require('../lib/html');
+const { html, raw, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 
 const money = B.formatMoney;
 
 function statusBadge(b) {
-  const label = { reserved: 'Reserved, awaiting payment', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status];
+  const label = { reserved: 'Reserved, awaiting payment', deposit_paid: 'Deposit paid, balance due', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status];
   return html`<span class="badge badge-${b.status}">${label}</span>`;
 }
 
@@ -37,7 +37,34 @@ function fareBreakdownHtml(b) {
   const lines = B.bookingFareLines(b);
   return html`<table class="fare-lines"><tbody>
     ${lines.map(l => html`<tr><td>${l.qty}x ${l.label}</td><td class="num">${money(l.amount)}</td></tr>`)}
-    </tbody><tfoot><tr><th scope="row">Total</th><td class="num"><strong>${money(b.total_cents)}</strong></td></tr></tfoot></table>`;
+    </tbody><tfoot><tr><th scope="row">Total</th><td class="num"><strong>${money(b.total_cents)}</strong></td></tr>
+    ${b.deposit_cents && b.status !== 'cancelled' ? html`
+      <tr class="sub"><td>Deposit (${B.DEPOSIT_PERCENT}%)${b.deposit_paid_at || b.status === 'paid' ? ', paid' : ', due now'}</td><td class="num">${money(b.deposit_cents)}</td></tr>
+      <tr class="sub"><td>Balance${b.status === 'paid' ? ', paid' : b.balance_due_at ? `, due by ${dueDate(b)}` : ''}</td><td class="num">${money(b.total_cents - b.deposit_cents)}</td></tr>` : ''}
+    </tfoot></table>`;
+}
+/** "The deposit is refundable if you cancel by Wed 19 May." */
+function refundNote(b) {
+  const start = B.legDeparture(b.trip, b.from_stop);
+  if (!start) return '';
+  const by = new Date(start.getTime() - B.DEPOSIT_REFUND_DAYS * 86400e3);
+  return by > new Date() ? `The deposit is refundable if you cancel by ${fmtDate(by.toISOString().slice(0, 10))} (${B.DEPOSIT_REFUND_DAYS} days before your journey).` : '';
+}
+const dueDate = (b) => fmtDate(String(b.balance_due_at).slice(0, 10));
+
+/** "Pay €300 deposit now" / "Pay €1,200 balance now" / "Pay €1,500 now" for what's due next. */
+function payLabel(b) {
+  const due = B.amountDue(b);
+  if (!due) return '';
+  return `Pay ${money(due.cents)}${due.kind === 'deposit' ? ' deposit' : due.kind === 'balance' ? ' balance' : ''} now`;
+}
+/** One sentence on what to pay next and by when. */
+function paymentDueHtml(b) {
+  const due = B.amountDue(b);
+  if (!due) return '';
+  if (due.kind === 'deposit') return html`<strong>Pay the ${money(due.cents)} deposit by ${fmtDateTime(b.hold_expires_at)}</strong> to keep your seats. The balance of ${money(b.total_cents - b.deposit_cents)} is due by ${dueDate(b)}. ${refundNote(b)}`;
+  if (due.kind === 'balance') return html`<strong>Pay the balance of ${money(due.cents)} by ${dueDate(b)}</strong>. Your deposit is paid and your seats are held. ${refundNote(b)}`;
+  return html`<strong>Pay ${money(due.cents)} by ${fmtDateTime(b.hold_expires_at)}</strong> to keep your seats.`;
 }
 
 function bookingSummaryHtml(b) {
@@ -102,4 +129,4 @@ function stepsHtml(current) {
   </ol>`;
 }
 
-module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, fareBreakdownHtml, documentsCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };
+module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, fareBreakdownHtml, payLabel, paymentDueHtml, refundNote, documentsCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };

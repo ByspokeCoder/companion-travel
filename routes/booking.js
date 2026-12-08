@@ -327,7 +327,8 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         })}</div>`;
       })()}
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
-            data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}">
+            data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}"
+            data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? fmtDate(B.balanceDueDate(trip, p.location).toISOString().slice(0, 10)) : null])) })}">
           ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}
           <fieldset class="card journey-pick">
             <legend>Your journey</legend>
@@ -355,11 +356,18 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           <p class="hint">Up to ${B.MAX_PASSENGERS} passengers, each with up to ${B.MAX_DOGS_PER_PASSENGER} pets.</p>
           <fieldset class="card">
             <legend>Payment</legend>
-            <label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay === 'pay_now' ? raw('checked') : ''}> Pay now by card</label>
-            <label class="radio"><input type="radio" name="payment_mode" value="reserve" ${pay === 'reserve' ? raw('checked') : ''}> Reserve now, pay within ${B.RESERVE_HOLD_HOURS} hours</label>
+            ${(() => {
+              const from = values.from_stop || points[0].location, ok = B.depositAvailable(trip, from);
+              const due = ok ? fmtDate(B.balanceDueDate(trip, from).toISOString().slice(0, 10)) : '';
+              return html`<label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay !== 'deposit' || !ok ? raw('checked') : ''}> Pay the full price now</label>
+            <label class="radio" id="deposit-option"><input type="radio" name="payment_mode" value="deposit" ${pay === 'deposit' && ok ? raw('checked') : ''} ${ok ? '' : raw('disabled')}>
+              <span>Pay a ${B.DEPOSIT_PERCENT}% reservation deposit now, and the rest ${B.BALANCE_DAYS_BEFORE} days before your journey
+              <small class="hint" id="deposit-note">${ok ? `Balance due by ${due}. The deposit is refundable if you cancel up to ${B.DEPOSIT_REFUND_DAYS} days before your journey.` : `Not available when your journey starts within ${B.BALANCE_DAYS_BEFORE} days.`}</small></span></label>`;
+            })()}
             <h3 class="fare-head">Price summary</h3>
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
-              <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">${money(0)}</strong></td></tr></tfoot></table>
+              <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">${money(0)}</strong></td></tr>
+                <tr id="deposit-row" hidden><td>Deposit to pay now (${B.DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
             <p class="hint">One way. The price depends on how many stops you travel: 1-6, 7-8 or 9-12. Each person pays a seat fare, the first pet is priced by weight (over 20 kg, or 20 kg or under), and each extra pet is charged separately.</p>
             <button class="btn" type="submit">Continue to payment</button>
           </fieldset>
@@ -408,7 +416,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         account.signIn(req, res, c);
       }
       remember(req, res, b);
-      const pay = b.payment_mode === 'pay_now' && payments.checkoutUrl(b);
+      const pay = payments.checkoutUrl(b);
       res.redirect(303, pay || confirmUrl(b));
     } catch (err) {
       if (!(err instanceof B.BookingError) && !(err instanceof A.AccountError)) throw err;
@@ -448,11 +456,11 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     remember(req, res, b);
     const docs = documentStatus(db, b, direction(b));
     const needsDocs = docs.enforced && docs.pets.length && !docs.ok;
-    const pay = b.status === 'reserved' ? payments.checkoutUrl(b) : null;
+    const pay = B.amountDue(b) ? payments.checkoutUrl(b) : null;
     res.send(layout({ title: `Booking ${b.reference} confirmed`, body: html`
       ${stepsHtml(3)}
       <div class="card confirm-hero">
-        <h1>${b.status === 'paid' ? 'Booking confirmed' : 'Seats reserved'}</h1>
+        <h1>${{ paid: 'Booking confirmed', deposit_paid: 'Deposit paid, seats reserved' }[b.status] || 'Seats reserved'}</h1>
         <p class="lead">Your booking reference is <strong class="ref">${b.reference}</strong>. Keep it safe: you'll need it with ${b.customer_email} to find your booking.</p>
         <p>${statusBadge(b)}</p>
       </div>
@@ -460,7 +468,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       <div class="card">
         <h2>What happens next</h2>
         <ol class="next-steps">
-          ${b.status === 'reserved' ? html`<li><strong>Pay by ${fmtDateTime(b.hold_expires_at)}</strong> to keep your seats. ${pay ? html`<a href="${pay}">Pay now</a>` : 'We\'ll be in touch to take payment.'}</li>` : ''}
+          ${B.amountDue(b) ? html`<li>${views.paymentDueHtml(b)} ${pay ? html`<a href="${pay}">Pay now</a>` : 'We\'ll be in touch to take payment.'}</li>` : ''}
           ${needsDocs ? html`<li><strong>Upload your pet's documents.</strong> This is required before we can issue your boarding passes, and we check every document.</li>` : ''}
           <li><strong>Print your boarding passes</strong> from My account once ${b.status !== 'paid' ? 'you have paid and ' : ''}${needsDocs ? 'your documents are approved' : 'everything is confirmed'}.</li>
           <li><strong>Arrive 30 minutes before departure</strong> so we can check your pet in.</li>
@@ -481,7 +489,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   r.get('/booking/:ref', withBooking, (req, res) => {
     const b = req.booking, t = b.trip;
     remember(req, res, b);
-    const pay = b.status === 'reserved' ? payments.checkoutUrl(b) : null;
+    const pay = B.amountDue(b) ? payments.checkoutUrl(b) : null;
     const docs = documentStatus(db, b, direction(b));
     res.send(layout({ title: `Booking ${b.reference}`, body: html`
       <h1>Booking ${b.reference}</h1>
@@ -503,10 +511,10 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           <a class="btn" href="/booking/${b.reference}/boarding-pass.pdf?t=${b.access_token}" target="_blank" rel="noopener">Print boarding passes (PDF)</a>
           <a class="btn btn-light" href="/account/bookings/${b.reference}">My account</a>
         </div>` : ''}
-      ${b.status === 'reserved' ? html`
+      ${B.amountDue(b) ? html`
         <div class="card">
-          <p>Your seats are held until <strong>${fmtDateTime(b.hold_expires_at)}</strong>. Boarding passes are issued once the booking is paid and your pet documents are approved.</p>
-          ${pay ? html`<a class="btn" href="${pay}">Pay ${money(b.total_cents)} now</a>`
+          <p>${views.paymentDueHtml(b)} Boarding passes are issued once the booking is paid in full and your pet documents are approved.</p>
+          ${pay ? html`<a class="btn" href="${pay}">${views.payLabel(b)}</a>`
                 : html`<p>We'll be in touch to take payment. Questions? <a href="/enquire?topic=booking">Send us a message</a> quoting ${b.reference}.</p>`}
           <p><a href="/documents">Upload your pet's travel documents</a> while you wait.</p>
         </div>` : ''}
@@ -543,26 +551,27 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
               <label>Expiry (MM/YY)<input name="card_expiry" placeholder="12/28" maxlength="5" required></label>
               <label>Security code<input name="card_cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label>
             </div>
-            <button class="btn btn-big" type="submit">Pay ${money(b.total_cents)}</button>
-            <p class="hint">Or <a href="${confirmUrl(b)}">pay later</a>: your seats are held until ${fmtDateTime(b.hold_expires_at)}.</p>
+            <button class="btn btn-big" type="submit">${views.payLabel(b).replace(/ now$/, '')}</button>
+            <p class="hint">Or <a href="${confirmUrl(b)}">pay later</a>: ${b.status === 'deposit_paid' ? `the balance is due by ${fmtDate(String(b.balance_due_at).slice(0, 10))}` : `your seats are held until ${fmtDateTime(b.hold_expires_at)}`}.</p>
           </form>
           <div class="card">
             <h2>Order summary</h2>
             <p>${b.from_stop} → ${b.to_stop}<br>${(() => { const l = views.legTimes(b); return l.from ? `Departs ${dayDate(b.trip, l.from.day)} at ${l.from.time}` : fmtDate(b.trip.depart_at); })()} · ${b.journey === 'half' ? 'Part journey' : 'Full journey'}</p>
             <ul class="plain">${b.passengers.map(p => html`<li>${p.name}, seat ${p.seat_label}${p.dogs.length ? ` with ${p.dogs.map(d => `${d.name} (${d.kennel_label})`).join(' and ')}` : ''}</li>`)}</ul>
             ${views.fareBreakdownHtml(b)}
+            ${b.deposit_cents && b.status !== 'paid' && views.refundNote(b) ? html`<p class="hint">${views.refundNote(b)}</p>` : ''}
             <p class="hint">Booking ${b.reference}</p>
           </div>
         </div>` }));
     }
     r.get('/pay/:ref', withBooking, (req, res) => {
       const b = req.booking;
-      if (b.status !== 'reserved') return res.redirect(303, confirmUrl(b));
+      if (!B.amountDue(b)) return res.redirect(303, confirmUrl(b));
       payPage(res, b);
     });
     r.post('/pay/:ref', withBooking, form, (req, res) => {
       const b = req.booking;
-      if (b.status !== 'reserved') return res.redirect(303, confirmUrl(b));
+      if (!B.amountDue(b)) return res.redirect(303, confirmUrl(b));
       // Card details are only checked against the test numbers, never stored or logged.
       const number = String(req.body.card_number || '').replace(/[\s-]/g, '');
       const [mm, yy] = String(req.body.card_expiry || '').split('/').map(n => Number(n));
@@ -600,7 +609,8 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       res.status(201).json({
         ...publicBooking(b),
         manage_url: `${base(req)}${manageUrl(b)}`,
-        checkout_url: b.payment_mode === 'pay_now' && payments.checkoutUrl(b) ? `${base(req)}${payments.checkoutUrl(b)}` : null,
+        checkout_url: payments.checkoutUrl(b) ? `${base(req)}${payments.checkoutUrl(b)}` : null,
+        deposit_cents: b.deposit_cents, balance_due_at: b.balance_due_at,
       });
     } catch (err) {
       if (!(err instanceof B.BookingError)) throw err;

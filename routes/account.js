@@ -207,7 +207,7 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
   r.get('/account/bookings/:ref', ownBooking, (req, res) => {
     const b = req.booking;
     const st = documentStatus(db, b, direction(b));
-    const pay = b.status === 'reserved' ? payments.checkoutUrl(b) : null;
+    const pay = B.amountDue(b) ? payments.checkoutUrl(b) : null;
     const here = `/account/bookings/${b.reference}`;
     const docs = getDocs();
     const panel = docs && typeof docs.renderDocumentsPanel === 'function' && b.status !== 'cancelled'
@@ -224,10 +224,10 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
       </ol>` : ''}
       ${req.query.uploaded ? html`<div class="alert alert-ok" role="status">Thanks, your document is uploaded and waiting for review. We'll check it as soon as we can.</div>` : ''}
       ${views.bookingSummaryHtml(b)}
-      ${b.status === 'reserved' ? html`<div class="card">
+      ${B.amountDue(b) ? html`<div class="card">
         <h2>Payment</h2>
-        <p>Your seats are held until <strong>${fmtDateTime(b.hold_expires_at)}</strong>.</p>
-        ${pay ? html`<a class="btn" href="${pay}">Pay ${B.formatMoney(b.total_cents)} now</a>`
+        <p>${views.paymentDueHtml(b)}</p>
+        ${pay ? html`<a class="btn" href="${pay}">${views.payLabel(b)}</a>`
           : html`<p>We'll be in touch to take payment. Questions? <a href="/enquire?topic=booking">Send us a message</a> quoting ${b.reference}.</p>`}
       </div>` : ''}
       ${b.status !== 'cancelled' ? (panel || views.documentsCardHtml(st, views.uploadButtonHtml(b))) : ''}

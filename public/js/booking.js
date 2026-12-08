@@ -57,6 +57,20 @@
       ? 'Please choose a leaving stop after your joining stop.'
       : j0.kind === 'full' ? 'Full journey, the whole way' : fromSel.value + ' to ' + toSel.value + ': ' + j0.stops + (j0.stops === 1 ? ' stop' : ' stops');
     form.querySelectorAll('.seat[data-seat]').forEach(function (b) { b.classList.toggle('mine', !!chosen[b.dataset.seat]); });
+    // Deposit option: only when the balance date (5 days before the joining stop) is still ahead.
+    var dep = JSON.parse(form.dataset.deposit || 'null'), depBox = form.querySelector('input[name="payment_mode"][value="deposit"]');
+    if (dep && depBox) {
+      var due = dep.due[fromSel.value], note = document.getElementById('deposit-note');
+      depBox.disabled = !due;
+      if (!due && depBox.checked) { depBox.checked = false; form.querySelector('input[name="payment_mode"][value="pay_now"]').checked = true; }
+      if (note) note.textContent = due ? 'Balance due by ' + due + '. The deposit is refundable if you cancel up to ' + dep.refundDays + ' days before your journey.'
+        : 'Not available when your journey starts within ' + dep.balanceDays + ' days.';
+      var row = document.getElementById('deposit-row');
+      if (row) {
+        row.hidden = !(depBox.checked && total > 0);
+        document.getElementById('deposit-amount').textContent = fmt.format(Math.round(total * dep.percent / 100 / 100)).replace(/\.00$/, '');
+      }
+    }
     var txt = fmt.format(total / 100).replace(/\.00$/, '');
     document.getElementById('total').textContent = txt;
     var m = document.getElementById('total-m'); if (m) m.textContent = txt;
