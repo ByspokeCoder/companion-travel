@@ -357,7 +357,10 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <legend>Payment</legend>
             <label class="radio"><input type="radio" name="payment_mode" value="pay_now" ${pay === 'pay_now' ? raw('checked') : ''}> Pay now by card</label>
             <label class="radio"><input type="radio" name="payment_mode" value="reserve" ${pay === 'reserve' ? raw('checked') : ''}> Reserve now, pay within ${B.RESERVE_HOLD_HOURS} hours</label>
-            <p class="total">Total: <strong id="total">${money(0)}</strong> <span class="hint">One way, per passenger. The fare with a pet covers one animal: the large animal fare is for pets over 20 kg, the small animal fare for 20 kg or under. Each extra pet is charged separately.</span></p>
+            <h3 class="fare-head">Price summary</h3>
+            <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
+              <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">${money(0)}</strong></td></tr></tfoot></table>
+            <p class="hint">One way. The price depends on how many stops you travel: 1-6, 7-8 or 9-12. Each person pays a seat fare, the first pet is priced by weight (over 20 kg, or 20 kg or under), and each extra pet is charged separately.</p>
             <button class="btn" type="submit">Continue to payment</button>
           </fieldset>
         </div>
@@ -492,7 +495,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}</td>
             <td>${p.dogs.length ? p.dogs.map(d => html`<div>${d.name}${d.breed ? ` (${d.breed})` : ''}: <strong>${d.kennel_label}</strong> (${d.kennel_size})</div>`) : '-'}</td></tr>`)}
         </tbody></table>
-        <p class="total">Total ${money(b.total_cents)}</p>
+        ${views.fareBreakdownHtml(b)}
       </div>
       ${b.status !== 'cancelled' ? documentsCardHtml(docs, views.uploadButtonHtml(b)) : ''}
       ${b.status === 'paid' && docs.ok ? html`
@@ -547,7 +550,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <h2>Order summary</h2>
             <p>${b.from_stop} → ${b.to_stop}<br>${(() => { const l = views.legTimes(b); return l.from ? `Departs ${dayDate(b.trip, l.from.day)} at ${l.from.time}` : fmtDate(b.trip.depart_at); })()} · ${b.journey === 'half' ? 'Part journey' : 'Full journey'}</p>
             <ul class="plain">${b.passengers.map(p => html`<li>${p.name}, seat ${p.seat_label}${p.dogs.length ? ` with ${p.dogs.map(d => `${d.name} (${d.kennel_label})`).join(' and ')}` : ''}</li>`)}</ul>
-            <p class="total">Total ${money(b.total_cents)}</p>
+            ${views.fareBreakdownHtml(b)}
             <p class="hint">Booking ${b.reference}</p>
           </div>
         </div>` }));
