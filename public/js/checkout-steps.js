@@ -1,6 +1,6 @@
 // Step-by-step checkout (Andrew, 9 Dec 2026): the booking form shows one step at a time, like an
 // airline checkout. Finished steps fold up to a one-line summary with an Edit link, later steps
-// stay hidden until the customer gets there, and a progress bar shows where they are.
+// are listed below, locked, and open one by one as each step is confirmed (a list of dropdowns).
 // Used by the booking page (routes/booking.js) and the GitHub Pages demo (public/demo/demo.js).
 // Without JavaScript every step simply shows, in the same order, as one form.
 //
@@ -153,40 +153,27 @@
       });
     }
 
-    // ---------- Progress bar ----------
-    var bar = document.createElement('ol');
-    bar.className = 'ck-progress';
-    bar.setAttribute('aria-label', 'Booking progress');
-    form.insertBefore(bar, form.firstChild);
-
     function render() {
       var vis = visible();
       steps.forEach(function (s, i) {
         var skip = skipped(s), isCur = i === cur, isDone = !!done[name(s)] && !isCur;
-        s.hidden = skip || (!isCur && !isDone);
+        // Every step shows as a row in the list; later ones stay locked until the one before is confirmed.
+        s.hidden = skip;
         s.classList.toggle('ck-open', isCur);
         s.classList.toggle('ck-done', isDone);
+        s.classList.toggle('ck-locked', !isCur && !isDone);
+        var head = s.querySelector('.ck-head');
+        if (head) {
+          head.setAttribute('aria-expanded', isCur ? 'true' : 'false');
+          if (isDone) { head.setAttribute('role', 'button'); head.tabIndex = 0; } else { head.removeAttribute('role'); head.removeAttribute('tabindex'); }
+          if (!isCur && !isDone) head.setAttribute('aria-disabled', 'true'); else head.removeAttribute('aria-disabled');
+        }
         var num = s.querySelector('.ck-num'); if (num) num.textContent = isDone ? '✓' : String(vis.indexOf(s) + 1);
         var body = s.querySelector('.ck-body'); if (body) body.hidden = !isCur;
         var edit = s.querySelector('.ck-edit'); if (edit) { edit.hidden = !isDone; edit.setAttribute('aria-label', 'Edit ' + title(s)); }
         var sum = s.querySelector('.ck-sum'); if (sum) sum.textContent = isDone ? summary(s) : '';
         var act = s.querySelector('.ck-actions');
         if (act) act.hidden = !isCur || i === steps.length - 1;
-        var where = s.querySelector('.ck-where'); if (where) where.textContent = 'Step ' + (vis.indexOf(s) + 1) + ' of ' + vis.length;
-      });
-      bar.innerHTML = '';
-      vis.forEach(function (s, k) {
-        var li = document.createElement('li'), i = steps.indexOf(s);
-        var state = i === cur ? 'now' : done[name(s)] ? 'done' : '';
-        li.className = state;
-        if (i === cur) li.setAttribute('aria-current', 'step');
-        var inner = document.createElement(state === 'done' ? 'button' : 'span');
-        if (state === 'done') { inner.type = 'button'; inner.addEventListener('click', function () { open(i); }); }
-        inner.innerHTML = '<b></b><em></em>';
-        inner.querySelector('b').textContent = state === 'done' ? '✓' : String(k + 1);
-        inner.querySelector('em').textContent = SHORT[name(s)] || title(s);
-        li.appendChild(inner);
-        bar.appendChild(li);
       });
       renderChips();
       form.classList.toggle('ck-last', cur === steps.length - 1);
@@ -219,7 +206,12 @@
 
     steps.forEach(function (s, i) {
       var b = s.querySelector('.ck-next'); if (b) b.addEventListener('click', next);
-      var e = s.querySelector('.ck-edit'); if (e) e.addEventListener('click', function () { open(i); });
+      // A confirmed step's whole row opens it again, like a dropdown.
+      var h = s.querySelector('.ck-head');
+      if (h) {
+        h.addEventListener('click', function (ev) { if (s.classList.contains('ck-done') && !ev.defaultPrevented) { ev.preventDefault(); open(i); } });
+        h.addEventListener('keydown', function (ev) { if ((ev.key === 'Enter' || ev.key === ' ') && s.classList.contains('ck-done')) { ev.preventDefault(); open(i); } });
+      }
     });
     // Enter key, or the phone's sticky Continue button: move on a step instead of submitting.
     document.addEventListener('submit', function (e) {

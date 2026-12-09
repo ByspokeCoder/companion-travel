@@ -480,7 +480,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       ${itineraryHtml(trip)}
       ${pickerScripts}
-      <script src="/js/checkout-steps.js?v=20261209a" defer></script>
+      <script src="/js/checkout-steps.js?v=20261209b" defer></script>
       <script src="/js/booking.js?v=20261209s" defer></script>`}` }));
   }
 
