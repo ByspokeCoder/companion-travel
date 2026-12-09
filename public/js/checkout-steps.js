@@ -40,6 +40,7 @@
       });
       return out;
     }
+    function paxName(fs) { return [field(fs, /^p\d+_first$/), field(fs, /^p\d+_last$/)].map(function (x) { return x ? x.value.trim() : ''; }).filter(Boolean).join(' '); }
     function namedPets() { return pets().filter(function (p) { return p.name; }); }
     function bayText(p) {
       var b = p.slot.querySelector('.bay-select');
@@ -59,9 +60,10 @@
         case 'passengers': {
           var list = passengers();
           for (var i = 0; i < list.length; i++) {
-            var fs = list[i], nm = field(fs, /^p\d+_name$/), seat = field(fs, /^p\d+_seat$/);
-            var who = nm && nm.value.trim() ? nm.value.trim() : 'passenger ' + (i + 1);
-            if (!nm || !nm.value.trim()) { if (nm) nm.focus(); return 'Please enter a name for passenger ' + (i + 1) + ', or remove them.'; }
+            var fs = list[i], fn = field(fs, /^p\d+_first$/), ln = field(fs, /^p\d+_last$/), seat = field(fs, /^p\d+_seat$/);
+            var who = paxName(fs) || 'passenger ' + (i + 1);
+            if (!fn || !fn.value.trim()) { if (fn) fn.focus(); return 'Please enter a first name for passenger ' + (i + 1) + ', or remove them.'; }
+            if (!ln || !ln.value.trim()) { ln && ln.focus(); return 'Please enter a last name for ' + fn.value.trim() + '.'; }
             if (!seat || !seat.value) return 'Please choose a seat for ' + who + '. Click a seat on the map or pick one from the list.';
           }
           var ps = pets();
@@ -111,8 +113,8 @@
         }
         case 'passengers': {
           var people = passengers().map(function (fs) {
-            var nm = field(fs, /^p\d+_name$/), seat = field(fs, /^p\d+_seat$/);
-            return (nm ? nm.value.trim() : '') + (seat && seat.value ? ' (seat ' + seat.value + ')' : '');
+            var seat = field(fs, /^p\d+_seat$/);
+            return paxName(fs) + (seat && seat.value ? ' (seat ' + seat.value + ')' : '');
           });
           var n = namedPets().length;
           return people.join(', ') + (n ? ' · ' + n + (n === 1 ? ' pet' : ' pets') : '');

@@ -137,16 +137,31 @@ function dogFields(i, j, v, map) {
   </div>`;
 }
 
+/** A passenger's name from the form: First name + Last name (Andrew, 9 Dec 2026), or the older single p{i}_name. */
+function paxName(body, i) {
+  const first = body[`p${i}_first`], last = body[`p${i}_last`];
+  if (first === undefined && last === undefined) return body[`p${i}_name`];
+  return [first, last].map(x => String(x || '').trim()).filter(Boolean).join(' ');
+}
+/** First and last name to show in the form: as typed, or split from a stored full name. */
+function nameParts(values, i) {
+  if (values[`p${i}_first`] !== undefined || values[`p${i}_last`] !== undefined) return { first: values[`p${i}_first`] || '', last: values[`p${i}_last`] || '' };
+  const full = String(values[`p${i}_name`] || '').trim(), k = full.indexOf(' ');
+  return k < 0 ? { first: full, last: '' } : { first: full.slice(0, k), last: full.slice(k + 1) };
+}
+
 function passengerFieldset(i, map, values = {}) {
   const v = (k) => values[`p${i}_${k}`] || '';
+  const nm = nameParts(values, i);
   const seats = map.rows.flatMap(r => r.cells.filter(c => !c.aisle && c.available));
   // Passenger 1 always shows; others appear with "+ Add another passenger" (or when already filled in).
-  const shown = i === 0 || !!(v('name') || v('seat') || v('d0_name'));
+  const shown = i === 0 || !!(nm.first || nm.last || v('seat') || v('d0_name'));
   return html`<fieldset class="card passenger" data-index="${i}" ${shown ? '' : raw('hidden')}>
     <legend>${i === 0 ? 'Passenger 1 (you)' : `Passenger ${i + 1}`}</legend>
     ${i > 0 ? html`<button type="button" class="link remove-pax">Remove passenger</button>` : ''}
-    <div class="grid2">
-      <label>Full name<input name="p${i}_name" value="${v('name')}" autocomplete="${i === 0 ? 'name' : 'off'}" ${i === 0 ? raw('required') : ''}></label>
+    <div class="grid3 pax-names">
+      <label>First name<input name="p${i}_first" value="${nm.first}" autocomplete="${i === 0 ? 'given-name' : 'off'}" ${i === 0 ? raw('required') : ''}></label>
+      <label>Last name<input name="p${i}_last" value="${nm.last}" autocomplete="${i === 0 ? 'family-name' : 'off'}" ${i === 0 ? raw('required') : ''}></label>
       <label>Seat<select name="p${i}_seat" class="seat-select">
         <option value="">Choose a seat</option>
         ${seats.map(s => html`<option value="${s.label}" ${v('seat') === s.label ? raw('selected') : ''}>${s.label}</option>`)}
@@ -165,10 +180,10 @@ function formToRequest(body) {
       const f = (k) => body[`p${i}_d${j}_${k}`];
       dogs.push({ name: f('name'), species: f('species'), breed: f('breed'), size: f('size'), bay: f('bay') });
     }
-    passengers.push({ name: body[`p${i}_name`], seat: body[`p${i}_seat`], dogs });
+    passengers.push({ name: paxName(body, i), seat: body[`p${i}_seat`], dogs });
   }
   return {
-    customer: { name: body.customer_name || body.p0_name, email: body.customer_email, phone: body.customer_phone, phone_cc: body.customer_phone_cc },
+    customer: { name: body.customer_name || paxName(body, 0), email: body.customer_email, phone: body.customer_phone, phone_cc: body.customer_phone_cc },
     payment_mode: body.payment_mode,
     from_stop: body.from_stop, to_stop: body.to_stop,
     passengers,
@@ -479,8 +494,8 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       ${itineraryHtml(trip)}
       ${pickerScripts}
-      <script src="/js/checkout-steps.js?v=20261209b" defer></script>
-      <script src="/js/booking.js?v=20261209u" defer></script>`}` }));
+      <script src="/js/checkout-steps.js?v=20261209c" defer></script>
+      <script src="/js/booking.js?v=20261209v" defer></script>`}` }));
   }
 
   r.get('/trips/:code', (req, res) => {
@@ -498,6 +513,10 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     const input = formToRequest(body);
     if (req.customer && !input.customer.name) input.customer.name = req.customer.name;
     try {
+      for (let i = 0; i < B.MAX_PASSENGERS; i++) {
+        const first = String(body[`p${i}_first`] || '').trim(), last = String(body[`p${i}_last`] || '').trim();
+        if (!first !== !last) throw new B.BookingError(`Please enter both a first name and a last name for passenger ${i + 1}.`);
+      }
       if (body.docs_ack !== 'yes' && petDocsAckNeeded(trip, input)) {
         throw new B.BookingError('Please read your pet\'s travel document requirements and tick the box to confirm you understand them.');
       }

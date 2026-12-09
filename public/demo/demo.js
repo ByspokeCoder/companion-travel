@@ -338,10 +338,15 @@
         <label><span class="breed-label">${v[`p${i}_d${j}_species`] === 'other' ? 'What animal?' : 'Breed'}</span><input name="p${i}_d${j}_breed" value="${g(`d${j}_breed`)}" placeholder="${v[`p${i}_d${j}_species`] === 'other' ? 'e.g. rabbit' : 'optional'}"></label>
         <label>Weight<select name="p${i}_d${j}_size" class="dog-size"><option value="">Choose</option>${WEIGHTS.map(([val, l]) => `<option value="${val}" ${v[`p${i}_d${j}_size`] === val ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
         <label class="bay-pick">Bay<select name="p${i}_d${j}_bay" class="bay-select"><option value="">Automatic: best free bay for its weight</option>${KENNELS.filter((k) => !taken.kennels.has(k.label)).map((k) => `<option value="${k.label}" data-size="${k.size}" ${v[`p${i}_d${j}_bay`] === k.label ? 'selected' : ''}>${k.label} (${k.size})</option>`).join('')}</select></label></div>`;
-      const shown = i === 0 || v[`p${i}_name`] || v[`p${i}_seat`] || v[`p${i}_d0_name`];
+      // First name + last name (Andrew, 9 Dec 2026); a signed-in customer's name fills passenger 1.
+      const full = i === 0 && user && v.p0_first === undefined ? String(user.name || '').trim() : '', cut = full.indexOf(' ');
+      const nm = v[`p${i}_first`] !== undefined || v[`p${i}_last`] !== undefined ? { first: v[`p${i}_first`] || '', last: v[`p${i}_last`] || '' }
+        : cut < 0 ? { first: full, last: '' } : { first: full.slice(0, cut), last: full.slice(cut + 1) };
+      const shown = i === 0 || nm.first || nm.last || v[`p${i}_seat`] || v[`p${i}_d0_name`];
       return `<fieldset class="card passenger${i === 0 ? ' active' : ''}" data-i="${i}" ${shown ? '' : 'hidden'}><legend>${i === 0 ? 'Passenger 1 (you)' : `Passenger ${i + 1}`}</legend>
         ${i > 0 ? '<button type="button" class="link remove-pax">Remove passenger</button>' : ''}
-        <div class="grid2"><label>Full name<input name="p${i}_name" value="${g('name') || (i === 0 && user ? esc(user.name) : '')}" ${i === 0 ? 'required' : ''}></label>
+        <div class="grid3 pax-names"><label>First name<input name="p${i}_first" value="${esc(nm.first)}" autocomplete="${i === 0 ? 'given-name' : 'off'}" ${i === 0 ? 'required' : ''}></label>
+        <label>Last name<input name="p${i}_last" value="${esc(nm.last)}" autocomplete="${i === 0 ? 'family-name' : 'off'}" ${i === 0 ? 'required' : ''}></label>
         <label>Seat<select name="p${i}_seat" class="seat-select"><option value="">Choose a seat</option>${freeSeats.map((s) => `<option ${v[`p${i}_seat`] === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
         ${pet(0)}${pet(1)}<button type="button" class="btn btn-light btn-small add-pet">+ Add a pet</button></fieldset>`;
     };
@@ -425,7 +430,7 @@
       const j = current(), f = faresFor(Math.max(1, j.stops), last);
       let total = 0; const mine = new Set(), pax = [];
       sets.forEach((fs, i) => {
-        const name = form[`p${i}_name`].value.trim(), seat = form[`p${i}_seat`].value;
+        const name = [form[`p${i}_first`].value.trim(), form[`p${i}_last`].value.trim()].filter(Boolean).join(' '), seat = form[`p${i}_seat`].value;
         if (seat) mine.add(seat);
         if (!name && !seat) return;
         const pets = [0, 1].map((k) => ({ name: form[`p${i}_d${k}_name`].value.trim(), size: form[`p${i}_d${k}_size`].value })).filter((p) => p.name);
@@ -574,7 +579,9 @@
       if (!j.ok) return fail('Please choose a leaving stop after your joining stop.');
       const passengers = [];
       for (let i = 0; i < MAX_PAX; i++) {
-        const name = (data[`p${i}_name`] || '').trim(), seat = data[`p${i}_seat`] || '';
+        const first = (data[`p${i}_first`] || '').trim(), last = (data[`p${i}_last`] || '').trim();
+        const name = [first, last].filter(Boolean).join(' '), seat = data[`p${i}_seat`] || '';
+        if (!first !== !last) return fail(`Please enter both a first name and a last name for passenger ${i + 1}.`);
         const pets = [];
         for (let k = 0; k < 2; k++) {
           const pn = (data[`p${i}_d${k}_name`] || '').trim();

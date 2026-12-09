@@ -378,3 +378,5 @@ fieldset.passenger .dog-title { font-size: .85rem; }
 @container (min-width: 600px) { .grid4 { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.25fr) minmax(0, 1.1fr); } }
 /* Phones: keep 16px text in fields so iPhones don't zoom in on tap */
 @media (max-width: 640px) { fieldset.passenger input, fieldset.passenger select { font-size: 16px; } }
+/* First and last name side by side on phones too, seat underneath */
+@media (max-width: 639px) { .pax-names { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pax-names > label:last-child { grid-column: 1 / -1; } }

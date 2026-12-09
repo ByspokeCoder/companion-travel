@@ -589,6 +589,14 @@ test('booking a pet across a border needs the documents acknowledgement; no pet,
   assert.equal(res.status, 303);
   res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_name: 'Lee', p0_seat: '3B', customer_email: 'lee@example.com', payment_mode: 'pay_now' }) });
   assert.equal(res.status, 303);
+  // First and last name fields (Andrew, 9 Dec 2026): both needed, stored as one name.
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_first: 'Ada', p0_last: '', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /first name and a last name/);
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
+  assert.equal(res.status, 303);
+  const conf = await (await fetch(new URL(res.headers.get('location'), base))).text();
+  assert.match(conf, /Ada Lovelace/);
 });
 
 test('admin schedule: add a trip, edit its dates and times, and booking follows it', async (t) => {

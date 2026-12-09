@@ -15,6 +15,8 @@
   var active = 0;
 
   function q(fs, n) { return fs.querySelector('[name="p' + fs.dataset.index + '_' + n + '"]'); }
+  // First name + last name, as one name.
+  function paxName(fs) { return [q(fs, 'first'), q(fs, 'last')].map(function (x) { return x ? x.value.trim() : ''; }).filter(Boolean).join(' '); }
   function setActive(i) {
     active = i;
     sets.forEach(function (fs, j) { fs.classList.toggle('active', j === i); });
@@ -55,7 +57,7 @@
     var chosen = {}, total = 0, j0 = journey(), f = fares[Math.max(0, Math.min(fares.length, j0.stops) - 1)] || fares[fares.length - 1];
     var n = { person: 0, small: 0, large: 0 };
     sets.forEach(function (fs) {
-      var seat = q(fs, 'seat').value, name = q(fs, 'name').value.trim();
+      var seat = q(fs, 'seat').value, name = paxName(fs);
       if (seat) chosen[seat] = true;
       if (name || seat) {
         // Flat fares: one per person, plus one per pet by its weight (1 to 19 kg or 20 to 50 kg).
@@ -211,7 +213,7 @@
       else {
         q(sets[active], 'seat').value = label;
         var next = sets.findIndex(function (fs, j) { return j > active && !q(fs, 'seat').value; });
-        if (next > -1 && q(sets[active], 'name').value.trim()) setActive(next);
+        if (next > -1 && paxName(sets[active])) setActive(next);
       }
       refresh();
     });
@@ -234,7 +236,7 @@
   if (addPaxBtn) addPaxBtn.addEventListener('click', function () {
     var next = sets.filter(function (fs) { return fs.hidden; })[0];
     if (!next) return;
-    next.hidden = false; setActive(sets.indexOf(next)); q(next, 'name').focus(); syncButtons();
+    next.hidden = false; setActive(sets.indexOf(next)); q(next, 'first').focus(); syncButtons();
   });
   form.addEventListener('click', function (e) {
     var t = e.target;
