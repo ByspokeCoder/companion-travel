@@ -236,9 +236,23 @@ function petDocsAckNeeded(trip, input) {
   return DOC_DIRS.includes(dir) && pets.some(d => docsConfig.requirementsFor(dir, d.species).length);
 }
 
+/**
+ * One step of the step-by-step booking form (public/js/checkout-steps.js). Without JavaScript all
+ * steps show in order; with it, one opens at a time and finished ones fold to a summary.
+ */
+function stepHtml(name, n, title, body, last = false) {
+  return html`<section class="ck-step" data-step="${name}" id="step-${name}">
+    <div class="ck-head"><span class="ck-num" aria-hidden="true">${n}</span>
+      <div class="ck-titles"><span class="ck-where"></span><h2>${title}</h2><p class="ck-sum"></p></div>
+      <button type="button" class="link ck-edit" hidden>Edit</button></div>
+    <div class="ck-body">${body}</div>
+    ${last ? '' : html`<div class="ck-actions" hidden><p class="ck-error" role="alert"></p><button type="button" class="btn ck-next">Continue</button></div>`}
+  </section>`;
+}
+
 /** Contact step: signed in, sign in, create an account, or continue as a guest. */
 function contactFieldsetHtml(customer, values, nextUrl) {
-  // Sits at the top of the booking form (Andrew, 29 Nov 2026): register, sign in or continue as a guest.
+  // Comes just before Payment (Andrew, 9 Dec 2026): register, sign in or continue as a guest.
   if (customer) {
     return html`<div class="card account-top signed-in">
       <p>Booking as <strong>${customer.name}</strong> (${customer.email}). It will appear in <a href="/account">My account</a>.</p>
@@ -250,7 +264,7 @@ function contactFieldsetHtml(customer, values, nextUrl) {
   }
   const mode = values.account_mode === 'create' ? 'create' : 'guest';
   return html`<fieldset class="card account-pick account-top">
-    <legend>Register, sign in or continue as a guest</legend>
+    <legend class="sr-only">Register, sign in or continue as a guest</legend>
     <div class="account-choices">
       <label class="choice"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? raw('checked') : ''}> Register</label>
       <a class="choice" href="/account/signin?next=${encodeURIComponent(nextUrl)}">Sign in</a>
@@ -402,7 +416,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}"
             data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? views.dueText(B.balanceDueDate(trip, p.location)) : null])) })}">
-          ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}
+          ${stepHtml('journey', 1, 'Your journey', html`
           ${(() => {
             const trips = B.listOpenTrips(db);
             const pts = itin.datedPoints(trip);
@@ -410,30 +424,44 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             const to = pts.find(p => p.i > from.i && p.location === values.to_stop) || pts[pts.length - 1];
             return html`<fieldset class="card journey-pick" id="journey" data-trip="${trip.code}" data-date="${from.date}"
                 data-trips="${JSON.stringify(journeyData(trips.some(o => o.code === trip.code) ? trips : [trip, ...trips]))}">
-            <legend>Your journey</legend>
+            <legend class="sr-only">Your journey</legend>
             ${journeyFieldsHtml({ names: { from: 'from_stop', date: 'trip_date', to: 'to_stop' }, date: from.date,
               fromOpts: points.slice(0, -1).map((p, k) => html`<option value="${p.location}" data-i="${k}" ${from.location === p.location ? raw('selected') : ''}>${p.location}, day ${p.day} at ${p.time}</option>`),
               toOpts: points.slice(1).map((p, k) => html`<option value="${p.location}" data-i="${k + 1}" ${to.location === p.location ? raw('selected') : ''}>${p.location}, day ${p.arriveDay} around ${p.arriveTime}</option>`) })}
             <p class="hint" id="journey-kind">Full journey</p>
           </fieldset>`;
           })()}
+          `)}
+          ${stepHtml('passengers', 2, "Who's travelling", html`
         <div class="book-grid">
         <div class="book-form">
-          <h2>Who's travelling</h2>
           ${Array.from({ length: B.MAX_PASSENGERS }, (_, i) => passengerFieldset(i, map, values))}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint">Up to ${B.MAX_PASSENGERS} passengers, each with up to ${B.MAX_DOGS_PER_PASSENGER} pets.</p>
+        </div>
+        <div class="book-map">
+          <h3>Choose seats</h3>
+          <p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger, or use the seat lists.</p>
+          ${seatMapHtml(map, { interactive: true })}
+        </div>
+        </div>`)}
+          ${stepHtml('pets', 3, 'Pet documents and bays', html`
           ${(() => { const d = petDocsData(trip, points); return d ? html`<div class="card pet-docs" id="pet-docs" hidden data-docs="${JSON.stringify(d)}">
-            <h2>Your pet's travel documents</h2>
+            <h3>Your pet's travel documents</h3>
             <div id="pet-docs-list"></div>
             <label class="check docs-ack"><input type="checkbox" name="docs_ack" value="yes" id="docs_ack" ${values.docs_ack === 'yes' ? raw('checked') : ''}>
               <span>I understand that each pet above must have these documents, that I upload them in My account after booking, and that boarding passes are only issued once every document is approved. A pet without the right documents cannot travel.</span></label>
           </div>` : ''; })()}
-          <h2 class="bay-head">Choose pet bays</h2>
-          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Click a free bay to give it to the highlighted pet, or leave it on automatic and we'll pick the best free bay.</p>
+          <h3 class="bay-head">Choose pet bays</h3>
+          <div class="ck-pets" id="ck-pets" aria-label="Choose which pet to pick a bay for"></div>
+          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then click a free bay for it, or leave it on automatic and we'll pick the best free bay.</p>
           ${bayMapHtml(map, { interactive: true })}
+          `)}
+          ${stepHtml('details', 4, req.customer ? 'Your details' : 'Register, sign in or continue as a guest', html`
+  ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}`)}
+          ${stepHtml('payment', 5, 'Payment', html`
           <fieldset class="card">
-            <legend>Payment</legend>
+            <legend class="sr-only">Payment</legend>
             ${(() => {
               const from = values.from_stop || points[0].location, ok = B.depositAvailable(trip, from);
               const due = ok ? views.dueText(B.balanceDueDate(trip, from)) : '';
@@ -448,20 +476,15 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
                 <tr id="deposit-row" hidden><td>Deposit to pay now (${B.DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
             <button class="btn" type="submit">Continue to payment</button>
           </fieldset>
-        </div>
-        <div class="book-map">
-          <h2>Choose seats</h2>
-          <p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger, or use the seat lists.</p>
-          ${seatMapHtml(map, { interactive: true })}
-        </div>
-        </div>
+          `, true)}
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">${money(0)}</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
       </form>
       <section class="fares"><h2>Prices</h2>${faresTableHtml(trip)}
         <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       ${itineraryHtml(trip)}
       ${pickerScripts}
-      <script src="/js/booking.js?v=20261208e" defer></script>`}` }));
+      <script src="/js/checkout-steps.js?v=20261209a" defer></script>
+      <script src="/js/booking.js?v=20261209s" defer></script>`}` }));
   }
 
   r.get('/trips/:code', (req, res) => {

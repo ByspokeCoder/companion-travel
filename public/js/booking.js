@@ -266,4 +266,6 @@
   setActivePet(slots()[0] || null);
   syncButtons();
   refresh();
+  // One step at a time (public/js/checkout-steps.js).
+  if (window.CTSteps) window.CTSteps.mount(form);
 })();

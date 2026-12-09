@@ -244,7 +244,7 @@ fieldset.passenger { position: relative; }
 .add-pax { margin-bottom: 6px; }
 .btn-small { padding: 7px 14px; font-size: .9rem; }
 [hidden] { display: none !important; }
-/* Register / sign in / guest, at the top of the booking form */
+/* Register / sign in / guest, the step before Payment */
 .account-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
 .account-choices .choice { position: relative; display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 6px; margin: 0; border: 1px solid var(--bk-line); border-radius: 12px; font-weight: 600; font-size: .92rem; line-height: 1.2; color: var(--bk-ink); text-decoration: none; cursor: pointer; background: #fff; text-align: center; }
 .account-choices .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
@@ -288,6 +288,8 @@ fieldset.passenger { position: relative; }
 .jp-start { max-width: 860px; }
 /* The rest of the booking form waits until the journey is chosen */
 #book-form.journey-pending > :not(.journey-pick), #book.journey-pending > :not(.journey-pick) { display: none; }
+#book-form.steps-on.journey-pending > :is([data-step="journey"], .ck-progress), #book.steps-on.journey-pending > :is([data-step="journey"], .ck-progress) { display: block; }
+.steps-on.journey-pending .ck-progress { display: flex !important; }
 #journey-kind:empty { display: none; }
 
 /* Admin schedule */
@@ -318,3 +320,54 @@ details.sched-trip[open] > summary { margin-bottom: 8px; }
 .sched-when { font-weight: 600; min-width: 9.5em; }
 .sched-route { font-family: var(--heading, Georgia, serif); color: var(--bk-ink); font-weight: 600; }
 details.sched-trip summary small { color: var(--bk-muted); margin-left: auto; }
+
+/* Step-by-step booking form (public/js/checkout-steps.js) */
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.ck-step { margin-bottom: 18px; scroll-margin-top: 96px; }
+.ck-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.ck-head h2 { margin: 0; font-size: 1.45rem; line-height: 1.2; }
+.ck-titles { flex: 1; min-width: 0; }
+.ck-num { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--bk-ink); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; margin-top: 2px; }
+.ck-where { display: none; }
+.ck-sum { margin: 4px 0 0; color: var(--bk-muted); font-size: .95rem; overflow-wrap: anywhere; }
+.ck-sum:empty { display: none; }
+.ck-edit { flex: none; margin-top: 6px; font-weight: 600; }
+.steps-on .ck-where { display: block; font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--bk-muted); margin-bottom: 2px; }
+.steps-on .ck-step.ck-done { background: var(--bk-card); border: 1px solid var(--bk-line); border-radius: 14px; padding: 14px 18px; margin-bottom: 10px; }
+.steps-on .ck-step.ck-done .ck-head { margin-bottom: 0; }
+.steps-on .ck-step.ck-done .ck-head h2 { font-size: 1.1rem; }
+.steps-on .ck-step.ck-done .ck-where { display: none; }
+.steps-on .ck-step.ck-done .ck-num { background: #E7F1EF; color: var(--bk-ink); }
+.steps-on .ck-step.ck-open { margin-top: 22px; }
+.ck-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; margin-top: 8px; }
+.ck-actions .btn { min-width: 160px; }
+.ck-error { flex: 1 1 260px; margin: 0; color: #A3361F; font-weight: 600; }
+.ck-error:empty { display: none; }
+.steps-on .passenger .bay-pick { display: none; }
+/* Progress bar: where the customer is in the booking */
+.ck-progress { list-style: none; display: flex; gap: 6px; margin: 0 0 18px; padding: 0; counter-reset: none; }
+.ck-progress li { flex: 1 1 0; min-width: 0; }
+.ck-progress li > * { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 8px 2px 0; border: 0; border-top: 4px solid var(--bk-line); background: none; font: inherit; color: var(--bk-muted); text-align: center; }
+.ck-progress button { cursor: pointer; }
+.ck-progress b { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--bk-line); background: #fff; font-size: .85rem; }
+.ck-progress em { font-style: normal; font-size: .85rem; font-weight: 600; line-height: 1.2; }
+.ck-progress li.done > * { border-top-color: var(--bk-ink-2); color: var(--bk-ink-2); }
+.ck-progress li.done b { background: #E7F1EF; border-color: var(--bk-ink-2); }
+.ck-progress li.done button:hover em { text-decoration: underline; }
+.ck-progress li.now > * { border-top-color: var(--bk-accent); color: var(--bk-ink); }
+.ck-progress li.now b { background: var(--bk-ink); border-color: var(--bk-ink); color: #fff; }
+/* Which pet the bay map is choosing for */
+.ck-pets { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.ck-pets:empty { display: none; }
+.ck-chip { display: inline-flex; flex-direction: column; align-items: flex-start; padding: 8px 14px; border: 1px solid var(--bk-line); border-radius: 12px; background: #fff; font: inherit; color: var(--bk-ink); cursor: pointer; text-align: left; }
+.ck-chip small { color: var(--bk-muted); font-size: .8rem; }
+.ck-chip.on { border-color: var(--bk-ink); background: var(--bk-ink); color: #fff; }
+.ck-chip.on small { color: #DDEBE8; }
+/* The phone's sticky bar says Continue until the last step */
+.steps-on .ck-step > .ck-body > .card:first-child, .steps-on .ck-step > .ck-body > fieldset:first-child { margin-top: 0; }
+@media (max-width: 640px) {
+  .ck-progress em { font-size: .7rem; }
+  .ck-progress b { width: 22px; height: 22px; font-size: .75rem; }
+  .ck-head h2 { font-size: 1.25rem; }
+  .ck-actions .btn { width: 100%; }
+}

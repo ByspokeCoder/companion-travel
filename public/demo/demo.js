@@ -285,6 +285,16 @@
   }
 
   // ---------- Step 2: tickets, seats, pets, details ----------
+  // One step of the step-by-step booking form (public/js/checkout-steps.js), same markup as routes/booking.js.
+  function ckStep(name, n, title, body, last) {
+    return `<section class="ck-step" data-step="${name}" id="step-${name}">
+      <div class="ck-head"><span class="ck-num" aria-hidden="true">${n}</span>
+        <div class="ck-titles"><span class="ck-where"></span><h2>${esc(title)}</h2><p class="ck-sum"></p></div>
+        <button type="button" class="link ck-edit" hidden>Edit</button></div>
+      <div class="ck-body">${body}</div>
+      ${last ? '' : '<div class="ck-actions" hidden><p class="ck-error" role="alert"></p><button type="button" class="btn ck-next">Continue</button></div>'}
+    </section>`;
+  }
   function viewTrip(code, q, error, values) {
     const t = tripBy(code);
     if (!t) return go('/book');
@@ -328,9 +338,37 @@
       ${(t.status || 'open') !== 'open' ? '<div class="card"><p>This coach is not open for booking. <a href="#/book">Choose another journey</a>.</p></div>' : ''}
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
       <form id="book" novalidate>
+        ${ckStep('journey', 1, 'Your journey', `
+        <fieldset class="card journey-pick" id="journey"><legend class="sr-only">Your journey</legend>
+          ${pickerFields({ from: 'from', fromId: 'from_stop', date: 'trip_date', to: 'to', toId: 'to_stop' },
+            pts.slice(0, -1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k}" ${p.location === fromSel ? 'selected' : ''}>${esc(p.location)}</option>`).join(''),
+            pts.slice(1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k + 1}" ${p.location === toSel ? 'selected' : ''}>${esc(p.location)}</option>`).join(''),
+            addDays(t.date, ((pts.find((p) => p.location === fromSel) || pts[0]).day || 1) - 1))}
+          <p class="hint" id="journey-kind"></p></fieldset>
+`)}
+        ${ckStep('passengers', 2, "Who's travelling", `<div class="book-grid"><div class="book-form">
+          ${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
+          <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
+          <p class="hint">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
+        </div><div class="book-map">
+          <h3>Choose seats</h3><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
+          <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
+            ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
+            <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
+        </div></div>`)}
+        ${ckStep('pets', 3, 'Pet documents and bays', `
+          <div class="card pet-docs" id="pet-docs" hidden><h3>Your pet's travel documents</h3><div id="pet-docs-list"></div>
+            <label class="check docs-ack"><input type="checkbox" name="docs_ack" value="yes" id="docs_ack" ${v.docs_ack === 'yes' ? 'checked' : ''}>
+              <span>I understand that each pet above must have these documents, that I upload them in My account after booking, and that boarding passes are only issued once every document is approved. A pet without the right documents cannot travel.</span></label></div>
+          <h3 class="bay-head">Choose pet bays</h3>
+          <div class="ck-pets" id="ck-pets" aria-label="Choose which pet to pick a bay for"></div>
+          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then click a free bay for it, or leave it on automatic and we'll pick the best free bay.</p>
+          ${bayMap}
+`)}
+        ${ckStep('details', 4, user ? 'Your details' : 'Register, sign in or continue as a guest', `
         ${user ? `<div class="card account-top signed-in"><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}). It will appear in <a href="#/account">My account</a>.</p>
             ${v.phone !== undefined ? CTPhone.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone }) : CTPhone.fieldHtml({ name: 'phone', stored: user.phone })}</div>`
-          : `<fieldset class="card account-pick account-top"><legend>Register, sign in or continue as a guest</legend>
+          : `<fieldset class="card account-pick account-top"><legend class="sr-only">Register, sign in or continue as a guest</legend>
             <div class="account-choices">
               <label class="choice"><input type="radio" name="account_mode" value="create" ${mode === 'create' ? 'checked' : ''}> Register</label>
               <a class="choice" href="#/signin?next=${encodeURIComponent(location.hash.slice(1))}">Sign in</a>
@@ -340,23 +378,9 @@
             ${CTPhone.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone })}</div>
             <label class="account-password">Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8"></label>
             <p class="hint account-hint">Registering keeps your bookings, documents and boarding passes together in My account.</p></fieldset>`}
-        <fieldset class="card journey-pick" id="journey"><legend>Your journey</legend>
-          ${pickerFields({ from: 'from', fromId: 'from_stop', date: 'trip_date', to: 'to', toId: 'to_stop' },
-            pts.slice(0, -1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k}" ${p.location === fromSel ? 'selected' : ''}>${esc(p.location)}</option>`).join(''),
-            pts.slice(1).map((p, k) => `<option value="${esc(p.location)}" data-i="${k + 1}" ${p.location === toSel ? 'selected' : ''}>${esc(p.location)}</option>`).join(''),
-            addDays(t.date, ((pts.find((p) => p.location === fromSel) || pts[0]).day || 1) - 1))}
-          <p class="hint" id="journey-kind"></p></fieldset>
-        <div class="book-grid"><div class="book-form">
-          <h2>Who's travelling</h2>${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
-          <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
-          <p class="hint">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
-          <div class="card pet-docs" id="pet-docs" hidden><h2>Your pet's travel documents</h2><div id="pet-docs-list"></div>
-            <label class="check docs-ack"><input type="checkbox" name="docs_ack" value="yes" id="docs_ack" ${v.docs_ack === 'yes' ? 'checked' : ''}>
-              <span>I understand that each pet above must have these documents, that I upload them in My account after booking, and that boarding passes are only issued once every document is approved. A pet without the right documents cannot travel.</span></label></div>
-          <h2 class="bay-head">Choose pet bays</h2>
-          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Click a free bay to give it to the highlighted pet, or leave it on automatic and we'll pick the best free bay.</p>
-          ${bayMap}
-          <fieldset class="card"><legend>Payment</legend>
+`)}
+        ${ckStep('payment', 5, 'Payment', `
+          <fieldset class="card"><legend class="sr-only">Payment</legend>
             <label class="radio"><input type="radio" name="mode" value="pay_now" ${v.mode !== 'deposit' ? 'checked' : ''}> Pay the full price now</label>
             <label class="radio" id="deposit-option"><input type="radio" name="mode" value="deposit" ${v.mode === 'deposit' ? 'checked' : ''}>
               <span>Pay a ${DEPOSIT_PERCENT}% reservation deposit now (full payment must be made latest ${BALANCE_DAYS} days before departure date) <small class="hint" id="deposit-note"></small></span></label>
@@ -365,13 +389,7 @@
               <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">€0</strong></td></tr>
                 <tr id="deposit-row" hidden><td>Deposit to pay now (${DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
             <button class="btn" type="submit">Continue to payment</button></fieldset>
-        </div><div class="book-map">
-          <h2>Choose seats</h2><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
-          <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
-            ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
-            <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
-        </div>
-        </div>
+`, true)}
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">€0</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
       </form>`);
 
@@ -533,6 +551,8 @@
     });
     pickerReady = true;
     form.addEventListener('input', refresh); form.addEventListener('change', refresh); setActivePet(slots()[0] || null); syncButtons(); refresh();
+    // One step at a time (public/js/checkout-steps.js).
+    if (window.CTSteps) window.CTSteps.mount(form);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

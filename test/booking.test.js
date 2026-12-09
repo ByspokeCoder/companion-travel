@@ -514,6 +514,10 @@ test('itinerary: real route, reverse, and admin text format', async (t) => {
   const page = await (await fetch(`${base}/trips/${TRIP}`)).text();
   assert.match(page, /Clermont-Ferrand/);
   assert.match(page, /Animal welfare stop/);
+  // Step-by-step form (Andrew, 9 Dec 2026): register / sign in / guest comes just before Payment.
+  const order = ['journey', 'passengers', 'pets', 'details', 'payment'].map(s => page.indexOf(`data-step="${s}"`));
+  assert.ok(order.every((n, i) => n > -1 && (i === 0 || n > order[i - 1])), `steps out of order: ${order}`);
+  assert.ok(page.indexOf('Register, sign in or continue as a guest') > order[3] && page.indexOf('Register, sign in or continue as a guest') < order[4]);
   const list = await (await fetch(`${base}/book?list=1`)).text();
   assert.match(list, /3 days, overnight in Peñíscola and Clermont-Ferrand/);
 });
