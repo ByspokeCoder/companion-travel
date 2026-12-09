@@ -367,3 +367,14 @@ details.sched-trip summary small { color: var(--bk-muted); margin-left: auto; }
   .ck-actions .btn { width: 100%; }
 }
 .steps-on .ck-edit { margin-top: 0; }
+/* Passenger and pet fields (Andrew, 9 Dec 2026): smaller text, more room, Breed wide enough for e.g. "Weimaraner" */
+.book-form { container-type: inline-size; }
+fieldset.passenger label { font-size: .88rem; font-weight: 600; color: var(--bk-muted); margin-bottom: 14px; }
+fieldset.passenger input, fieldset.passenger select { font-size: .95rem; padding: 8px 10px; margin-top: 6px; color: var(--bk-text); font-weight: 400; }
+fieldset.passenger .dog-fields { padding-top: 12px; margin-top: 6px; }
+fieldset.passenger .dog-title { font-size: .85rem; }
+.grid4 { gap: 0 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (min-width: 720px) { .grid4 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@container (min-width: 600px) { .grid4 { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.25fr) minmax(0, 1.1fr); } }
+/* Phones: keep 16px text in fields so iPhones don't zoom in on tap */
+@media (max-width: 640px) { fieldset.passenger input, fieldset.passenger select { font-size: 16px; } }
