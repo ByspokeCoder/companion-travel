@@ -47,9 +47,9 @@
       [{ name: 'Javier Ruiz', seat: '2C', pets: [pet('Coco', 'medium', 'Bay 16', 'medium')] }], 'deposit_paid', 30);
     mk('MAL-MAI-2027-06-01', 'Malaga', 'Barcelona', 'Anna Schmidt', 'anna@example.com', [{ name: 'Anna Schmidt', seat: '5A', pets: [] }], 'paid', 50);
     mk('MAL-MAI-2027-06-01', 'Murcia', 'Perpignan', 'Owen Davies', 'owen@example.com', [{ name: 'Owen Davies', seat: '7C', pets: [] }], 'reserved', 6);
-    mk('MAI-MAL-2027-06-08', 'Maidstone', 'Malaga', 'Priya Shah', 'priya@example.com',
+    mk('MAI-MAL-2027-06-05', 'Maidstone', 'Malaga', 'Priya Shah', 'priya@example.com',
       [{ name: 'Priya Shah', seat: '3A', pets: [pet('Rolo', 'large', 'Bay 2', 'large')] }, { name: 'Dev Shah', seat: '3B', pets: [] }], 'paid', 20);
-    mk('MAI-MAL-2027-06-08', 'Maidstone', 'Valencia', 'Grace Lee', 'grace@example.com', [{ name: 'Grace Lee', seat: '8C', pets: [pet('Pepper', 'medium', 'Bay 17', 'medium')] }], 'deposit_paid', 10);
+    mk('MAI-MAL-2027-06-05', 'Maidstone', 'Valencia', 'Grace Lee', 'grace@example.com', [{ name: 'Grace Lee', seat: '8C', pets: [pet('Pepper', 'medium', 'Bay 17', 'medium')] }], 'deposit_paid', 10);
     // Some documents waiting for review.
     [[a, 3], [b, 2]].forEach(([bk, n]) => {
       const items = [].concat.apply([], D().docStatus(bk).lists.map((l) => l.items)).slice(0, n);
@@ -76,7 +76,7 @@
     if (nav && nav.scrollIntoView && window.innerWidth < 600) nav.scrollIntoView({ block: 'nearest', inline: 'center' });
     document.getElementById('dadm-reset').addEventListener('click', () => {
       if (!window.confirm('Remove the sample data and any bookings made in this demo?')) return;
-      try { localStorage.removeItem('ct_demo_v1'); localStorage.removeItem('ct_demo_trips'); localStorage.removeItem('ct_demo_weekly'); } catch (e) { /* ignore */ }
+      try { localStorage.removeItem('ct_demo_v2'); localStorage.removeItem('ct_demo_trips_v2'); localStorage.removeItem('ct_demo_weekly_v2'); } catch (e) { /* ignore */ }
       location.hash = '#/admin'; location.reload();
     });
   }

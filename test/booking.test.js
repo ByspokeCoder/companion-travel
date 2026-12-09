@@ -349,7 +349,7 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   assert.match(text, /<option value="">Choose where you join<\/option>/);
   assert.match(text, /journey-picker\.js/);
   res = await me.get('/book?from=Maidstone&to=Malaga');
-  assert.match(await res.text(), /action="\/trips\/MAI-MAL-2027-06-08\/book"/);
+  assert.match(await res.text(), /action="\/trips\/MAI-MAL-2027-06-05\/book"/);
   res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
   assert.match(await res.text(), /No journeys found/);
   res = await me.get(`/trips/${TRIP}?from=Pe%C3%B1%C3%ADscola&to=Maidstone`);
@@ -623,8 +623,8 @@ test('admin schedule: add a trip, edit its dates and times, and booking follows 
   const journeys = await (await fetch(`${base}/api/journeys`)).json();
   const mal = journeys.flatMap(j => j.points.slice(0, -1).filter(p => p.l === 'Malaga').map(p => p.d));
   assert.deepEqual(mal.sort(), ['2027-06-01', '2027-07-07']);
-  const back = journeys.find(j => j.code === 'MAI-MAL-2027-06-08');
-  assert.equal(back.points.find(p => p.l === 'Valencia').d, '2027-06-10');
+  const back = journeys.find(j => j.code === 'MAI-MAL-2027-06-05');
+  assert.equal(back.points.find(p => p.l === 'Valencia').d, '2027-06-07');
 
   // A stop a customer has booked can't be removed
   B.createBooking(db, 'MAL-MAI-2027-06-01', req({ from_stop: 'Malaga', to_stop: 'Valencia', passengers: [{ name: 'Jo', seat: '3A', dogs: [] }] }));
@@ -642,24 +642,27 @@ test('admin schedule: add a trip, edit its dates and times, and booking follows 
   assert.match(text, /Edit the stops, dates and times on the schedule/);
 });
 
-test('weekly timetable: one journey a week, each starting where the last one ended', async (t) => {
+test('weekly timetable: both directions every week, back after a rest day in the UK', async (t) => {
   const W = require('../lib/weekly');
   const db = freshDb();
   const added = W.topUp(db, new Date('2026-12-08T12:00:00Z'));
   const trips = db.prepare('SELECT code, origin, destination, depart_at, arrive_at FROM trips ORDER BY depart_at').all();
-  // 1 June 2027 to 52 weeks after 1 June (the first journey is after today) = 53 weeks; the two seeded weeks are kept.
-  assert.equal(trips.length, 53);
-  assert.equal(added.length, 51);
-  assert.deepEqual(trips.slice(0, 4).map(x => [x.depart_at, x.origin, x.destination]), [
-    ['2027-06-01T08:00', 'Malaga', 'Maidstone'], ['2027-06-08T08:00', 'Maidstone', 'Malaga'],
-    ['2027-06-15T08:00', 'Malaga', 'Maidstone'], ['2027-06-22T08:00', 'Maidstone', 'Malaga']]);
-  assert.equal(trips[2].code, 'MAL-MAI-2027-06-15');
-  assert.equal(trips[2].arrive_at, '2027-06-17T18:00');
-  assert.ok(trips.every(x => new Date(x.depart_at.slice(0, 10) + 'T12:00:00Z').getUTCDay() === 2), 'every week on a Tuesday');
+  // 1 June 2027 to 52 weeks after: 53 Tuesdays out, 52 Saturdays back; the two seeded trips are kept.
+  assert.equal(trips.length, 105);
+  assert.equal(added.length, 103);
+  assert.deepEqual(trips.slice(0, 4).map(x => [x.depart_at, x.arrive_at, x.origin, x.destination]), [
+    ['2027-06-01T08:00', '2027-06-03T18:00', 'Malaga', 'Maidstone'], ['2027-06-05T08:00', '2027-06-07T18:00', 'Maidstone', 'Malaga'],
+    ['2027-06-08T08:00', '2027-06-10T18:00', 'Malaga', 'Maidstone'], ['2027-06-12T08:00', '2027-06-14T18:00', 'Maidstone', 'Malaga']]);
+  assert.equal(trips[2].code, 'MAL-MAI-2027-06-08');
+  const day = (x) => new Date(x.depart_at.slice(0, 10) + 'T12:00:00Z').getUTCDay();
+  assert.ok(trips.filter(x => x.origin === 'Malaga').every(x => day(x) === 2), 'out every Tuesday');
+  assert.ok(trips.filter(x => x.origin === 'Maidstone').every(x => day(x) === 6), 'back every Saturday');
+  // The coach is always back before it leaves again
+  for (let i = 1; i < trips.length; i++) assert.ok(trips[i].depart_at > trips[i - 1].arrive_at, trips[i].code);
 
-  // A cancelled or deleted week isn't added again
+  // A cancelled or deleted trip isn't added again
   db.prepare("UPDATE trips SET status = 'cancelled' WHERE code = 'MAL-MAI-2027-06-15'").run();
-  db.prepare("DELETE FROM trips WHERE code = 'MAI-MAL-2027-06-22'").run();
+  db.prepare("DELETE FROM trips WHERE code = 'MAI-MAL-2027-06-19'").run();
   assert.deepEqual(W.topUp(db, new Date('2026-12-08T12:00:00Z')), []);
 
   // A time change can be copied to later weeks from the same place, except weeks with bookings
@@ -686,10 +689,13 @@ test('weekly timetable: one journey a week, each starting where the last one end
   let res = await post(`${base}/admin/schedule/weekly`, { first_date: '2027-06-01', first_origin: 'Malaga', weeks_ahead: '10' }, H);
   assert.equal(res.headers.get('location'), '/admin/schedule?added=0');
   assert.equal(W.settings(db2).enabled, false);
-  res = await post(`${base}/admin/schedule/weekly`, { enabled: '1', first_date: '2027-06-01', first_origin: 'Malaga', weeks_ahead: '10' }, H);
+  res = await post(`${base}/admin/schedule/weekly`, { enabled: '1', first_date: '2027-06-01', first_origin: 'Malaga', weeks_ahead: '10', return_days: '4' }, H);
   assert.equal(res.headers.get('location'), '/admin/schedule?added=0');
+  assert.equal(W.settings(db2).returnDays, 4);
   // The booking calendar offers every week from Malaga
   const journeys = await (await fetch(`${base}/api/journeys`)).json();
   const mal = journeys.filter(j => j.points[0].l === 'Malaga').map(j => j.points[0].d);
-  assert.deepEqual(mal.slice(0, 3), ['2027-06-01', '2027-06-15', '2027-06-29']);
+  assert.deepEqual(mal.slice(0, 3), ['2027-06-01', '2027-06-08', '2027-06-15']);
+  const mai = journeys.filter(j => j.points[0].l === 'Maidstone').map(j => j.points[0].d);
+  assert.deepEqual(mai.slice(0, 3), ['2027-06-05', '2027-06-12', '2027-06-19']);
 });

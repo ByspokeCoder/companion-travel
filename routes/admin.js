@@ -200,14 +200,15 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
       <h1>Coach schedule</h1>
       <p class="lead">The days and times the coach calls at each place. Customers can only book the dates listed here: they choose a departure, then one of these dates, then a destination.</p>
       ${err ? html`<div class="alert">${err}</div>` : ''}
-      ${added !== null ? html`<div class="alert alert-ok">Weekly timetable saved. ${added ? `${added} new week${added === 1 ? '' : 's'} added.` : 'No weeks were missing.'}</div>` : ''}
+      ${added !== null ? html`<div class="alert alert-ok">Weekly timetable saved. ${added ? `${added} new trip${added === 1 ? '' : 's'} added.` : 'No trips were missing.'}</div>` : ''}
       ${(() => { const w = W.settings(db); return html`<form method="post" action="/admin/schedule/weekly" class="card" id="weekly">
         <h2>Weekly timetable</h2>
-        <p class="hint">The same journey every week, on the same weekday. Each week starts where the last one ended: ${w.firstOrigin} to ${w.firstOrigin === 'Malaga' ? 'Maidstone' : 'Malaga'}, then back the next week, and so on. New weeks copy the stops, times and prices of the latest trip from the same place. You can still change or cancel any single week below.</p>
+        <p class="hint">Both directions every week: ${w.firstOrigin} to ${w.firstOrigin === 'Malaga' ? 'Maidstone' : 'Malaga'} leaves on the weekday of the first journey, then after a rest day the coach comes back. New trips copy the stops, times and prices of the latest trip from the same place. You can still change or cancel any single trip below.</p>
         <div class="grid2">
           <label class="check"><input type="checkbox" name="enabled" value="1" ${w.enabled ? raw('checked') : ''}> <span>Repeat every week</span></label><span></span>
           <label>First weekly journey<input type="date" name="first_date" value="${w.firstDate}" required></label>
           <label>It starts from<select name="first_origin">${['Malaga', 'Maidstone'].map(o => html`<option ${w.firstOrigin === o ? raw('selected') : ''}>${o}</option>`)}</select></label>
+          <label>The return leaves<select name="return_days">${[[4, '4 days later (one rest day, e.g. Saturday)'], [3, '3 days later (no rest day, e.g. Friday)']].map(([d, l]) => html`<option value="${d}" ${w.returnDays === d ? raw('selected') : ''}>${l}</option>`)}</select></label>
           <label>Keep this many weeks bookable ahead<input type="number" name="weeks_ahead" min="1" max="104" value="${w.weeksAhead}"></label>
         </div>
         <button class="btn" type="submit">Save and add missing weeks</button>
@@ -239,7 +240,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
 
   r.post('/admin/schedule/weekly', form, (req, res) => {
     try {
-      W.saveSettings(db, { enabled: req.body.enabled === '1', firstDate: String(req.body.first_date || ''), firstOrigin: String(req.body.first_origin || ''), weeksAhead: req.body.weeks_ahead });
+      W.saveSettings(db, { enabled: req.body.enabled === '1', firstDate: String(req.body.first_date || ''), firstOrigin: String(req.body.first_origin || ''), weeksAhead: req.body.weeks_ahead, returnDays: Number(req.body.return_days) || 4 });
     } catch (e) { return res.redirect(303, `/admin/schedule?error=${encodeURIComponent(e.message)}`); }
     const added = W.topUp(db);
     res.redirect(303, `/admin/schedule?added=${added.length}`);

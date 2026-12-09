@@ -28,10 +28,11 @@
   const SOUTH_DAYS = buildDays(SOUTH), NORTH_DAYS = buildDays(SOUTH.slice().reverse().map((d) => d.slice().reverse()));
   const DEFAULT_TRIPS = () => [
     { code: 'MAL-MAI-2027-06-01', origin: 'Malaga', destination: 'Maidstone', date: '2027-06-01', status: 'open', days: buildDays(SOUTH) },
-    { code: 'MAI-MAL-2027-06-08', origin: 'Maidstone', destination: 'Malaga', date: '2027-06-08', status: 'open', days: buildDays(SOUTH.slice().reverse().map((d) => d.slice().reverse())) },
+    { code: 'MAI-MAL-2027-06-05', origin: 'Maidstone', destination: 'Malaga', date: '2027-06-05', status: 'open', days: buildDays(SOUTH.slice().reverse().map((d) => d.slice().reverse())) },
   ];
   // The coach schedule: kept in this browser so the demo admin can add trips and change times.
-  const TRIP_STORE = 'ct_demo_trips';
+  // v2 (9 Dec 2026): both directions every week, so earlier demo data starts afresh.
+  const TRIP_STORE = 'ct_demo_trips_v2';
   function loadTrips() {
     let v = null;
     try { v = JSON.parse(localStorage.getItem(TRIP_STORE) || 'null'); } catch (e) { /* fall back */ }
@@ -39,15 +40,16 @@
     if (weeklyTopUp(trips).length) { try { localStorage.setItem(TRIP_STORE, JSON.stringify(trips)); } catch (e) { /* private mode */ } }
     return trips;
   }
-  // ---------- Weekly timetable (Andrew, 8 Dec 2026; same rules as lib/weekly.js) ----------
-  // The same journey every week on the same weekday, each starting where the last one ended.
+  // ---------- Weekly timetable (Andrew, 8 and 9 Dec 2026; same rules as lib/weekly.js) ----------
+  // Both directions every week: out on the first journey's weekday (Tuesday), back after a rest
+  // day in the UK (Saturday).
   // Missing weeks are added up to `weeksAhead` weeks ahead; a week once added (then moved,
   // cancelled or removed) is never added again.
-  const WEEKLY_STORE = 'ct_demo_weekly';
+  const WEEKLY_STORE = 'ct_demo_weekly_v2';
   function weeklySettings() {
     let v = {};
     try { v = JSON.parse(localStorage.getItem(WEEKLY_STORE) || '{}') || {}; } catch (e) { /* defaults */ }
-    return Object.assign({ enabled: true, firstDate: '2027-06-01', firstOrigin: 'Malaga', weeksAhead: 52, done: [] }, v);
+    return Object.assign({ enabled: true, firstDate: '2027-06-01', firstOrigin: 'Malaga', weeksAhead: 52, returnDays: 4, done: [] }, v);
   }
   const saveWeekly = (w) => { try { localStorage.setItem(WEEKLY_STORE, JSON.stringify(w)); } catch (e) { /* private mode */ } };
   const otherEnd = (o) => (key(o) === 'malaga' ? 'Maidstone' : 'Malaga');
@@ -70,9 +72,11 @@
     for (let k = 0; k < 520; k++) {
       const date = addDays(w.firstDate, k * 7);
       if (date > end) break;
-      if (addDays(date, 3) < today || w.done.includes(date)) continue;
-      if (!trips.some((t) => t.date === date)) added.push(addWeekTrip(trips, k % 2 === 0 ? w.firstOrigin : otherEnd(w.firstOrigin), date));
-      w.done.push(date);
+      [[date, w.firstOrigin], [addDays(date, w.returnDays === 3 ? 3 : 4), otherEnd(w.firstOrigin)]].forEach(([d2, origin]) => {
+        if (d2 > end || addDays(d2, 3) < today || w.done.includes(d2)) return;
+        if (!trips.some((t) => t.date === d2)) added.push(addWeekTrip(trips, origin, d2));
+        w.done.push(d2);
+      });
     }
     saveWeekly(w);
     return added;
@@ -200,7 +204,7 @@
   ];
   const WEIGHTS = [['large', 'Over 20 kg'], ['medium', '10 to 20 kg'], ['small', 'Under 10 kg']];
   // A few seats already sold, so the demo coach looks like a real one.
-  const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '5A', '7C'], kennels: ['Bay 1', 'Bay 10', 'Bay 16'] }, 'MAI-MAL-2027-06-08': { seats: ['3A', '3B', '8C'], kennels: ['Bay 2', 'Bay 17'] } };
+  const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '5A', '7C'], kennels: ['Bay 1', 'Bay 10', 'Bay 16'] }, 'MAI-MAL-2027-06-05': { seats: ['3A', '3B', '8C'], kennels: ['Bay 2', 'Bay 17'] } };
 
   // ---------- Pet document rules (same as the documents module) ----------
   const COUNTRY = { malaga: 'ES', almeria: 'ES', murcia: 'ES', valencia: 'ES', peniscola: 'ES', barcelona: 'ES', perpignan: 'FR', 'la canourgue': 'FR', 'clermont-ferrand': 'FR', bourges: 'FR', versailles: 'FR', calais: 'FR', maidstone: 'GB' };
@@ -249,7 +253,7 @@
   const allPets = (b) => [].concat.apply([], b.passengers.map((p) => p.pets));
 
   // ---------- Storage ----------
-  const STORE = 'ct_demo_v1';
+  const STORE = 'ct_demo_v2';
   function load() {
     try { return Object.assign({ bookings: [], accounts: [], session: null, guest: [] }, JSON.parse(localStorage.getItem(STORE) || '{}')); }
     catch (e) { return { bookings: [], accounts: [], session: null, guest: [] }; }
@@ -953,15 +957,16 @@
       return `<div class="tbl-wrap"><table class="tbl sched-table"><thead><tr><th>Time</th><th>Place</th><th>What happens</th></tr></thead>
         ${groups.map((g) => `<tbody><tr class="sched-day"><th colspan="3">${longDay(g.date)}</th></tr>${g.rows.map((r) => `<tr><td>${r.time}${r.until ? '–' + r.until : ''}</td><td>${esc(r.location)}</td><td>${esc(r.activity)}</td></tr>`).join('')}</tbody>`).join('')}</table></div>`;
     };
-    const w = weeklySettings(), notice = q && q.added !== undefined ? `Weekly timetable saved. ${Number(q.added) ? `${q.added} new week${q.added === '1' ? '' : 's'} added.` : 'No weeks were missing.'}` : '';
+    const w = weeklySettings(), notice = q && q.added !== undefined ? `Weekly timetable saved. ${Number(q.added) ? `${q.added} new trip${q.added === '1' ? '' : 's'} added.` : 'No trips were missing.'}` : '';
     adminShell('Schedule', `<h1>Coach schedule</h1>
       <p class="lead">The days and times the coach calls at each place. Customers can only book the dates listed here: they choose a departure, then one of these dates, then a destination.</p>
       <div id="sched-err"></div>${notice ? `<div class="alert alert-ok">${notice}</div>` : ''}
       <form class="card" id="weekly"><h2>Weekly timetable</h2>
-        <p class="hint">The same journey every week, on the same weekday. Each week starts where the last one ended: ${esc(w.firstOrigin)} to ${esc(otherEnd(w.firstOrigin))}, then back the next week, and so on. New weeks copy the stops and times of the latest trip from the same place. You can still change or cancel any single week below.</p>
+        <p class="hint">Both directions every week: ${esc(w.firstOrigin)} to ${esc(otherEnd(w.firstOrigin))} leaves on the weekday of the first journey, then after a rest day the coach comes back. New trips copy the stops and times of the latest trip from the same place. You can still change or cancel any single trip below.</p>
         <div class="grid2"><label class="check"><input type="checkbox" name="enabled" value="1" ${w.enabled ? 'checked' : ''}> <span>Repeat every week</span></label><span></span>
           <label>First weekly journey<input type="date" name="first_date" value="${w.firstDate}" required></label>
           <label>It starts from<select name="first_origin">${['Malaga', 'Maidstone'].map((o) => `<option ${w.firstOrigin === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+          <label>The return leaves<select name="return_days">${[[4, '4 days later (one rest day, e.g. Saturday)'], [3, '3 days later (no rest day, e.g. Friday)']].map(([d, l]) => `<option value="${d}" ${w.returnDays === d ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label>Keep this many weeks bookable ahead<input type="number" name="weeks_ahead" min="1" max="104" value="${w.weeksAhead}"></label></div>
         <button class="btn" type="submit">Save and add missing weeks</button></form>
       <details class="card" id="add"><summary><strong>Add an extra trip</strong> <small>outside the weekly timetable</small></summary>
@@ -984,7 +989,7 @@
       const f = new FormData(e.target), cur = weeklySettings();
       if (!ISO.test(f.get('first_date') || '')) { document.getElementById('sched-err').innerHTML = '<div class="alert">Choose the date of the first weekly journey.</div>'; return; }
       saveWeekly(Object.assign(cur, { enabled: f.get('enabled') === '1', firstDate: f.get('first_date'), firstOrigin: f.get('first_origin') === 'Maidstone' ? 'Maidstone' : 'Malaga',
-        weeksAhead: Math.max(1, Math.min(104, parseInt(f.get('weeks_ahead'), 10) || 52)) }));
+        weeksAhead: Math.max(1, Math.min(104, parseInt(f.get('weeks_ahead'), 10) || 52)), returnDays: f.get('return_days') === '3' ? 3 : 4 }));
       const added = weeklyTopUp(TRIPS);
       saveTrips();
       go(`/admin/schedule?added=${added.length}`);
