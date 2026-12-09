@@ -345,23 +345,24 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
         <td>${t.origin} → ${t.destination}<br><small>${t.code}</small></td>
         <td>${m.total - m.available} / ${m.total}</td>
         <td>${m.kennels.filter(k => !k.available).length} / ${m.kennels.length}</td>
-        <td>${money(B.fares(t, 'full').single)} · ${money(B.fares(t, 'full').petSmall)}–${money(B.fares(t, 'full').petLarge)} with pet<br><small>1 to 6 stops ${money(B.fares(t, 'half').single)} · ${money(B.fares(t, 'half').petSmall)}–${money(B.fares(t, 'half').petLarge)}</small></td>
+        <td>${money(B.fares(t, 'full').person)} a person · ${money(B.fares(t, 'full').petSmall)}–${money(B.fares(t, 'full').petLarge)} a pet<br><small>1 to 6 stops ${money(B.fares(t, 'half').person)} · ${money(B.fares(t, 'half').petSmall)}–${money(B.fares(t, 'half').petLarge)}</small></td>
         <td>${badge(t.status)}</td>
         <td><a href="/admin/trips/${t.code}/manifest">Manifest</a> · <a href="/admin/schedule/${t.code}">Times</a> · <a href="/admin/trips/${t.code}">Edit</a> · <a href="/admin/bookings?trip=${encodeURIComponent(t.code)}">Bookings</a></td></tr>`; })}
       </tbody></table></div>`));
   });
 
+  // Flat fares (Andrew, 9 Dec 2026): one per person and one per pet, by weight. The 7 to 8 stop band is halfway.
   const FARES = [
-    ['full_single', '9 to 12 stops, 1 person'], ['full_pet_large', '9 to 12 stops, with a large animal (over 20 kg)'],
-    ['full_pet_small', '9 to 12 stops, with a small animal (20 kg or under)'], ['full_extra_pet', '9 to 12 stops, each extra pet'],
-    ['half_single', '1 to 6 stops, 1 person'], ['half_pet_large', '1 to 6 stops, with a large animal (over 20 kg)'],
-    ['half_pet_small', '1 to 6 stops, with a small animal (20 kg or under)'], ['half_extra_pet', '1 to 6 stops, each extra pet'],
+    ['full_single', '9 to 12 stops, each person'], ['full_pet_small', '9 to 12 stops, each pet 20 kg or under'],
+    ['full_pet_large', '9 to 12 stops, each pet over 20 kg'],
+    ['half_single', '1 to 6 stops, each person'], ['half_pet_small', '1 to 6 stops, each pet 20 kg or under'],
+    ['half_pet_large', '1 to 6 stops, each pet over 20 kg'],
   ];
   const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout',
     'travel_direction', 'status', 'notes', 'itinerary_text', ...FARES.map(([k]) => `fare_${k}`)];
   // Columns written on insert/update, in order.
   const COLS = ['title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'international', 'travel_direction', 'seat_rows', 'seat_letters',
-    'kennel_layout', ...FARES.map(([k]) => `fare_${k}_cents`), 'status', 'notes', 'itinerary'];
+    'kennel_layout', ...FARES.map(([k]) => `fare_${k}_cents`), 'fare_full_extra_pet_cents', 'fare_half_extra_pet_cents', 'status', 'notes', 'itinerary'];
   const colValues = (t) => COLS.map(c => (t[c] === '' || t[c] === undefined ? null : t[c]));
 
   function tripForm(res, { trip = {}, error, isNew }) {
@@ -411,6 +412,7 @@ ${isNew ? html`        <label>Itinerary <small>one stop per line as "time | acti
       if (!(cents >= 0)) throw new B.BookingError(`Please give a price for "${label}"`);
       t[`fare_${k}_cents`] = cents;
     }
+    t.fare_full_extra_pet_cents = 0; t.fare_half_extra_pet_cents = 0; // old combined-ticket columns, unused
     if (!['open', 'closed', 'cancelled'].includes(t.status)) t.status = 'open';
     try { t.itinerary = JSON.stringify(itin.fromText(t.itinerary_text)); } catch (e) { throw new B.BookingError(e.message); }
     return t;

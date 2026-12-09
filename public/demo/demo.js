@@ -1,6 +1,6 @@
 // Companion Travel booking, simulated entirely in the browser for the static site
 // (GitHub Pages has no server). Mirrors the real booking server's rules: route and
-// stops, fares scaled by stops travelled, seats and kennels, pet document rules,
+// stops, flat person and pet fares by stops travelled, seats and kennels, pet document rules,
 // accounts or guest, test card payment, My account and boarding passes.
 // Everything is stored in this browser's localStorage; nothing is sent anywhere.
 (function () {
@@ -75,30 +75,28 @@
   const allStops = () => { const s = []; openTrips().forEach((t) => points(t).forEach((p) => { if (!s.includes(p.location)) s.push(p.location); })); return s; };
 
   // ---------- Fares (cents): three bands by stops travelled ----------
-  // 1 to 6 stops, 7 to 8 stops, 9 to 12 stops: 50%, 75% and 100% of the full fare (Andrew, 29 Nov 2026).
-  const FULL = { single: 50000, petLarge: 150000, petSmall: 130000, extra: 60000 };
-  const BANDS = [{ max: 6, ratio: 0.5 }, { max: 8, ratio: 0.75 }, { max: Infinity, ratio: 1 }];
+  // Flat fares (Andrew, 9 Dec 2026): one per person and one per pet by weight, for
+  // 1 to 6, 7 to 8 and 9 to 12 stops. Same as lib/booking.js and lib/weekly.js.
+  const BANDS = [
+    { max: 6, person: 20000, petSmall: 30000, petLarge: 50000 },
+    { max: 8, person: 30000, petSmall: 50000, petLarge: 70000 },
+    { max: Infinity, person: 40000, petSmall: 70000, petLarge: 90000 },
+  ];
   function faresFor(stops, total) {
-    if (stops >= total) return FULL;
-    const band = BANDS.find((b) => stops <= b.max), f = {};
-    Object.keys(FULL).forEach((k) => { f[k] = Math.round(FULL[k] * band.ratio / 500) * 500; });
-    return f;
+    const b = stops >= total ? BANDS[2] : BANDS.find((x) => stops <= x.max);
+    return { person: b.person, petSmall: b.petSmall, petLarge: b.petLarge };
   }
-  const passengerFare = (f, pets) => {
-    if (!pets.length) return f.single;
-    // Weight categories: over 20 kg pays the large animal fare; 10 to 20 kg and under 10 kg the small one.
-    return (pets.some((p) => p.size === 'large') ? f.petLarge : f.petSmall) + (pets.length - 1) * f.extra;
-  };
-  // Itemised price, one line per ticket as named on the Fares page (charges.html), e.g.
-  // "1x Passenger with a large animal, Band 1 (1–6 stops)", "1x Extra animal, Band 1 (1–6 stops)".
+  // Each person pays the person fare, and each pet its own fare: over 20 kg, or 20 kg and under.
+  const passengerFare = (f, pets) => f.person + pets.reduce((s, p) => s + (p.size === 'large' ? f.petLarge : f.petSmall), 0);
+  // Itemised price, one line per fare as named on the Fares page (charges.html), e.g.
+  // "2x Person, Band 1 (1–6 stops)", "1x Pet up to 20 kg, Band 1 (1–6 stops)".
   const bandLabel = (stops, total) => stops >= total || stops > 8 ? 'Band 3 (9–12 stops)' : stops > 6 ? 'Band 2 (7–8 stops)' : 'Band 1 (1–6 stops)';
   function fareLines(f, band, passengers) {
-    const items = [['large', 'Passenger with a large animal', f.petLarge], ['small', 'Passenger with a small animal', f.petSmall],
-      ['single', 'Passenger without an animal', f.single], ['extra', 'Extra animal', f.extra]];
-    const n = { single: 0, large: 0, small: 0, extra: 0 };
+    const items = [['person', 'Person', f.person], ['small', 'Pet up to 20 kg', f.petSmall], ['large', 'Pet over 20 kg', f.petLarge]];
+    const n = { person: 0, small: 0, large: 0 };
     passengers.forEach((p) => {
-      if (!p.pets.length) { n.single++; return; }
-      n[p.pets.some((d) => d.size === 'large') ? 'large' : 'small']++; n.extra += p.pets.length - 1;
+      n.person++;
+      p.pets.forEach((d) => { n[d.size === 'large' ? 'large' : 'small']++; });
     });
     return items.filter(([k]) => n[k]).map(([k, label, unit]) => ({ qty: n[k], label: `${label}, ${band}`, unit, amount: n[k] * unit }));
   }
@@ -187,6 +185,16 @@
   }
   let db = load();
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) { /* private mode: keeps working for this visit */ } };
+  // Flat fares (9 Dec 2026): reprice demo bookings made under the old combined tickets, so their
+  // totals match the new itemised lines. Paid amounts are only simulated here.
+  if (!db.flatFares) {
+    db.bookings.forEach((b) => {
+      const t = tripBy(b.trip); if (!t) return;
+      b.total = b.passengers.reduce((s, p) => s + passengerFare(faresFor(b.stops, points(t).length - 1), p.pets), 0);
+      if (b.deposit) b.deposit = depositFor(b.total);
+    });
+    db.flatFares = 1; save();
+  }
   const me = () => db.accounts.find((a) => a.email === db.session) || null;
   const myBookings = () => db.bookings.filter((b) => (db.session && b.account === db.session) || (!b.account && db.guest.includes(b.ref)));
   const owns = (b) => myBookings().includes(b);
@@ -259,7 +267,7 @@
           <div class="trip-route">${esc(r.a.location)} <span>→</span> ${esc(r.b.location)}</div>
           <div class="trip-title">${r.stops === points(r.t).length - 1 ? 'Full journey' : `${r.stops} stop${r.stops === 1 ? '' : 's'}`} on the ${esc(r.t.origin)} to ${esc(r.t.destination)} coach</div>
           <div class="trip-meta">Departs ${dayDate(r.t, r.a.day)} at ${r.a.time} · arrives ${dayDate(r.t, r.b.arriveDay)} around ${r.b.arriveTime}</div>
-          <div class="trip-meta">${money(r.f.single)} per passenger, ${money(r.f.petSmall)} with a small animal, ${money(r.f.petLarge)} with a large animal</div>
+          <div class="trip-meta">${money(r.f.person)} a person, ${money(r.f.petSmall)} a pet up to 20 kg, ${money(r.f.petLarge)} a pet over 20 kg</div>
           <div class="trip-seats">${r.left} seats left</div>
           <a class="btn" href="#/trip/${r.t.code}?from=${encodeURIComponent(r.a.location)}&to=${encodeURIComponent(r.b.location)}">Select</a></div>`).join('')}</div>`
         : `<div class="card"><p>No coach runs from ${esc(from)} to ${esc(to)}${date ? ` on or after ${fmtDate(date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction.</p></div>`}`

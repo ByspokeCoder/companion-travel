@@ -53,26 +53,26 @@
   }
   function refresh() {
     var chosen = {}, total = 0, j0 = journey(), f = fares[Math.max(0, Math.min(fares.length, j0.stops) - 1)] || fares[fares.length - 1];
-    var n = { single: 0, large: 0, small: 0, extra: 0 };
+    var n = { person: 0, small: 0, large: 0 };
     sets.forEach(function (fs) {
       var seat = q(fs, 'seat').value, name = q(fs, 'name').value.trim();
       if (seat) chosen[seat] = true;
       if (name || seat) {
-        var dogs = 0, large = false;
+        // Flat fares: one per person, plus one per pet by its weight (over 20 kg or not).
+        total += f.person; n.person++;
         for (var j = 0; j < 2; j++) {
           var dn = q(fs, 'd' + j + '_name'), ds = q(fs, 'd' + j + '_size');
-          if (dn && dn.value.trim()) { dogs++; if (ds && ds.value === 'large') large = true; }
+          if (dn && dn.value.trim()) {
+            var large = !!(ds && ds.value === 'large');
+            total += large ? f.petLarge : f.petSmall; n[large ? 'large' : 'small']++;
+          }
         }
-        total += dogs === 0 ? f.single : (large ? f.petLarge : f.petSmall) + (dogs - 1) * f.extra;
-        if (!dogs) n.single++;
-        else { n[large ? 'large' : 'small']++; n.extra += dogs - 1; }
       }
     });
     // Itemised price, one line per ticket as named on the Fares page.
     var band = j0.stops <= 6 ? 'Band 1 (1–6 stops)' : j0.stops <= 8 ? 'Band 2 (7–8 stops)' : 'Band 3 (9–12 stops)';
     if (j0.stops >= lastStop) band = 'Band 3 (9–12 stops)';
-    var items = [['large', 'Passenger with a large animal', f.petLarge], ['small', 'Passenger with a small animal', f.petSmall],
-      ['single', 'Passenger without an animal', f.single], ['extra', 'Extra animal', f.extra]];
+    var items = [['person', 'Person', f.person], ['small', 'Pet up to 20 kg', f.petSmall], ['large', 'Pet over 20 kg', f.petLarge]];
     var lines = document.getElementById('fare-lines');
     if (lines) {
       var rows = items.filter(function (it) { return n[it[0]]; }).map(function (it) {
