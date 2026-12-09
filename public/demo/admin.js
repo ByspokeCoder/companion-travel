@@ -76,7 +76,7 @@
     if (nav && nav.scrollIntoView && window.innerWidth < 600) nav.scrollIntoView({ block: 'nearest', inline: 'center' });
     document.getElementById('dadm-reset').addEventListener('click', () => {
       if (!window.confirm('Remove the sample data and any bookings made in this demo?')) return;
-      try { localStorage.removeItem('ct_demo_v2'); localStorage.removeItem('ct_demo_trips_v2'); localStorage.removeItem('ct_demo_weekly_v2'); } catch (e) { /* ignore */ }
+      try { localStorage.removeItem('ct_demo_v2'); localStorage.removeItem('ct_demo_trips_v3'); localStorage.removeItem('ct_demo_weekly_v3'); } catch (e) { /* ignore */ }
       location.hash = '#/admin'; location.reload();
     });
   }

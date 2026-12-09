@@ -295,7 +295,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       </div>
       <p class="hint jp-hint" aria-live="polite"></p>`;
   }
-  const pickerScripts = html`<script src="/js/journey-picker.js?v=20261208b"></script>`;
+  const pickerScripts = html`<script src="/js/journey-picker.js?v=20261209a"></script>`;
 
   // ---------- Journey search (no JavaScript, and links from the home page) ----------
   /** Every place you can join or leave, in route order. */

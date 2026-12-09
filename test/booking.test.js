@@ -115,7 +115,8 @@ test('part journeys: any stop, priced by stops travelled', () => {
   assert.deepEqual(pts.map(p => p.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peñíscola', 'Barcelona', 'Perpignan', 'La Canourgue', 'Clermont-Ferrand', 'Bourges', 'Versailles', 'Calais', 'Maidstone']);
   // An overnight stop: arrive day 1 at 18:00, board again day 2 at 08:00
   assert.deepEqual(pts[4], { location: 'Peñíscola', day: 2, time: '08:00', arriveDay: 1, arriveTime: '18:00' });
-  assert.deepEqual([pts[1].day, pts[1].time, pts[1].arriveTime], [1, '10:00', '10:00']);
+  // A break stop: the coach arrives in Almeria at 10:00 and leaves at 10:30, so you board at 10:30
+  assert.deepEqual([pts[1].day, pts[1].time, pts[1].arriveTime], [1, '10:30', '10:00']);
   // Any listed stop works, e.g. Valencia to Perpignan (Spain to France) as a half journey
   const vp = B.createBooking(db, TRIP, one({ from_stop: 'Valencia', to_stop: 'Perpignan', passengers: [{ name: 'Vi', seat: '7C', dogs: [{ name: 'Mo', size: 'small', weight_kg: 5 }] }] }));
   assert.equal(vp.journey, 'half');

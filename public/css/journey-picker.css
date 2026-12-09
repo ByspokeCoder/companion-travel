@@ -1,0 +1,39 @@
+/* Journey picker calendar (public/js/journey-picker.js): booking pages, the demo and the home page
+   search. Uses the site colours, with fallbacks so it works on any page. */
+.jp-date-wrap { --jp-ink: var(--bk-ink, var(--ink, #123F3A)); --jp-ink-2: var(--bk-ink-2, var(--ink-2, #1D5C55)); --jp-accent: var(--bk-accent, var(--accent, #E8A33D));
+  --jp-line: var(--bk-line, var(--line, #E4DDD0)); --jp-muted: var(--bk-muted, var(--muted, #5E6B69)); --jp-text: var(--bk-text, var(--text, #22302E)); }
+.jp-date-wrap { position: relative; }
+.jp-date-btn { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 10px 12px; border: 1px solid var(--jp-line); border-radius: 10px;
+  font: inherit; background: #fff; text-align: left; cursor: pointer; color: var(--jp-text); }
+.jp-date-btn::after { content: "▾"; float: right; color: var(--jp-muted); }
+.jp-date-btn.empty { color: var(--jp-muted); }
+.jp-date-btn:disabled { background: #f4f1ea; cursor: not-allowed; }
+.jp-cal { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box;
+  background: #fff; border: 1px solid var(--jp-line); border-radius: 14px; padding: 12px; box-shadow: 0 12px 32px rgba(18,63,58,.18); }
+.jp-cal[hidden] { display: none; }
+.jp-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.jp-nav { width: 40px; height: 40px; border: 1px solid var(--jp-line); border-radius: 10px; background: #fff; font-size: 1.3rem; cursor: pointer; color: var(--jp-ink); }
+.jp-nav:disabled { opacity: .3; cursor: default; }
+.jp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.jp-wd { font-size: .75rem; color: var(--jp-muted); padding: 2px 0; }
+.jp-grid > span:not(.jp-wd) { padding: 8px 0; color: #b9b3a8; font-size: .9rem; }
+.jp-day { border: 0; border-radius: 10px; background: var(--jp-ink); color: #fff; font: inherit; font-weight: 600; padding: 5px 0 4px; cursor: pointer; line-height: 1.1; min-height: 40px; }
+.jp-day small { display: block; font-size: .62rem; font-weight: 400; opacity: .85; }
+.jp-day:hover, .jp-day:focus-visible { background: var(--jp-ink-2); outline: 2px solid var(--jp-accent); outline-offset: 1px; }
+.jp-day.on { background: var(--jp-accent); color: var(--jp-ink); }
+.jp-cal-foot { margin: 10px 0 0; font-size: .82rem; color: var(--jp-muted); }
+.jp-cal-none { margin: 0; }
+@media (max-width: 639px) {
+  .jp-cal { position: fixed; top: auto; bottom: 0; left: 0; right: 0; width: auto; max-width: none; border-radius: 16px 16px 0 0;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .jp-day { min-height: 46px; }
+}
+select.jp-to:disabled, select.jp-from:disabled { background: #f4f1ea; color: #8a918f; }
+/* Home page search */
+.book-fields .jp-date-field { display: flex; flex-direction: column; gap: 6px; }
+.book-fields .jp-date-field > label { font-size: .85rem; font-weight: 600; color: var(--ink, #123F3A); }
+.book-fields .jp-date-btn { height: 50px; margin-top: 0; border-color: #CFC6B6; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-fields .jp-cal { color: var(--text, #22302E); text-align: left; }
+.jp-cal .jp-close { background: none; border: 0; padding: 0; font: inherit; color: var(--jp-ink); text-decoration: underline; cursor: pointer; }
+/* The home page hero clips what hangs below it, so the calendar opens upwards there */
+@media (min-width: 640px) { .book-fields .jp-cal { top: auto; bottom: calc(100% + 6px); } }

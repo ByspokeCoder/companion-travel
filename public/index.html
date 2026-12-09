@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/site.css?v=20261129k">
+<link rel="stylesheet" href="css/site.css?v=20261209a">
+<link rel="stylesheet" href="css/journey-picker.css?v=20261209b">
 </head>
 <body>
 <header class="site-header">
@@ -45,7 +46,7 @@
       <h2>Book a journey</h2>
       <div class="book-fields">
         <label>From
-          <select name="from" required>
+          <select name="from" class="jp-from" required>
             <option value="">Departure stop</option>
               <option value="Malaga">Málaga</option>
               <option value="Almeria">Almería</option>
@@ -64,7 +65,7 @@
         </label>
         <button type="button" class="swap" id="swap-stops" aria-label="Swap departure and destination">⇄</button>
         <label>To
-          <select name="to" required>
+          <select name="to" class="jp-to" required>
             <option value="">Destination stop</option>
               <option value="Malaga">Málaga</option>
               <option value="Almeria">Almería</option>
@@ -81,9 +82,10 @@
               <option value="Maidstone">Maidstone</option>
           </select>
         </label>
-        <label>Travelling on or after
-          <input type="date" name="date" min="2027-06-01">
-        </label>
+        <div class="jp-date-field">
+          <label for="book-date">Departure date</label>
+          <input type="date" name="date" id="book-date" class="jp-date" min="2027-06-01">
+        </div>
         <button class="btn book-submit" type="submit">Find journeys</button>
       </div>
       <p class="book-msg" id="book-msg" role="status" hidden></p>
@@ -205,7 +207,9 @@
   </div>
   <div class="container footer-small">© 2026 Companion Travel. All rights reserved.</div>
 </footer>
-<script src="js/book-search.js"></script>
+<script src="demo/timetable.js?v=20261209b"></script>
+<script src="js/journey-picker.js?v=20261209a"></script>
+<script src="js/book-search.js?v=20261209b"></script>
 <script src="js/site.js"></script>
 </body>
 </html>

@@ -224,7 +224,7 @@ td strong { color: var(--ink); }
 .book-msg { margin: 14px 0 0; padding: 10px 14px; background: #FFF6E5; border: 1px solid #F1D29A; border-radius: 10px; color: var(--ink); }
 @media (max-width: 960px) {
   .book-fields { grid-template-columns: 1fr auto 1fr; }
-  .book-fields label:nth-of-type(3) { grid-column: 1 / -1; }
+  .book-fields .jp-date-field { grid-column: 1 / -1; }
   .book-submit { grid-column: 1 / -1; width: 100%; }
 }
 @media (max-width: 600px) {
@@ -246,7 +246,7 @@ td strong { color: var(--ink); }
 .hero-book .hero-inner { max-width: 560px; }
 .hero-book .hero-copy h1 { font-size: clamp(2.1rem, 4.4vw, 3.2rem); }
 .hero-book .book-fields { grid-template-columns: 1fr auto 1fr; }
-.hero-book .book-fields label:nth-of-type(3) { grid-column: 1 / -1; }
+.hero-book .book-fields .jp-date-field { grid-column: 1 / -1; }
 .hero-book .book-submit { grid-column: 1 / -1; width: 100%; }
 .hero-bg::after { background: linear-gradient(90deg, rgba(10,30,28,.78) 0%, rgba(10,30,28,.55) 38%, rgba(10,30,28,.05) 65%, rgba(10,30,28,0) 100%); }
 @media (max-width: 860px) {
@@ -257,7 +257,7 @@ td strong { color: var(--ink); }
   .hero-book { min-height: 0; padding-bottom: 210px; }
   .hero-bg img { object-position: 12% bottom; }
   .hero-book .book-fields { grid-template-columns: 1fr; }
-  .hero-book .book-fields label:nth-of-type(3) { grid-column: auto; }
+  .hero-book .book-fields .jp-date-field { grid-column: auto; }
 }
 
 /* Charge sheet */
