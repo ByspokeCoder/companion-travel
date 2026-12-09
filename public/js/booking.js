@@ -58,7 +58,7 @@
       var seat = q(fs, 'seat').value, name = q(fs, 'name').value.trim();
       if (seat) chosen[seat] = true;
       if (name || seat) {
-        // Flat fares: one per person, plus one per pet by its weight (over 20 kg or not).
+        // Flat fares: one per person, plus one per pet by its weight (1 to 19 kg or 20 to 50 kg).
         total += f.person; n.person++;
         for (var j = 0; j < 2; j++) {
           var dn = q(fs, 'd' + j + '_name'), ds = q(fs, 'd' + j + '_size');
@@ -72,7 +72,7 @@
     // Itemised price, one line per ticket as named on the Fares page.
     var band = j0.stops <= 6 ? 'Band 1 (1–6 stops)' : j0.stops <= 8 ? 'Band 2 (7–8 stops)' : 'Band 3 (9–12 stops)';
     if (j0.stops >= lastStop) band = 'Band 3 (9–12 stops)';
-    var items = [['person', 'Person', f.person], ['small', 'Pet up to 20 kg', f.petSmall], ['large', 'Pet over 20 kg', f.petLarge]];
+    var items = [['person', 'Person', f.person], ['small', 'Pet 1–19 kg', f.petSmall], ['large', 'Pet 20–50 kg', f.petLarge]];
     var lines = document.getElementById('fare-lines');
     if (lines) {
       var rows = items.filter(function (it) { return n[it[0]]; }).map(function (it) {
@@ -107,7 +107,10 @@
   }
 
   // ---------- Pet bays ----------
-  var SIZES = ['small', 'medium', 'large'];
+  // Weight choices (Andrew, 9 Dec 2026): 1 to 19 kg pets use small or medium bays, 20 to 50 kg large ones,
+  // and a 1 to 19 kg pet only gets a large bay once every small and medium bay is gone (same rule as the server).
+  function tiers(size) { return size === 'large' ? [['large']] : [['small', 'medium'], ['large']]; }
+  function suits(size, fits) { return !!fits && fits.split(' or ').indexOf(size) >= 0; }
   var bayBtns = Array.prototype.slice.call(form.querySelectorAll('.bay[data-bay]'));
   var activePet = null;
   function slots() { return Array.prototype.slice.call(form.querySelectorAll('.pet-slot')).filter(function (s) { return !s.hidden && !s.closest('fieldset').hidden; }); }
@@ -130,7 +133,8 @@
     var size = petSize(slot); if (!size) return null;
     var others = chosenBays(slot);
     var free = function (sz) { return bayBtns.filter(function (b) { return b.dataset.size === sz && !b.classList.contains('taken') && !others[b.dataset.bay]; }).length; };
-    return SIZES.slice(SIZES.indexOf(size)).filter(function (sz) { return free(sz) > 0; })[0] || null;
+    var t = tiers(size).filter(function (tier) { return tier.some(function (sz) { return free(sz) > 0; }); })[0];
+    return t ? t.join(' or ') : null;
   }
   function setActivePet(slot) {
     activePet = slot;
@@ -142,15 +146,15 @@
     // Each pet: drop a bay that no longer suits it, and only offer bays that do.
     slots().forEach(function (s) {
       var fits = fitsSize(s), others = chosenBays(s), sel = s.querySelector('.bay-select');
-      if (bayOf(s) && (others[bayOf(s)] || sizeOfBay(bayOf(s)) !== fits)) setBay(s, '');
-      Array.prototype.forEach.call(sel.options, function (o) { if (o.value) o.disabled = !!others[o.value] || o.dataset.size !== fits; });
+      if (bayOf(s) && (others[bayOf(s)] || !suits(sizeOfBay(bayOf(s)), fits))) setBay(s, '');
+      Array.prototype.forEach.call(sel.options, function (o) { if (o.value) o.disabled = !!others[o.value] || !suits(o.dataset.size, fits); });
     });
     var mine = chosenBays(null), fits = activePet && fitsSize(activePet);
     bayBtns.forEach(function (b) {
       var taken = b.classList.contains('taken');
       b.classList.toggle('mine', !!mine[b.dataset.bay]);
       b.classList.toggle('current', !!activePet && mine[b.dataset.bay] === activePet);
-      b.classList.toggle('off', !taken && !mine[b.dataset.bay] && (!activePet || b.dataset.size !== fits));
+      b.classList.toggle('off', !taken && !mine[b.dataset.bay] && (!activePet || !suits(b.dataset.size, fits)));
       b.title = b.dataset.bay + (taken ? ' (taken)' : mine[b.dataset.bay] ? ': ' + petName(mine[b.dataset.bay]) : '');
     });
     var st = document.getElementById('bay-status');
@@ -167,7 +171,7 @@
       if (owner) { setBay(owner, owner === activePet ? '' : label); if (owner !== activePet) { setActivePet(owner); setActive(sets.indexOf(owner.closest('fieldset'))); } refresh(); return; }
       if (!activePet) { refresh(); return; }
       var fits = fitsSize(activePet);
-      if (!petSize(activePet) || btn.dataset.size !== fits) {
+      if (!petSize(activePet) || !suits(btn.dataset.size, fits)) {
         refresh();
         if (st && petSize(activePet) && fits) st.textContent = btn.dataset.bay + ' is a ' + btn.dataset.size + ' bay. ' + petName(activePet) + ' needs a ' + fits + ' bay.';
         return;

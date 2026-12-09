@@ -108,8 +108,8 @@ function faresTableHtml(trip) {
   const bands = B.fareBands(trip);
   return html`<div class="tbl-wrap"><table class="tbl fares-tbl"><thead><tr><th>Ticket</th>${bands.map((b, i) => html`<th>Band ${i + 1}<br><small>${b.label}</small></th>`)}</tr></thead><tbody>
     <tr><td>Person</td>${bands.map(b => html`<td>${money(b.fares.person)}</td>`)}</tr>
-    <tr><td>Pet up to ${B.LARGE_PET_KG} kg</td>${bands.map(b => html`<td>${money(b.fares.petSmall)}</td>`)}</tr>
-    <tr><td>Pet over ${B.LARGE_PET_KG} kg</td>${bands.map(b => html`<td>${money(b.fares.petLarge)}</td>`)}</tr>
+    <tr><td>Pet 1–19 kg</td>${bands.map(b => html`<td>${money(b.fares.petSmall)}</td>`)}</tr>
+    <tr><td>Pet 20–50 kg</td>${bands.map(b => html`<td>${money(b.fares.petLarge)}</td>`)}</tr>
   </tbody></table></div>`;
 }
 
@@ -384,7 +384,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <div class="trip-route">${from.location} <span>→</span> ${to.location}</div>
             <div class="trip-title">${journey === 'full' ? 'Full journey' : `${stops} stop${stops === 1 ? '' : 's'}`} on the ${t.origin} to ${t.destination} coach</div>
             <div class="trip-meta">Departs ${dayDate(t, from.day)} at ${from.time} · arrives ${dayDate(t, to.arriveDay)} around ${to.arriveTime}</div>
-            <div class="trip-meta">${B.formatMoney(B.legFares(t, from.location, to.location).person)} a person, ${B.formatMoney(B.legFares(t, from.location, to.location).petSmall)} a pet up to ${B.LARGE_PET_KG} kg, ${B.formatMoney(B.legFares(t, from.location, to.location).petLarge)} a pet over ${B.LARGE_PET_KG} kg</div>
+            <div class="trip-meta">${B.formatMoney(B.legFares(t, from.location, to.location).person)} a person, ${B.formatMoney(B.legFares(t, from.location, to.location).petSmall)} a pet 1–19 kg, ${B.formatMoney(B.legFares(t, from.location, to.location).petLarge)} a pet 20–50 kg</div>
             <div class="trip-seats ${map.available === 0 ? 'full' : ''}">${map.available === 0 ? 'Fully booked' : `${map.available} seats and ${map.kennels.filter(k => k.available).length} pet bays left`}</div>
             ${map.available ? html`<a class="btn" href="/trips/${t.code}?from=${encodeURIComponent(from.location)}&to=${encodeURIComponent(to.location)}">Select</a>` : ''}
           </div>`)}</div>`
@@ -480,7 +480,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${itineraryHtml(trip)}
       ${pickerScripts}
       <script src="/js/checkout-steps.js?v=20261209b" defer></script>
-      <script src="/js/booking.js?v=20261209t" defer></script>`}` }));
+      <script src="/js/booking.js?v=20261209u" defer></script>`}` }));
   }
 
   r.get('/trips/:code', (req, res) => {

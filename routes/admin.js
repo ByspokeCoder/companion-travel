@@ -353,10 +353,10 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
 
   // Flat fares (Andrew, 9 Dec 2026): one per person and one per pet, by weight. The 7 to 8 stop band is halfway.
   const FARES = [
-    ['full_single', '9 to 12 stops, each person'], ['full_pet_small', '9 to 12 stops, each pet 20 kg or under'],
-    ['full_pet_large', '9 to 12 stops, each pet over 20 kg'],
-    ['half_single', '1 to 6 stops, each person'], ['half_pet_small', '1 to 6 stops, each pet 20 kg or under'],
-    ['half_pet_large', '1 to 6 stops, each pet over 20 kg'],
+    ['full_single', '9 to 12 stops, each person'], ['full_pet_small', '9 to 12 stops, each pet 1 to 19 kg'],
+    ['full_pet_large', '9 to 12 stops, each pet 20 to 50 kg'],
+    ['half_single', '1 to 6 stops, each person'], ['half_pet_small', '1 to 6 stops, each pet 1 to 19 kg'],
+    ['half_pet_large', '1 to 6 stops, each pet 20 to 50 kg'],
   ];
   const tripFields = ['code', 'title', 'origin', 'destination', 'pickup_point', 'depart_at', 'arrive_at', 'seat_rows', 'seat_letters', 'kennel_layout',
     'travel_direction', 'status', 'notes', 'itinerary_text', ...FARES.map(([k]) => `fare_${k}`)];
