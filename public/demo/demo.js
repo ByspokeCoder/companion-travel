@@ -332,9 +332,7 @@
         ${pet(0)}${pet(1)}<button type="button" class="btn btn-light btn-small add-pet">+ Add a pet</button></fieldset>`;
     };
     const mode = v.account_mode || 'guest';
-    page(`${t.origin} to ${t.destination}`, `${steps(1)}
-      <h1>${esc(t.origin)} → ${esc(t.destination)}</h1>
-      <p class="lead">Departs ${fmtDate(t.date)} at ${tripStart(t)}. ${t.days.length} days through Spain and France${overnightsOf(t).length ? `, with overnight stays in pet-friendly hotels in ${overnightsOf(t).map(esc).join(' and ')}` : ''}.</p>
+    page(`${t.origin} to ${t.destination}`, `<h1 class="sr-only">Book your journey</h1>
       ${(t.status || 'open') !== 'open' ? '<div class="card"><p>This coach is not open for booking. <a href="#/book">Choose another journey</a>.</p></div>' : ''}
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
       <form id="book" novalidate>

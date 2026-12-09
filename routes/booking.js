@@ -407,10 +407,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     const points = B.boardingPoints(trip);
     const pay = values.payment_mode || 'pay_now';
     res.status(status).send(layout({ title: trip.title, body: html`
-      ${stepsHtml(1)}
-      <h1>${trip.origin} → ${trip.destination}</h1>
-      <p class="lead">Departs ${fmtDate(trip.depart_at)} at ${fmtTime(trip.depart_at)}${trip.pickup_point ? ` from ${trip.pickup_point}` : ''}${trip.arrive_at ? `. Arrives ${fmtDate(trip.arrive_at)} around ${fmtTime(trip.arrive_at)}` : ''}.${tripSummary(trip) ? ` ${tripSummary(trip)}.` : ''}</p>
-      ${trip.notes ? html`<p>${trip.notes}</p>` : ''}
+      <h1 class="sr-only">Book your journey</h1>
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
