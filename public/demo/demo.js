@@ -348,13 +348,14 @@
         <div class="grid3 pax-names"><label>First name<input name="p${i}_first" value="${esc(nm.first)}" autocomplete="${i === 0 ? 'given-name' : 'off'}" ${i === 0 ? 'required' : ''}></label>
         <label>Last name<input name="p${i}_last" value="${esc(nm.last)}" autocomplete="${i === 0 ? 'family-name' : 'off'}" ${i === 0 ? 'required' : ''}></label>
         <label>Seat<select name="p${i}_seat" class="seat-select"><option value="">Choose a seat</option>${freeSeats.map((s) => `<option ${v[`p${i}_seat`] === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
+        ${CTCountries.idFieldsHtml(i, v)}
         ${pet(0)}${pet(1)}<button type="button" class="btn btn-light btn-small add-pet">+ Add a pet</button></fieldset>`;
     };
     const mode = v.account_mode || 'guest';
     page(`${t.origin} to ${t.destination}`, `<h1 class="sr-only">Book your journey</h1>
       ${(t.status || 'open') !== 'open' ? '<div class="card"><p>This coach is not open for booking. <a href="#/book">Choose another journey</a>.</p></div>' : ''}
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
-      <form id="book" novalidate>
+      <form id="book" novalidate data-legs="${esc(JSON.stringify(Object.fromEntries(pts.flatMap((a, x) => pts.slice(x + 1).map((b2) => [`${a.location}|${b2.location}`, legDirection(a.location, b2.location)])))))}">
         ${ckStep('journey', 1, 'Your journey', `
         <fieldset class="card journey-pick" id="journey"><legend class="sr-only">Your journey</legend>
           ${pickerFields({ from: 'from', fromId: 'from_stop', date: 'trip_date', to: 'to', toId: 'to_stop' },
@@ -363,17 +364,18 @@
             addDays(t.date, ((pts.find((p) => p.location === fromSel) || pts[0]).day || 1) - 1))}
           <p class="hint" id="journey-kind"></p></fieldset>
 `)}
-        ${ckStep('passengers', 2, "Who's travelling", `<div class="book-grid"><div class="book-form">
+        ${ckStep('quote', 2, "Who's travelling", `<div class="ck-quote" id="ck-quote" data-max-people="${MAX_PAX}" data-max-pets="2"></div>`)}
+        ${ckStep('passengers', 3, 'Traveller details', `<div class="book-grid"><div class="book-form">
           ${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
-          <p class="hint">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
+          <p class="hint pax-limit">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
         </div><div class="book-map">
           <h3>Choose seats</h3><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
           <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
             ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
             <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
         </div></div>`)}
-        ${ckStep('pets', 3, 'Pet documents and bays', `
+        ${ckStep('pets', 4, 'Pet documents and bays', `
           <div class="card pet-docs" id="pet-docs" hidden><h3>Your pet's travel documents</h3><div id="pet-docs-list"></div>
             <label class="check docs-ack"><input type="checkbox" name="docs_ack" value="yes" id="docs_ack" ${v.docs_ack === 'yes' ? 'checked' : ''}>
               <span>I understand that each pet above must have these documents, that I upload them in My account after booking, and that boarding passes are only issued once every document is approved. A pet without the right documents cannot travel.</span></label></div>
@@ -382,7 +384,7 @@
           <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then click a free bay for it, or leave it on automatic and we'll pick the best free bay.</p>
           ${bayMap}
 `)}
-        ${ckStep('details', 4, user ? 'Your details' : 'Register, sign in or continue as a guest', `
+        ${ckStep('details', 5, user ? 'Your details' : 'Register, sign in or continue as a guest', `
         ${user ? `<div class="card account-top signed-in"><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}). It will appear in <a href="#/account">My account</a>.</p>
             ${v.phone !== undefined ? CTPhone.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone }) : CTPhone.fieldHtml({ name: 'phone', stored: user.phone })}</div>`
           : `<fieldset class="card account-pick account-top"><legend class="sr-only">Register, sign in or continue as a guest</legend>
@@ -396,7 +398,7 @@
             <label class="account-password">Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8"></label>
             <p class="hint account-hint">Registering keeps your bookings, documents and boarding passes together in My account.</p></fieldset>`}
 `)}
-        ${ckStep('payment', 5, 'Payment', `
+        ${ckStep('payment', 6, 'Payment', `
           <fieldset class="card"><legend class="sr-only">Payment</legend>
             <label class="radio"><input type="radio" name="mode" value="pay_now" ${v.mode !== 'deposit' ? 'checked' : ''}> Pay the full price now</label>
             <label class="radio" id="deposit-option"><input type="radio" name="mode" value="deposit" ${v.mode === 'deposit' ? 'checked' : ''}>
@@ -418,7 +420,11 @@
       const s = btn.dataset.seat;
       sets.forEach((fs, k) => { const sel = fs.querySelector('.seat-select'); if (k !== active && sel.value === s) sel.value = ''; });
       sets[active].querySelector('.seat-select').value = s;
-      if (!sets[active].querySelector('input').value && active > 0) sets[active].querySelector('input').focus();
+      // Move on to the next traveller still without a seat.
+      const free = (fs, k) => k !== active && !fs.hidden && !fs.querySelector('.seat-select').value;
+      let next = sets.findIndex((fs, k) => k > active && free(fs, k));
+      if (next < 0) next = sets.findIndex(free);
+      if (next > -1) setActive(next);
       refresh();
     }));
     function current() {
@@ -432,8 +438,10 @@
       sets.forEach((fs, i) => {
         const name = [form[`p${i}_first`].value.trim(), form[`p${i}_last`].value.trim()].filter(Boolean).join(' '), seat = form[`p${i}_seat`].value;
         if (seat) mine.add(seat);
-        if (!name && !seat) return;
-        const pets = [0, 1].map((k) => ({ name: form[`p${i}_d${k}_name`].value.trim(), size: form[`p${i}_d${k}_size`].value })).filter((p) => p.name);
+        // Every traveller shown counts (the quote step sets how many), and every pet shown with a weight.
+        if (fs.hidden && !name && !seat) return;
+        const pets = [0, 1].map((k) => ({ name: form[`p${i}_d${k}_name`].value.trim(), size: form[`p${i}_d${k}_size`].value, shown: !fs.querySelectorAll('.pet-slot')[k].hidden }))
+          .filter((p) => p.name || (p.shown && p.size));
         total += passengerFare(f, pets);
         pax.push({ pets });
       });
@@ -593,8 +601,12 @@
         }
         if (!name && !seat && !pets.length) continue;
         if (!name) return fail(`Please enter a name for passenger ${i + 1}.`);
+        // Identification (Andrew, 9 Dec 2026): where it is needed depends on the issuing country and the journey.
+        const idr = CTCountries.checkId(name, data[`p${i}_id_type`], data[`p${i}_id_number`], data[`p${i}_id_expiry`], data[`p${i}_id_country`],
+          addDays(t.date, ((pts.find((p) => p.location === fromEl.value) || pts[0]).day || 1) - 1), legDirection(fromEl.value, toEl.value));
+        if (!idr.ok) return fail(idr.error);
         if (!seat) return fail(`Please choose a seat for ${name}.`);
-        passengers.push({ name, seat, pets });
+        passengers.push({ name, seat, pets, ...idr.value });
       }
       if (!passengers.length) return fail('Please add at least one passenger.');
       const petDir = legDirection(fromEl.value, toEl.value);

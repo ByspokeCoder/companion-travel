@@ -11,8 +11,7 @@
 //   <div class="ck-actions" hidden><p class="ck-error" role="alert"></p><button type="button" class="btn ck-next">Continue</button></div>
 // </section>
 (function () {
-  var SHORT = { journey: 'Journey', passengers: 'Travellers', pets: 'Pets', details: 'Your details', payment: 'Payment' };
-  function arr(x) { return Array.prototype.slice.call(x); }
+    function arr(x) { return Array.prototype.slice.call(x); }
 
   function mount(form) {
     if (!form || form.dataset.steps === 'on') return;
@@ -49,6 +48,113 @@
     function skipped(s) { return name(s) === 'pets' && !namedPets().length; }
     function visible() { return steps.filter(function (s) { return !skipped(s); }); }
 
+    // ---------- Quote: how many people and pets, with the price, before anyone types details ----------
+    var quoteBox = form.querySelector('#ck-quote');
+    var sets = arr(form.querySelectorAll('fieldset.passenger'));
+    var maxPeople = quoteBox ? Number(quoteBox.dataset.maxPeople) || sets.length : sets.length;
+    var maxPets = quoteBox ? Number(quoteBox.dataset.maxPets) || 2 : 2;
+    var WEIGHT = { medium: '1–19 kg', large: '20–50 kg' };
+    function clearEl(el) {
+      arr(el.querySelectorAll('input, select')).forEach(function (x) {
+        if (x.type === 'radio' || x.type === 'checkbox') x.checked = false;
+        else if (x.tagName === 'SELECT') x.selectedIndex = 0; else x.value = '';
+      });
+    }
+    // Counts from the form as it is (e.g. shown again after an error).
+    var counts = { people: Math.max(1, passengers().length), medium: 0, large: 0 };
+    pets().forEach(function (p) { var sz = p.slot.querySelector('.dog-size'); if (sz && sz.value === 'large') counts.large++; else if (sz && sz.value) counts.medium++; });
+    // Show that many travellers, and spread the pets over them (20 to 50 kg first), each pet's weight set from the quote.
+    function applyQuote() {
+      var list = [];
+      for (var a = 0; a < counts.large; a++) list.push('large');
+      for (var b = 0; b < counts.medium; b++) list.push('medium');
+      sets.forEach(function (fs, i) {
+        var on = i < counts.people;
+        if (!on && !fs.hidden) clearEl(fs);
+        fs.hidden = !on;
+        arr(fs.querySelectorAll('.pet-slot')).forEach(function (slot, j) {
+          var k = j * counts.people + i, size = on && k < list.length ? list[k] : null;
+          var sz = slot.querySelector('.dog-size');
+          if (!size) { if (!slot.hidden) clearEl(slot); slot.hidden = true; return; }
+          slot.hidden = false;
+          if (sz) {
+            sz.value = size; sz.classList.add('ck-locked-field'); sz.tabIndex = -1;
+            sz.setAttribute('aria-readonly', 'true'); sz.title = 'Weight from your quote. Change it in Who\'s travelling.';
+          }
+        });
+      });
+      form.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function renderQuote() {
+      if (!quoteBox) return;
+      if (!quoteBox.firstChild) {
+        var row = function (key, label, hint) {
+          return '<div class="qty-row"><div class="qty-label"><strong>' + label + '</strong>' + (hint ? '<small>' + hint + '</small>' : '') + '</div>' +
+            '<div class="qty"><button type="button" class="qty-btn" data-q="' + key + '" data-d="-1" aria-label="One fewer: ' + label + '">−</button>' +
+            '<output data-qv="' + key + '" aria-live="polite"></output>' +
+            '<button type="button" class="qty-btn" data-q="' + key + '" data-d="1" aria-label="One more: ' + label + '">+</button></div></div>';
+        };
+        quoteBox.innerHTML = row('people', 'People', 'Everyone travelling, adults and children') +
+          row('medium', 'Pets 1–19 kg', '') + row('large', 'Pets 20–50 kg', '') +
+          '<p class="hint qty-limit">Up to ' + maxPeople + ' people, each with up to ' + maxPets + ' pets.</p>' +
+          '<h3 class="fare-head">Price</h3><table class="fare-lines"><tbody class="quote-lines"></tbody>' +
+          '<tfoot><tr><th scope="row">Total</th><td class="num"><strong class="quote-total"></strong></td></tr></tfoot></table>' +
+          '<p class="hint">Happy with the price? Continue to add each traveller\'s details.</p>';
+        quoteBox.addEventListener('click', function (e) {
+          var b = e.target.closest('.qty-btn'); if (!b) return;
+          var key = b.dataset.q, d = Number(b.dataset.d), c = counts;
+          if (key === 'people') c.people = Math.min(maxPeople, Math.max(1, c.people + d));
+          else c[key] = Math.max(0, c[key] + d);
+          // No more pets than the travellers can bring.
+          var over = c.medium + c.large - c.people * maxPets;
+          while (over-- > 0) { if (key === 'large' && c.medium) c.medium--; else if (key === 'medium' && c.large) c.large--; else if (c.medium) c.medium--; else c.large--; }
+          applyQuote();
+        });
+      }
+      ['people', 'medium', 'large'].forEach(function (k) { quoteBox.querySelector('[data-qv="' + k + '"]').textContent = counts[k]; });
+      arr(quoteBox.querySelectorAll('.qty-btn')).forEach(function (b) {
+        var k = b.dataset.q, d = Number(b.dataset.d), c = counts;
+        b.disabled = d < 0 ? (k === 'people' ? c.people <= 1 : c[k] <= 0) : (k === 'people' ? c.people >= maxPeople : c.medium + c.large >= c.people * maxPets);
+      });
+      var lines = form.querySelector('#fare-lines'), total = form.querySelector('#total');
+      if (lines) quoteBox.querySelector('.quote-lines').innerHTML = lines.innerHTML;
+      if (total) quoteBox.querySelector('.quote-total').textContent = total.textContent;
+    }
+
+    // ---------- Traveller ID: where it is needed depends on the issuing country and the journey ----------
+    var IDS = window.CTCountries;
+    function legDir() {
+      var f = form.querySelector('#from_stop'), t = form.querySelector('#to_stop');
+      var legs = JSON.parse(form.dataset.legs || '{}');
+      return f && t ? legs[f.value + '|' + t.value] || 'domestic' : 'domestic';
+    }
+    function travelDate() { var d = form.querySelector('.jp-date'); return d ? d.value : ''; }
+    function idOf(fs) {
+      var g = function (k) { var x = field(fs, new RegExp('^p\\d+_id_' + k + '$')); return x ? x.value : ''; };
+      return { type: g('type'), number: g('number'), expiry: g('expiry'), country: g('country') };
+    }
+    function renderIdNotes() {
+      if (!IDS) return;
+      var dir = legDir();
+      passengers().forEach(function (fs) {
+        var note = fs.querySelector('.id-note'); if (!note) return;
+        var id = idOf(fs), rule = IDS.idRule(id.country, id.type, dir);
+        if (!id.country) { note.innerHTML = ''; return; }
+        note.className = 'id-note ' + (rule.required ? 'need' : 'no-need');
+        note.innerHTML = '';
+        rule.notes.forEach(function (t) { var p = document.createElement('p'); p.textContent = t; note.appendChild(p); });
+        if (id.expiry && travelDate() && id.expiry < travelDate()) {
+          var w = document.createElement('p'); w.className = 'id-warn'; w.textContent = 'This document expires before your journey.'; note.appendChild(w);
+        }
+        var opt = !rule.required ? ' (optional)' : '';
+        arr(fs.querySelectorAll('.pax-id label')).forEach(function (l) {
+          var inp = l.querySelector('input'); if (!inp) return;
+          var sm = l.querySelector('.ck-opt'); if (!sm) { sm = document.createElement('small'); sm.className = 'ck-opt'; l.insertBefore(sm, inp); }
+          sm.textContent = opt;
+        });
+      });
+    }
+
     function validate(s) {
       switch (name(s)) {
         case 'journey': {
@@ -57,19 +163,24 @@
           if (f && t && f.selectedOptions[0] && t.selectedOptions[0] && Number(t.selectedOptions[0].dataset.i) <= Number(f.selectedOptions[0].dataset.i)) return 'Please choose a leaving stop after your joining stop.';
           return null;
         }
+        case 'quote': return null;
         case 'passengers': {
           var list = passengers();
           for (var i = 0; i < list.length; i++) {
             var fs = list[i], fn = field(fs, /^p\d+_first$/), ln = field(fs, /^p\d+_last$/), seat = field(fs, /^p\d+_seat$/);
             var who = paxName(fs) || 'passenger ' + (i + 1);
-            if (!fn || !fn.value.trim()) { if (fn) fn.focus(); return 'Please enter a first name for passenger ' + (i + 1) + ', or remove them.'; }
+            if (!fn || !fn.value.trim()) { if (fn) fn.focus(); return 'Please enter a first name for passenger ' + (i + 1) + '.'; }
             if (!ln || !ln.value.trim()) { ln && ln.focus(); return 'Please enter a last name for ' + fn.value.trim() + '.'; }
+            if (IDS) {
+              var id = idOf(fs), r = IDS.checkId(who, id.type, id.number, id.expiry, id.country, travelDate(), legDir());
+              if (!r.ok) return r.error;
+            }
             if (!seat || !seat.value) return 'Please choose a seat for ' + who + '. Click a seat on the map or pick one from the list.';
           }
           var ps = pets();
           for (var j = 0; j < ps.length; j++) {
             var p = ps[j], sz = p.slot.querySelector('.dog-size'), sp = field(p.slot, /_species$/), br = field(p.slot, /_breed$/);
-            if (!p.name) { var nb = field(p.slot, /_d\d_name$/); if (nb) nb.focus(); return 'Please enter your pet\'s name, or remove that pet.'; }
+            if (!p.name) { var nb = field(p.slot, /_d\d_name$/); if (nb) nb.focus(); return 'Please enter a name for each pet.'; }
             if (sz && !sz.value) { sz.focus(); return 'Please choose ' + p.name + '\'s weight. It sets the price and the size of the bay.'; }
             if (sp && sp.value === 'other' && br && !br.value.trim()) { br.focus(); return 'Please tell us what kind of animal ' + p.name + ' is.'; }
           }
@@ -110,6 +221,13 @@
             when = new Date(d.value + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
           }
           return (f ? f.value : '') + ' → ' + (t ? t.value : '') + (when ? ', ' + when : '');
+        }
+        case 'quote': {
+          var c = counts, bits = [c.people + (c.people === 1 ? ' person' : ' people')];
+          if (c.medium) bits.push(c.medium + (c.medium === 1 ? ' pet ' : ' pets ') + WEIGHT.medium);
+          if (c.large) bits.push(c.large + (c.large === 1 ? ' pet ' : ' pets ') + WEIGHT.large);
+          var tot = form.querySelector('#total');
+          return bits.join(', ') + (tot ? ' · ' + tot.textContent : '');
         }
         case 'passengers': {
           var people = passengers().map(function (fs) {
@@ -178,6 +296,8 @@
         if (act) act.hidden = !isCur || i === steps.length - 1;
       });
       renderChips();
+      renderQuote();
+      renderIdNotes();
       form.classList.toggle('ck-last', cur === steps.length - 1);
     }
 
@@ -230,11 +350,17 @@
     var pending = false;
     function later() { if (pending) return; pending = true; setTimeout(function () { pending = false; if (skipped(steps[cur])) next(); else render(); }, 0); }
     form.addEventListener('change', later);
+    form.addEventListener('input', later);
+    // Typing or choosing something clears the last step's message.
+    form.addEventListener('input', function (e) { if (e.isTrusted) showError(steps[cur], ''); });
     form.addEventListener('click', later);
 
+    applyQuote();
     // Start at the first step that still needs something (a search already chose the journey).
     for (var i = 0; i < steps.length - 1; i++) {
       if (skipped(steps[i])) continue;
+      // The quote waits for the customer to see the price, unless they already went past it (form shown again after an error).
+      if (name(steps[i]) === 'quote' && !passengers().some(function (fs) { var f = field(fs, /^p\d+_first$/); return f && f.value.trim(); })) break;
       if (validate(steps[i])) break;
       done[name(steps[i])] = true;
     }

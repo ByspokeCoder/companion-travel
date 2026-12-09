@@ -1,0 +1,108 @@
+/* Travel documents: identification types and issuing countries.
+ *
+ * One copy shared by the server (routes/booking.js and lib/booking.js require this file)
+ * and the browser-only demo on GitHub Pages (public/demo loads it as a script).
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.CTCountries = factory();
+}(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const ID_TYPES = [['passport', 'Passport'], ['national_id', 'National ID card']];
+
+  // The route's countries first, then every country A to Z.
+  const FIRST = ['United Kingdom', 'Spain', 'France', 'Ireland'];
+  const ALL = ['Afghanistan', 'Albania', 'Algeria', 'Andorra', 'Angola', 'Antigua and Barbuda', 'Argentina', 'Armenia', 'Australia',
+    'Austria', 'Azerbaijan', 'Bahamas', 'Bahrain', 'Bangladesh', 'Barbados', 'Belarus', 'Belgium', 'Belize', 'Benin', 'Bhutan',
+    'Bolivia', 'Bosnia and Herzegovina', 'Botswana', 'Brazil', 'Brunei', 'Bulgaria', 'Burkina Faso', 'Burundi', 'Cambodia',
+    'Cameroon', 'Canada', 'Cape Verde', 'Central African Republic', 'Chad', 'Chile', 'China', 'Colombia', 'Comoros', 'Congo',
+    'Costa Rica', 'Croatia', 'Cuba', 'Cyprus', 'Czechia', 'Democratic Republic of the Congo', 'Denmark', 'Djibouti', 'Dominica',
+    'Dominican Republic', 'Ecuador', 'Egypt', 'El Salvador', 'Equatorial Guinea', 'Eritrea', 'Estonia', 'Eswatini', 'Ethiopia',
+    'Fiji', 'Finland', 'France', 'Gabon', 'Gambia', 'Georgia', 'Germany', 'Ghana', 'Gibraltar', 'Greece', 'Grenada', 'Guatemala',
+    'Guinea', 'Guinea-Bissau', 'Guyana', 'Haiti', 'Honduras', 'Hong Kong', 'Hungary', 'Iceland', 'India', 'Indonesia', 'Iran', 'Iraq',
+    'Ireland', 'Israel', 'Italy', 'Ivory Coast', 'Jamaica', 'Japan', 'Jordan', 'Kazakhstan', 'Kenya', 'Kiribati', 'Kosovo', 'Kuwait',
+    'Kyrgyzstan', 'Laos', 'Latvia', 'Lebanon', 'Lesotho', 'Liberia', 'Libya', 'Liechtenstein', 'Lithuania', 'Luxembourg',
+    'Madagascar', 'Malawi', 'Malaysia', 'Maldives', 'Mali', 'Malta', 'Marshall Islands', 'Mauritania', 'Mauritius', 'Mexico',
+    'Micronesia', 'Moldova', 'Monaco', 'Mongolia', 'Montenegro', 'Morocco', 'Mozambique', 'Myanmar', 'Namibia', 'Nauru', 'Nepal',
+    'Netherlands', 'New Zealand', 'Nicaragua', 'Niger', 'Nigeria', 'North Korea', 'North Macedonia', 'Norway', 'Oman', 'Pakistan',
+    'Palau', 'Palestine', 'Panama', 'Papua New Guinea', 'Paraguay', 'Peru', 'Philippines', 'Poland', 'Portugal', 'Qatar', 'Romania',
+    'Russia', 'Rwanda', 'Saint Kitts and Nevis', 'Saint Lucia', 'Saint Vincent and the Grenadines', 'Samoa', 'San Marino',
+    'Sao Tome and Principe', 'Saudi Arabia', 'Senegal', 'Serbia', 'Seychelles', 'Sierra Leone', 'Singapore', 'Slovakia', 'Slovenia',
+    'Solomon Islands', 'Somalia', 'South Africa', 'South Korea', 'South Sudan', 'Spain', 'Sri Lanka', 'Sudan', 'Suriname', 'Sweden',
+    'Switzerland', 'Syria', 'Taiwan', 'Tajikistan', 'Tanzania', 'Thailand', 'Timor-Leste', 'Togo', 'Tonga', 'Trinidad and Tobago',
+    'Tunisia', 'Turkey', 'Turkmenistan', 'Tuvalu', 'Uganda', 'Ukraine', 'United Arab Emirates', 'United Kingdom', 'United States',
+    'Uruguay', 'Uzbekistan', 'Vanuatu', 'Vatican City', 'Venezuela', 'Vietnam', 'Yemen', 'Zambia', 'Zimbabwe'];
+  const COUNTRIES = FIRST.concat(ALL.filter(c => !FIRST.includes(c)));
+
+  // EU countries plus Iceland, Liechtenstein, Norway and Switzerland: their documents need no check between Spain and France.
+  const EU = ['Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czechia', 'Denmark', 'Estonia', 'Finland', 'France', 'Germany',
+    'Greece', 'Hungary', 'Ireland', 'Italy', 'Latvia', 'Lithuania', 'Luxembourg', 'Malta', 'Netherlands', 'Poland', 'Portugal',
+    'Romania', 'Slovakia', 'Slovenia', 'Spain', 'Sweden', 'Iceland', 'Liechtenstein', 'Norway', 'Switzerland'];
+  const isEu = (c) => EU.includes(c);
+
+  /**
+   * Where a traveller's document is needed (Andrew, 9 Dec 2026), from its issuing country and the
+   * journey's direction (lib/itinerary.js legDirection: to_gb, to_eu, eu_internal or domestic).
+   * An EU document needs no check for travel within the EU but is needed to enter the UK; a UK or other
+   * non-EU passport is needed to enter the EU. Notes are general guidance, not legal advice.
+   * Returns { required, notes: [] }.
+   */
+  function idRule(country, type, dir) {
+    const notes = [];
+    if (!country) return { required: true, notes };
+    const eu = isEu(country), uk = country === 'United Kingdom', ie = country === 'Ireland';
+    if (dir === 'to_gb') {
+      notes.push('Needed: checked at the UK border in Calais.');
+      if (eu && !ie && type === 'national_id') notes.push('The UK generally doesn\'t accept EU national identity cards, apart from some people with EU Settlement Scheme status. Please travel on your passport if you can.');
+      if (!uk && !ie) notes.push('Visitors to the UK may need an Electronic Travel Authorisation (ETA) before travelling. Check GOV.UK.');
+      return { required: true, notes };
+    }
+    if (dir === 'to_eu') {
+      notes.push(eu ? 'Needed: checked when you leave the UK.' : 'Needed: checked at the border when you enter the EU.');
+      if (!eu) notes.push('Your passport should have been issued in the last 10 years and be valid for at least 3 months after the day you leave the EU.');
+      return { required: true, notes };
+    }
+    if (eu) {
+      notes.push('Not needed for this journey: there are no ID checks between Spain and France for EU documents. Please still bring it with you.');
+      return { required: false, notes };
+    }
+    notes.push('Needed: travellers without an EU document must carry their passport in Spain and France.');
+    return { required: true, notes };
+  }
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /** The ID fields for passenger i: type, number, expiry date and issuing country. */
+  function idFieldsHtml(i, v) {
+    const g = (k) => (v && v[`p${i}_id_${k}`]) || '';
+    return `<div class="grid2 pax-id">` +
+      `<label>Issuing country<select name="p${i}_id_country"><option value="">Choose</option>` +
+      COUNTRIES.map(c => `<option${g('country') === c ? ' selected' : ''}>${esc(c)}</option>`).join('') + `</select></label>` +
+      `<label>Identification<select name="p${i}_id_type"><option value="">Choose</option>` +
+      ID_TYPES.map(([val, label]) => `<option value="${val}"${g('type') === val ? ' selected' : ''}>${label}</option>`).join('') + `</select></label>` +
+      `<label>ID number<input name="p${i}_id_number" value="${esc(g('number'))}" maxlength="30" autocomplete="off" spellcheck="false"></label>` +
+      `<label>Expiry date<input type="date" name="p${i}_id_expiry" value="${esc(g('expiry'))}"></label></div>` +
+      `<div class="id-note" data-i="${i}" aria-live="polite"></div>`;
+  }
+
+  /**
+   * Checks one passenger's ID. `travelDate` is the YYYY-MM-DD day they board.
+   * Returns { ok, value: { id_type, id_number, id_expiry, id_country } } or { ok: false, error }.
+   */
+  function checkId(who, type, number, expiry, country, travelDate, dir) {
+    type = String(type || ''); number = String(number || '').trim().toUpperCase(); expiry = String(expiry || ''); country = String(country || '');
+    if (!COUNTRIES.includes(country)) return { ok: false, error: `Please choose the country that issued ${who}'s ID.` };
+    if (!ID_TYPES.some(([v]) => v === type)) return { ok: false, error: `Please choose ${who}'s identification: passport or national ID card.` };
+    // Number and expiry are only needed where the document is checked on this journey; checked whenever given.
+    const need = idRule(country, type, dir).required;
+    if ((need || number) && !/^[A-Z0-9 -]{4,30}$/.test(number)) return { ok: false, error: `Please enter ${who}'s ID number, as shown on the document.` };
+    if ((need || expiry) && !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) return { ok: false, error: `Please enter the expiry date of ${who}'s ID.` };
+    if (expiry && travelDate && expiry < travelDate) return { ok: false, error: `${who}'s ID expires before the journey. Please use a document that is still valid on the day you travel.` };
+    return { ok: true, value: { id_type: type, id_number: number || null, id_expiry: expiry || null, id_country: country } };
+  }
+
+  const idLabel = (type) => (ID_TYPES.find(([v]) => v === type) || [, ''])[1];
+
+  return { ID_TYPES, COUNTRIES, EU, isEu, idRule, idFieldsHtml, checkId, idLabel };
+}));

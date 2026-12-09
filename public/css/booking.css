@@ -380,3 +380,25 @@ fieldset.passenger .dog-title { font-size: .85rem; }
 @media (max-width: 640px) { fieldset.passenger input, fieldset.passenger select { font-size: 16px; } }
 /* First and last name side by side on phones too, seat underneath */
 @media (max-width: 639px) { .pax-names { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pax-names > label:last-child { grid-column: 1 / -1; } }
+/* Quote step (Andrew, 9 Dec 2026): how many people and pets, with the price, before any details */
+.ck-quote { max-width: 620px; }
+.qty-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--bk-line); }
+.qty-label strong { display: block; color: var(--bk-ink); }
+.qty-label small { color: var(--bk-muted); font-size: .85rem; }
+.qty { display: flex; align-items: center; gap: 10px; flex: none; }
+.qty output { min-width: 2ch; text-align: center; font-weight: 700; font-size: 1.15rem; color: var(--bk-ink); }
+.qty-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--bk-ink-2); background: #fff; color: var(--bk-ink); font-size: 1.3rem; line-height: 1; cursor: pointer; }
+.qty-btn:disabled { opacity: .35; cursor: default; }
+.qty-limit { margin-top: 10px; }
+/* Traveller details: counts come from the quote, so no add/remove buttons; pet weight is fixed */
+.steps-on .add-pax, .steps-on .add-pet, .steps-on .remove-pet, .steps-on .remove-pax, .steps-on .pax-limit { display: none !important; }
+.ck-locked-field { pointer-events: none; background: #F4F1EA !important; color: var(--bk-muted) !important; }
+.pax-id { margin-top: 2px; }
+.id-note { font-size: .88rem; margin: -4px 0 12px; padding: 0 12px; border-left: 3px solid var(--bk-line); }
+.id-note:empty { display: none; }
+.id-note p { margin: 4px 0; }
+.id-note.need { border-left-color: var(--bk-ink-2); }
+.id-note.no-need { border-left-color: #8DB8AE; color: var(--bk-muted); }
+.id-note .id-warn { color: #A3361F; font-weight: 600; }
+.ck-opt { font-weight: 400; }
+@media (max-width: 639px) { .pax-id { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

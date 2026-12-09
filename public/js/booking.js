@@ -59,12 +59,13 @@
     sets.forEach(function (fs) {
       var seat = q(fs, 'seat').value, name = paxName(fs);
       if (seat) chosen[seat] = true;
-      if (name || seat) {
+      // Every traveller shown counts (the quote step sets how many), and every pet shown with a weight.
+      if (!fs.hidden || name || seat) {
         // Flat fares: one per person, plus one per pet by its weight (1 to 19 kg or 20 to 50 kg).
         total += f.person; n.person++;
         for (var j = 0; j < 2; j++) {
-          var dn = q(fs, 'd' + j + '_name'), ds = q(fs, 'd' + j + '_size');
-          if (dn && dn.value.trim()) {
+          var dn = q(fs, 'd' + j + '_name'), ds = q(fs, 'd' + j + '_size'), slot = dn && dn.closest('.pet-slot');
+          if (dn && (dn.value.trim() || (slot && !slot.hidden && ds && ds.value))) {
             var large = !!(ds && ds.value === 'large');
             total += large ? f.petLarge : f.petSmall; n[large ? 'large' : 'small']++;
           }
@@ -212,8 +213,11 @@
       if (owner) { q(owner, 'seat').value = ''; setActive(sets.indexOf(owner)); }
       else {
         q(sets[active], 'seat').value = label;
-        var next = sets.findIndex(function (fs, j) { return j > active && !q(fs, 'seat').value; });
-        if (next > -1 && paxName(sets[active])) setActive(next);
+        // Move on to the next traveller still without a seat (after this one first, then from the top).
+        var free = function (fs, j) { return j !== active && !fs.hidden && !q(fs, 'seat').value; };
+        var next = sets.findIndex(function (fs, j) { return j > active && free(fs, j); });
+        if (next < 0) next = sets.findIndex(free);
+        if (next > -1) setActive(next);
       }
       refresh();
     });

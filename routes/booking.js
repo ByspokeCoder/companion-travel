@@ -22,6 +22,7 @@ const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/htm
 const itin = require('../lib/itinerary');
 const A = require('../lib/accounts');
 const P = require('../lib/phone');
+const IDS = require('../public/js/countries');
 const views = require('./views');
 const { statusBadge, tripSummary, dayDate, documentsCardHtml, stepsHtml } = views;
 
@@ -167,6 +168,7 @@ function passengerFieldset(i, map, values = {}) {
         ${seats.map(s => html`<option value="${s.label}" ${v('seat') === s.label ? raw('selected') : ''}>${s.label}</option>`)}
       </select></label>
     </div>
+    ${raw(IDS.idFieldsHtml(i, values))}
     ${Array.from({ length: B.MAX_DOGS_PER_PASSENGER }, (_, j) => dogFields(i, j, v, map))}
     <button type="button" class="btn btn-light btn-small add-pet">+ Add a pet</button>
   </fieldset>`;
@@ -180,7 +182,8 @@ function formToRequest(body) {
       const f = (k) => body[`p${i}_d${j}_${k}`];
       dogs.push({ name: f('name'), species: f('species'), breed: f('breed'), size: f('size'), bay: f('bay') });
     }
-    passengers.push({ name: paxName(body, i), seat: body[`p${i}_seat`], dogs });
+    passengers.push({ name: paxName(body, i), seat: body[`p${i}_seat`], dogs,
+      id_type: body[`p${i}_id_type`], id_number: body[`p${i}_id_number`], id_expiry: body[`p${i}_id_expiry`], id_country: body[`p${i}_id_country`] });
   }
   return {
     customer: { name: body.customer_name || paxName(body, 0), email: body.customer_email, phone: body.customer_phone, phone_cc: body.customer_phone_cc },
@@ -425,6 +428,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
+            data-legs="${JSON.stringify(Object.fromEntries(points.flatMap((a, x) => points.slice(x + 1).map(b => [`${a.location}|${b.location}`, itin.legDirection(trip, a.location, b.location)]))))}"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}"
             data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? views.dueText(B.balanceDueDate(trip, p.location)) : null])) })}">
           ${stepHtml('journey', 1, 'Your journey', html`
@@ -443,12 +447,14 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           </fieldset>`;
           })()}
           `)}
-          ${stepHtml('passengers', 2, "Who's travelling", html`
+          ${stepHtml('quote', 2, "Who's travelling", html`
+          <div class="ck-quote" id="ck-quote" data-max-people="${B.MAX_PASSENGERS}" data-max-pets="${B.MAX_DOGS_PER_PASSENGER}"></div>`)}
+          ${stepHtml('passengers', 3, 'Traveller details', html`
         <div class="book-grid">
         <div class="book-form">
           ${Array.from({ length: B.MAX_PASSENGERS }, (_, i) => passengerFieldset(i, map, values))}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
-          <p class="hint">Up to ${B.MAX_PASSENGERS} passengers, each with up to ${B.MAX_DOGS_PER_PASSENGER} pets.</p>
+          <p class="hint pax-limit">Up to ${B.MAX_PASSENGERS} passengers, each with up to ${B.MAX_DOGS_PER_PASSENGER} pets.</p>
         </div>
         <div class="book-map">
           <h3>Choose seats</h3>
@@ -456,7 +462,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           ${seatMapHtml(map, { interactive: true })}
         </div>
         </div>`)}
-          ${stepHtml('pets', 3, 'Pet documents and bays', html`
+          ${stepHtml('pets', 4, 'Pet documents and bays', html`
           ${(() => { const d = petDocsData(trip, points); return d ? html`<div class="card pet-docs" id="pet-docs" hidden data-docs="${JSON.stringify(d)}">
             <h3>Your pet's travel documents</h3>
             <div id="pet-docs-list"></div>
@@ -468,9 +474,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then click a free bay for it, or leave it on automatic and we'll pick the best free bay.</p>
           ${bayMapHtml(map, { interactive: true })}
           `)}
-          ${stepHtml('details', 4, req.customer ? 'Your details' : 'Register, sign in or continue as a guest', html`
+          ${stepHtml('details', 5, req.customer ? 'Your details' : 'Register, sign in or continue as a guest', html`
   ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}`)}
-          ${stepHtml('payment', 5, 'Payment', html`
+          ${stepHtml('payment', 6, 'Payment', html`
           <fieldset class="card">
             <legend class="sr-only">Payment</legend>
             ${(() => {
@@ -494,8 +500,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       ${itineraryHtml(trip)}
       ${pickerScripts}
-      <script src="/js/checkout-steps.js?v=20261209c" defer></script>
-      <script src="/js/booking.js?v=20261209v" defer></script>`}` }));
+      <script src="/js/countries.js?v=20261209b" defer></script>
+      <script src="/js/checkout-steps.js?v=20261209f" defer></script>
+      <script src="/js/booking.js?v=20261209r" defer></script>`}` }));
   }
 
   r.get('/trips/:code', (req, res) => {
@@ -511,6 +518,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     const body = { ...req.body };
     if (req.customer) body.customer_email = req.customer.email;
     const input = formToRequest(body);
+    input.requireId = true; // the booking form always asks for each traveller's ID
     if (req.customer && !input.customer.name) input.customer.name = req.customer.name;
     try {
       for (let i = 0; i < B.MAX_PASSENGERS; i++) {

@@ -21,6 +21,8 @@ const req = (over = {}) => ({
   ],
   ...over,
 });
+// Traveller ID the booking form asks for (Andrew, 9 Dec 2026).
+const ID0 = { p0_id_country: 'United Kingdom', p0_id_type: 'passport', p0_id_number: '123456789', p0_id_expiry: '2031-01-01' };
 function freshDb() { const db = openDb(':memory:'); seedDemoTrips(db); return db; }
 
 test('creates a booking with the right price and a CT- reference', () => {
@@ -212,7 +214,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   assert.match(await res.text(), /data-seat="1A"/);
 
   // Book via the form
-  res = await post(`${base}/trips/${TRIP}/book`, {
+  res = await post(`${base}/trips/${TRIP}/book`, { ...ID0,
     p0_name: 'Sam Walker', p0_seat: '2C', p0_d0_name: 'Biscuit', p0_d0_species: 'dog', p0_d0_size: 'medium', p0_d0_breed: 'Spaniel', 
     customer_email: 'sam@example.com', payment_mode: 'pay_now', docs_ack: 'yes',
   });
@@ -264,7 +266,7 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
 
   // Seat now shows as taken, and a clash is reported nicely
-  res = await post(`${base}/trips/${TRIP}/book`, { p0_name: 'Jo', p0_seat: '2C', customer_email: 'jo@example.com' });
+  res = await post(`${base}/trips/${TRIP}/book`, { ...ID0, p0_name: 'Jo', p0_seat: '2C', customer_email: 'jo@example.com' });
   assert.equal(res.status, 409);
   assert.match(await res.text(), /has just been taken/);
 
@@ -369,7 +371,7 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   assert.match(await res.text(), /<option value="Peñíscola" data-i="4" selected>/);
 
   // Step 2: tickets and seats, creating an account on the way
-  const form = { p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', 
+  const form = { ...ID0, p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', 
     from_stop: 'Peñíscola', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create', docs_ack: 'yes',
     customer_phone: '06 12 34 56 78', customer_phone_cc: '+33' };
   res = await me.post(`/trips/${TRIP}/book`, { ...form, account_password: 'short' });
@@ -448,7 +450,7 @@ test('guest booking shows in My account on the same device only, and can be save
   const { db, base, close } = await startServer();
   t.after(close);
   const guest = browser(base), other = browser(base);
-  let res = await guest.post(`/trips/${TRIP}/book`, { p0_name: 'Ana Ruiz', p0_seat: '6A', customer_email: 'ana@example.com', payment_mode: 'deposit', account_mode: 'guest' });
+  let res = await guest.post(`/trips/${TRIP}/book`, { ...ID0, p0_name: 'Ana Ruiz', p0_seat: '6A', customer_email: 'ana@example.com', payment_mode: 'deposit', account_mode: 'guest' });
   assert.equal(res.status, 303);
   // Both payment options go to the payment page; "pay later" there leads to the confirmation.
   const [, ref, tok] = /\/pay\/(CT-\w+)\?t=(.+)$/.exec(res.headers.get('location'));
@@ -576,25 +578,38 @@ test('deposit option: 20% now, balance 5 days before, then paid in full; not off
 });
 
 test('booking a pet across a border needs the documents acknowledgement; no pet, no tick', async (t) => {
-  const { base, close } = await startServer();
+  const { db, base, close } = await startServer();
   t.after(close);
   const page = await (await fetch(`${base}/trips/${TRIP}`)).text();
   assert.match(page, /id="pet-docs" hidden/);
   assert.match(page, /name="docs_ack"/);
-  const pet = { p0_name: 'Sam', p0_seat: '3A', p0_d0_name: 'Tom', p0_d0_species: 'cat', p0_d0_size: 'small', customer_email: 'sam@example.com', payment_mode: 'pay_now' };
+  const pet = { ...ID0, p0_name: 'Sam', p0_seat: '3A', p0_d0_name: 'Tom', p0_d0_species: 'cat', p0_d0_size: 'small', customer_email: 'sam@example.com', payment_mode: 'pay_now' };
   let res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams(pet) });
   assert.equal(res.status, 400);
   assert.match(await res.text(), /tick the box/);
   res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...pet, docs_ack: 'yes' }) });
   assert.equal(res.status, 303);
-  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_name: 'Lee', p0_seat: '3B', customer_email: 'lee@example.com', payment_mode: 'pay_now' }) });
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_name: 'Lee', p0_seat: '3B', customer_email: 'lee@example.com', payment_mode: 'pay_now' }) });
   assert.equal(res.status, 303);
   // First and last name fields (Andrew, 9 Dec 2026): both needed, stored as one name.
-  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_first: 'Ada', p0_last: '', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_first: 'Ada', p0_last: '', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
   assert.equal(res.status, 400);
   assert.match(await res.text(), /first name and a last name/);
   res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
+  assert.equal(res.status, 400, 'the form needs each traveller\'s ID');
+  // ID (Andrew, 9 Dec 2026): from the UK into the EU a UK passport needs its number and expiry; an expired one is refused.
+  const back = 'MAI-MAL-2027-06-05';
+  res = await fetch(`${base}/trips/${back}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now', p0_id_country: 'United Kingdom', p0_id_type: 'passport' }) });
+  assert.match(await res.text(), /ID number/);
+  res = await fetch(`${base}/trips/${back}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_id_expiry: '2027-01-01', p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
+  assert.match(await res.text(), /expires before the journey/);
+  // Within the EU (Barcelona to Perpignan) a Spanish ID card needs no number.
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_first: 'Pau', p0_last: 'Vidal', p0_seat: '5B', from_stop: 'Barcelona', to_stop: 'Perpignan', customer_email: 'pau@example.com', payment_mode: 'pay_now', p0_id_country: 'Spain', p0_id_type: 'national_id' }) });
   assert.equal(res.status, 303);
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
+  assert.equal(res.status, 303);
+  const stored = db.prepare("SELECT * FROM booking_passengers WHERE name = 'Ada Lovelace'").get();
+  assert.equal(stored.id_number, '123456789'); assert.equal(stored.id_country, 'United Kingdom'); assert.equal(stored.id_type, 'passport');
   const conf = await (await fetch(new URL(res.headers.get('location'), base))).text();
   assert.match(conf, /Ada Lovelace/);
 });

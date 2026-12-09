@@ -189,8 +189,8 @@
         <div class="card"><h2>Journey</h2><p>${esc(b.from)} → ${esc(b.to)}<br>${D().dayDate(t, from.day)}, ${from.time}</p>
           <p><small>${esc(t.origin)} to ${esc(t.destination)} coach, ${D().fmtDate(t.date)}</small></p><p class="total">${m(b.total)}</p></div>
       </div>
-      <div class="card"><h2>Passengers</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Name</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
-        ${b.passengers.map((p) => `<tr><td data-label="Name">${esc(p.name)}</td><td data-label="Seat">${p.seat}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</td>
+      <div class="card"><h2>Passengers</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Name</th><th>ID</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
+        ${b.passengers.map((p) => `<tr><td data-label="Name">${esc(p.name)}</td><td data-label="ID">${p.id_type ? esc([CTCountries.idLabel(p.id_type) + (p.id_number ? ' ' + p.id_number : ''), p.id_country, p.id_expiry ? 'expires ' + D().fmtDate(p.id_expiry, { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(', ')) : '-'}</td><td data-label="Seat">${p.seat}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</td>
           <td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)} (${esc(d.species || 'pet')}): <strong>${d.kennel}</strong> ${d.kennelSize || ''}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</div>`).join('') : '-'}</td></tr>`).join('')}
       </tbody></table></div></div>
       ${st.lists.length ? `<div class="card"><h2>Pet documents</h2>

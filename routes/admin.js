@@ -13,6 +13,10 @@
 
 const express = require('express');
 const B = require('../lib/booking');
+const IDS = require('../public/js/countries');
+/** A traveller's ID for staff, e.g. "Passport 123456789, United Kingdom, expires 1 Jan 2031". */
+const idText = (p) => p.id_type ? [IDS.idLabel(p.id_type) + (p.id_number ? ` ${p.id_number}` : ''), p.id_country,
+  p.id_expiry ? `expires ${new Date(p.id_expiry + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}` : ''].filter(Boolean).join(', ') : '-';
 const itin = require('../lib/itinerary');
 const { parsePassengerToken, verifyPassengerToken } = require('../lib/security');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
@@ -119,8 +123,8 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
       </div>
       <div class="card">
         <h2>Passengers</h2>
-        <table class="tbl"><thead><tr><th>Name</th><th>Seat</th><th>Pets</th><th>Checked in</th></tr></thead><tbody>
-          ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${p.seat_label}${p.active ? '' : raw(' <small>(released)</small>')}</td>
+        <table class="tbl"><thead><tr><th>Name</th><th>ID</th><th>Seat</th><th>Pets</th><th>Checked in</th></tr></thead><tbody>
+          ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${idText(p)}</td><td>${p.seat_label}${p.active ? '' : raw(' <small>(released)</small>')}</td>
             <td>${p.dogs.length ? p.dogs.map(d => html`<div>${dogText(d)}${docSummary(d.id) ? html` <small>· ${docSummary(d.id)}</small>` : ''}</div>`) : '-'}</td>
             <td>${p.checked_in_at ? fmtDateTime(p.checked_in_at) : '-'}</td></tr>`)}
         </tbody></table>
@@ -476,8 +480,8 @@ ${isNew ? html`        <label>Itinerary <small>one stop per line as "time | acti
       <p>${fmtDate(trip.depart_at)}, ${fmtTime(trip.depart_at)} · ${pax.length} passenger${pax.length === 1 ? '' : 's'} · ${dogs.length} pet${dogs.length === 1 ? '' : 's'} · ${checked} checked in</p>
       <p class="hint">Print this page for a paper manifest. Scan a boarding pass QR code with your phone camera to check a passenger in.</p>
       <h2>Upper deck: passengers</h2>
-      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Seat</th><th>Passenger</th><th>Joins → leaves</th><th>Pets</th><th>Booking</th><th>Phone</th><th>Checked in</th></tr></thead><tbody>
-        ${pax.map(p => html`<tr><td>${p.seat_label}</td><td>${p.name}</td>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Seat</th><th>Passenger</th><th>ID</th><th>Joins → leaves</th><th>Pets</th><th>Booking</th><th>Phone</th><th>Checked in</th></tr></thead><tbody>
+        ${pax.map(p => html`<tr><td>${p.seat_label}</td><td>${p.name}</td><td>${idText(p)}</td>
           <td>${p.from_stop || trip.origin} → ${p.to_stop || trip.destination}${p.journey === 'half' ? raw(' <small>(part)</small>') : ''}</td>
           <td>${dogs.filter(d => d.passenger_id === p.id).map(d => html`<div>${d.name} → ${d.kennel_label}</div>`)}</td>
           <td><a href="/admin/bookings/${p.reference}">${p.reference}</a> ${badge(p.status)}</td><td>${p.customer_phone || ''}</td>
