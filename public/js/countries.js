@@ -42,6 +42,15 @@
   const isEu = (c) => EU.includes(c);
 
   /**
+   * ID types accepted for the whole journey (Andrew, 10 Dec 2026): the UK only takes passports, and a
+   * national ID card only works between EU countries when an EU (or EEA / Swiss) country issued it.
+   */
+  function allowedTypes(country, dir) {
+    if (dir === 'to_gb') return ['passport'];
+    return !country || isEu(country) ? ['passport', 'national_id'] : ['passport'];
+  }
+
+  /**
    * Where a traveller's document is needed (Andrew, 9 Dec 2026), from its issuing country and the
    * journey's direction (lib/itinerary.js legDirection: to_gb, to_eu, eu_internal or domestic).
    * An EU document needs no check for travel within the EU but is needed to enter the UK; a UK or other
@@ -53,14 +62,13 @@
     if (!country) return { required: true, notes };
     const eu = isEu(country), uk = country === 'United Kingdom', ie = country === 'Ireland';
     if (dir === 'to_gb') {
-      notes.push('Needed: checked at the UK border in Calais.');
-      if (eu && !ie && type === 'national_id') notes.push('The UK generally doesn\'t accept EU national identity cards, apart from some people with EU Settlement Scheme status. Please travel on your passport if you can.');
+      notes.push('Needed: checked at the UK border in Calais. The UK needs a passport for this journey, so ID cards can\'t be used.');
       if (!uk && !ie) notes.push('Visitors to the UK may need an Electronic Travel Authorisation (ETA) before travelling. Check GOV.UK.');
       return { required: true, notes };
     }
     if (dir === 'to_eu') {
-      notes.push(eu ? 'Needed: checked when you leave the UK.' : 'Needed: checked at the border when you enter the EU.');
-      if (!eu) notes.push('Your passport should have been issued in the last 10 years and be valid for at least 3 months after the day you leave the EU.');
+      notes.push('Needed: checked at the French border before the coach leaves the UK.');
+      if (!eu) notes.push('Travellers without an EU document need a passport.');
       return { required: true, notes };
     }
     if (eu) {
@@ -70,6 +78,17 @@
     notes.push('Needed: travellers without an EU document must carry their passport in Spain and France.');
     return { required: true, notes };
   }
+
+  /** YYYY-MM-DD plus n months, kept within the month (31 Jan + 1 month = 28 or 29 Feb). */
+  function addMonths(day, n) {
+    const [y, m, d] = day.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+  }
+  const fmtDay = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  /** The ID must still be valid more than 3 months after the traveller arrives (Andrew, 10 Dec 2026). */
+  const VALID_MONTHS = 3;
+  const mustExpireAfter = (arriveDay) => arriveDay ? addMonths(arriveDay, VALID_MONTHS) : '';
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -90,19 +109,22 @@
    * Checks one passenger's ID. `travelDate` is the YYYY-MM-DD day they board.
    * Returns { ok, value: { id_type, id_number, id_expiry, id_country } } or { ok: false, error }.
    */
-  function checkId(who, type, number, expiry, country, travelDate, dir) {
+  function checkId(who, type, number, expiry, country, travelDate, dir, arriveDay) {
     type = String(type || ''); number = String(number || '').trim().toUpperCase(); expiry = String(expiry || ''); country = String(country || '');
     if (!COUNTRIES.includes(country)) return { ok: false, error: `Please choose the country that issued ${who}'s ID.` };
     if (!ID_TYPES.some(([v]) => v === type)) return { ok: false, error: `Please choose ${who}'s identification: passport or national ID card.` };
+    if (!allowedTypes(country, dir).includes(type)) return { ok: false, error: `${who} needs a passport for this journey. A national ID card can't be used.` };
     // Number and expiry are only needed where the document is checked on this journey; checked whenever given.
     const need = idRule(country, type, dir).required;
     if ((need || number) && !/^[A-Z0-9 -]{4,30}$/.test(number)) return { ok: false, error: `Please enter ${who}'s ID number, as shown on the document.` };
     if ((need || expiry) && !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) return { ok: false, error: `Please enter the expiry date of ${who}'s ID.` };
     if (expiry && travelDate && expiry < travelDate) return { ok: false, error: `${who}'s ID expires before the journey. Please use a document that is still valid on the day you travel.` };
+    const after = mustExpireAfter(arriveDay);
+    if (expiry && after && expiry <= after) return { ok: false, error: `${who}'s ID must be valid for more than ${VALID_MONTHS} months after you arrive (${fmtDay(arriveDay)}), so it must expire after ${fmtDay(after)}.` };
     return { ok: true, value: { id_type: type, id_number: number || null, id_expiry: expiry || null, id_country: country } };
   }
 
   const idLabel = (type) => (ID_TYPES.find(([v]) => v === type) || [, ''])[1];
 
-  return { ID_TYPES, COUNTRIES, EU, isEu, idRule, idFieldsHtml, checkId, idLabel };
+  return { ID_TYPES, COUNTRIES, EU, isEu, idRule, allowedTypes, mustExpireAfter, fmtDay, VALID_MONTHS, idFieldsHtml, checkId, idLabel };
 }));

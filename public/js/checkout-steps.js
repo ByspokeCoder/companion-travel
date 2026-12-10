@@ -129,6 +129,7 @@
       return f && t ? legs[f.value + '|' + t.value] || 'domestic' : 'domestic';
     }
     function travelDate() { var d = form.querySelector('.jp-date'); return d ? d.value : ''; }
+    function arriveDate() { var t = form.querySelector('#to_stop'); return t ? (JSON.parse(form.dataset.arrive || '{}')[t.value] || '') : ''; }
     function idOf(fs) {
       var g = function (k) { var x = field(fs, new RegExp('^p\\d+_id_' + k + '$')); return x ? x.value : ''; };
       return { type: g('type'), number: g('number'), expiry: g('expiry'), country: g('country') };
@@ -138,13 +139,25 @@
       var dir = legDir();
       passengers().forEach(function (fs) {
         var note = fs.querySelector('.id-note'); if (!note) return;
+        // Only the ID types that work for the whole journey can be chosen (Andrew, 10 Dec 2026).
+        var typeSel = field(fs, /^p\d+_id_type$/), ok = IDS.allowedTypes(idOf(fs).country, dir);
+        if (typeSel) {
+          arr(typeSel.options).forEach(function (o) { if (o.value) o.disabled = ok.indexOf(o.value) < 0; });
+          if (typeSel.value && ok.indexOf(typeSel.value) < 0) typeSel.value = ok.length === 1 ? ok[0] : '';
+        }
+        var exp = field(fs, /^p\d+_id_expiry$/), after = IDS.mustExpireAfter(arriveDate());
+        if (exp && after) exp.min = after;
         var id = idOf(fs), rule = IDS.idRule(id.country, id.type, dir);
         if (!id.country) { note.innerHTML = ''; return; }
         note.className = 'id-note ' + (rule.required ? 'need' : 'no-need');
         note.innerHTML = '';
         rule.notes.forEach(function (t) { var p = document.createElement('p'); p.textContent = t; note.appendChild(p); });
-        if (id.expiry && travelDate() && id.expiry < travelDate()) {
-          var w = document.createElement('p'); w.className = 'id-warn'; w.textContent = 'This document expires before your journey.'; note.appendChild(w);
+        if (after) {
+          var h = document.createElement('p');
+          var bad = id.expiry && id.expiry <= after;
+          h.className = bad ? 'id-warn' : '';
+          h.textContent = (bad ? 'This document expires too soon. ' : '') + 'It must be valid for more than ' + IDS.VALID_MONTHS + ' months after you arrive, so it must expire after ' + IDS.fmtDay(after) + '.';
+          note.appendChild(h);
         }
         var opt = !rule.required ? ' (optional)' : '';
         arr(fs.querySelectorAll('.pax-id label')).forEach(function (l) {
@@ -172,7 +185,7 @@
             if (!fn || !fn.value.trim()) { if (fn) fn.focus(); return 'Please enter a first name for passenger ' + (i + 1) + '.'; }
             if (!ln || !ln.value.trim()) { ln && ln.focus(); return 'Please enter a last name for ' + fn.value.trim() + '.'; }
             if (IDS) {
-              var id = idOf(fs), r = IDS.checkId(who, id.type, id.number, id.expiry, id.country, travelDate(), legDir());
+              var id = idOf(fs), r = IDS.checkId(who, id.type, id.number, id.expiry, id.country, travelDate(), legDir(), arriveDate());
               if (!r.ok) return r.error;
             }
             if (!seat || !seat.value) return 'Please choose a seat for ' + who + '. Click a seat on the map or pick one from the list.';

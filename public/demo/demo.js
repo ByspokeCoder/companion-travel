@@ -355,7 +355,7 @@
     page(`${t.origin} to ${t.destination}`, `<h1 class="sr-only">Book your journey</h1>
       ${(t.status || 'open') !== 'open' ? '<div class="card"><p>This coach is not open for booking. <a href="#/book">Choose another journey</a>.</p></div>' : ''}
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
-      <form id="book" novalidate data-legs="${esc(JSON.stringify(Object.fromEntries(pts.flatMap((a, x) => pts.slice(x + 1).map((b2) => [`${a.location}|${b2.location}`, legDirection(a.location, b2.location)])))))}">
+      <form id="book" novalidate data-arrive="${esc(JSON.stringify(Object.fromEntries(pts.map((p) => [p.location, p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null]))))}" data-legs="${esc(JSON.stringify(Object.fromEntries(pts.flatMap((a, x) => pts.slice(x + 1).map((b2) => [`${a.location}|${b2.location}`, legDirection(a.location, b2.location)])))))}">
         ${ckStep('journey', 1, 'Your journey', `
         <fieldset class="card journey-pick" id="journey"><legend class="sr-only">Your journey</legend>
           ${pickerFields({ from: 'from', fromId: 'from_stop', date: 'trip_date', to: 'to', toId: 'to_stop' },
@@ -603,7 +603,8 @@
         if (!name) return fail(`Please enter a name for passenger ${i + 1}.`);
         // Identification (Andrew, 9 Dec 2026): where it is needed depends on the issuing country and the journey.
         const idr = CTCountries.checkId(name, data[`p${i}_id_type`], data[`p${i}_id_number`], data[`p${i}_id_expiry`], data[`p${i}_id_country`],
-          addDays(t.date, ((pts.find((p) => p.location === fromEl.value) || pts[0]).day || 1) - 1), legDirection(fromEl.value, toEl.value));
+          addDays(t.date, ((pts.find((p) => p.location === fromEl.value) || pts[0]).day || 1) - 1), legDirection(fromEl.value, toEl.value),
+          (() => { const a = pts.find((p) => p.location === toEl.value); return a && a.arriveDay ? addDays(t.date, a.arriveDay - 1) : ''; })());
         if (!idr.ok) return fail(idr.error);
         if (!seat) return fail(`Please choose a seat for ${name}.`);
         passengers.push({ name, seat, pets, ...idr.value });

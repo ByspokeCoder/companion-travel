@@ -429,6 +429,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
       <form method="post" action="/trips/${trip.code}/book" id="book-form"
             data-legs="${JSON.stringify(Object.fromEntries(points.flatMap((a, x) => points.slice(x + 1).map(b => [`${a.location}|${b.location}`, itin.legDirection(trip, a.location, b.location)]))))}"
+            data-arrive="${JSON.stringify(Object.fromEntries(itin.datedPoints(trip).map(p => [p.location, p.arriveDate])))}"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}"
             data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? views.dueText(B.balanceDueDate(trip, p.location)) : null])) })}">
           ${stepHtml('journey', 1, 'Your journey', html`
@@ -500,8 +501,8 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       ${itineraryHtml(trip)}
       ${pickerScripts}
-      <script src="/js/countries.js?v=20261209b" defer></script>
-      <script src="/js/checkout-steps.js?v=20261209f" defer></script>
+      <script src="/js/countries.js?v=20261210a" defer></script>
+      <script src="/js/checkout-steps.js?v=20261210a" defer></script>
       <script src="/js/booking.js?v=20261210a" defer></script>`}` }));
   }
 
