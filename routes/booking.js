@@ -164,7 +164,7 @@ function passengerFieldset(i, map, values = {}) {
       <label>First name<input name="p${i}_first" value="${nm.first}" autocomplete="${i === 0 ? 'given-name' : 'off'}" ${i === 0 ? raw('required') : ''}></label>
       <label>Last name<input name="p${i}_last" value="${nm.last}" autocomplete="${i === 0 ? 'family-name' : 'off'}" ${i === 0 ? raw('required') : ''}></label>
       <label>Seat<select name="p${i}_seat" class="seat-select">
-        <option value="">Choose a seat</option>
+        <option value="">Random seat</option>
         ${seats.map(s => html`<option value="${s.label}" ${v('seat') === s.label ? raw('selected') : ''}>${s.label}</option>`)}
       </select></label>
     </div>
@@ -459,7 +459,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         </div>
         <div class="book-map">
           <h3>Choose seats</h3>
-          <p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger, or use the seat lists.</p>
+          <p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger, or use the seat lists. If you don't choose a seat, one will be given to you at random.</p>
           ${seatMapHtml(map, { interactive: true })}
         </div>
         </div>`)}
@@ -502,7 +502,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${itineraryHtml(trip)}
       ${pickerScripts}
       <script src="/js/countries.js?v=43c587b6" defer></script>
-      <script src="/js/checkout-steps.js?v=81b6669c" defer></script>
+      <script src="/js/checkout-steps.js?v=a7024cc8" defer></script>
       <script src="/js/booking.js?v=20261210a" defer></script>`}` }));
   }
 

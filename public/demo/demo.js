@@ -347,7 +347,7 @@
         ${i > 0 ? '<button type="button" class="link remove-pax">Remove passenger</button>' : ''}
         <div class="grid3 pax-names"><label>First name<input name="p${i}_first" value="${esc(nm.first)}" autocomplete="${i === 0 ? 'given-name' : 'off'}" ${i === 0 ? 'required' : ''}></label>
         <label>Last name<input name="p${i}_last" value="${esc(nm.last)}" autocomplete="${i === 0 ? 'family-name' : 'off'}" ${i === 0 ? 'required' : ''}></label>
-        <label>Seat<select name="p${i}_seat" class="seat-select"><option value="">Choose a seat</option>${freeSeats.map((s) => `<option ${v[`p${i}_seat`] === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
+        <label>Seat<select name="p${i}_seat" class="seat-select"><option value="">Random seat</option>${freeSeats.map((s) => `<option ${v[`p${i}_seat`] === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
         ${CTCountries.idFieldsHtml(i, v)}
         ${pet(0)}${pet(1)}<button type="button" class="btn btn-light btn-small add-pet">+ Add a pet</button></fieldset>`;
     };
@@ -370,7 +370,7 @@
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint pax-limit">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
         </div><div class="book-map">
-          <h3>Choose seats</h3><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger.</p>
+          <h3>Choose seats</h3><p class="hint">Owners sit on the upper deck. Click a seat to give it to the highlighted passenger. If you don't choose a seat, one will be given to you at random.</p>
           <div class="seatmap"><div class="seatmap-front">Upper deck · front of coach</div>
             ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
             <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
@@ -606,7 +606,6 @@
           addDays(t.date, ((pts.find((p) => p.location === fromEl.value) || pts[0]).day || 1) - 1), legDirection(fromEl.value, toEl.value),
           (() => { const a = pts.find((p) => p.location === toEl.value); return a && a.arriveDay ? addDays(t.date, a.arriveDay - 1) : ''; })());
         if (!idr.ok) return fail(idr.error);
-        if (!seat) return fail(`Please choose a seat for ${name}.`);
         passengers.push({ name, seat, pets, ...idr.value });
       }
       if (!passengers.length) return fail('Please add at least one passenger.');
@@ -614,11 +613,17 @@
       if (data.docs_ack !== 'yes' && passengers.some((p) => p.pets.some((d) => reqsFor(petDir, d.species).length))) {
         return fail('Please read your pet\'s travel document requirements and tick the box to confirm you understand them.');
       }
-      const seats = passengers.map((p) => p.seat);
+      const seats = passengers.map((p) => p.seat).filter(Boolean);
       if (new Set(seats).size !== seats.length) return fail('Each passenger needs their own seat.');
       const taken2 = takenFor(code);
       const clash = seats.filter((s) => taken2.seats.has(s));
       if (clash.length) return fail(`Sorry, seat ${clash.join(', ')} has just been taken. Please choose another.`);
+      // No seat chosen: a random free one (Andrew, 10 Dec 2026).
+      const freeNow = ALL_SEATS.filter((x) => !taken2.seats.has(x) && !seats.includes(x));
+      for (const p of passengers.filter((x) => !x.seat)) {
+        if (!freeNow.length) return fail('Sorry, there are no seats left on this coach.');
+        p.seat = freeNow.splice(Math.floor(Math.random() * freeNow.length), 1)[0];
+      }
       // Pet bays: a bay chosen on the map if it is still free and of the size the pet would get now (tiers);
       // the rest get their preferred size, else the next one in tiers.
       const used = new Set(taken2.kennels);

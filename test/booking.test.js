@@ -622,6 +622,10 @@ test('booking a pet across a border needs the documents acknowledgement; no pet,
   assert.equal(stored.id_number, '123456789'); assert.equal(stored.id_country, 'United Kingdom'); assert.equal(stored.id_type, 'passport');
   const conf = await (await fetch(new URL(res.headers.get('location'), base))).text();
   assert.match(conf, /Ada Lovelace/);
+  // No seat chosen: a random free seat (Andrew, 10 Dec 2026).
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_first: 'Rand', p0_last: 'Om', customer_email: 'r@example.com', payment_mode: 'pay_now' }) });
+  assert.equal(res.status, 303);
+  assert.match(db.prepare("SELECT seat_label FROM booking_passengers WHERE name = 'Rand Om'").get().seat_label, /^\d[A-C]$/);
 });
 
 test('admin schedule: add a trip, edit its dates and times, and booking follows it', async (t) => {

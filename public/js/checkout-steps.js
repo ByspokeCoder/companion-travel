@@ -188,7 +188,6 @@
               var id = idOf(fs), r = IDS.checkId(who, id.type, id.number, id.expiry, id.country, travelDate(), legDir(), arriveDate());
               if (!r.ok) return r.error;
             }
-            if (!seat || !seat.value) return 'Please choose a seat for ' + who + '. Click a seat on the map or pick one from the list.';
           }
           var ps = pets();
           for (var j = 0; j < ps.length; j++) {
@@ -247,7 +246,7 @@
         case 'passengers': {
           var people = passengers().map(function (fs) {
             var seat = field(fs, /^p\d+_seat$/);
-            return paxName(fs) + (seat && seat.value ? ' (seat ' + seat.value + ')' : '');
+            return paxName(fs) + (seat && seat.value ? ' (seat ' + seat.value + ')' : ' (random seat)');
           });
           var n = namedPets().length;
           return people.join(', ') + (n ? ' · ' + n + (n === 1 ? ' pet' : ' pets') : '');
