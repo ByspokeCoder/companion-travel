@@ -63,28 +63,33 @@ test('stops double booking of a seat', () => {
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '5C' }, { name: 'Kim', seat: '5C' }] })), /chosen twice/);
 });
 
-test('kennels: 1–19 kg pets get medium then small bays, then large; 20–50 kg large only', () => {
+test('bays (Andrew, 10 Dec 2026): 1–19 kg pets medium, 20–50 kg large, else the other size, small bays last', () => {
   const db = freshDb();
-  const smalls = Array.from({ length: 6 }, (_, i) => ({ name: `P${i}`, seat: `${i + 2}A`, dogs: [{ name: `S${i}`, size: 'small', weight_kg: 6 }] }));
-  B.createBooking(db, TRIP, req({ passengers: smalls }));
-  const up = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: '8A', dogs: [{ name: 'Tiny', size: 'small', weight_kg: 6 }] }] }));
-  assert.equal(up.dogs[0].kennel_label, 'Bay 22'); // medium bays 16 to 21 went to the first six
-  assert.equal(up.dogs[0].kennel_size, 'medium');
-  assert.equal(up.total_cents, 110000); // priced by weight, not bay
-  // The last two medium bays, then the six small ones, then a 1–19 kg pet moves up to a large bay
-  const two = (seat, n) => ({ name: `Q${n}`, seat, dogs: [{ name: `M${n}a`, size: 'medium' }, { name: `M${n}b`, size: 'medium' }] });
-  const m = B.createBooking(db, TRIP, req({ passengers: [two('3C', 0)] }));
-  assert.deepEqual(m.dogs.map(d => d.kennel_label), ['Bay 23', 'Bay 24']);
-  const s2 = B.createBooking(db, TRIP, req({ passengers: [two('4B', 1), two('4C', 2), two('5B', 3)] }));
-  assert.ok(s2.dogs.every(d => d.kennel_size === 'small'));
-  const big = B.createBooking(db, TRIP, req({ passengers: [{ name: 'R', seat: '5C', dogs: [{ name: 'Rolo', size: 'medium' }] }] }));
-  assert.equal(big.dogs[0].kennel_size, 'large');
-  db.prepare('UPDATE booking_dogs SET active = 0 WHERE kennel_label = ?').run(big.dogs[0].kennel_label);
-  // 9 large bays (1 to 9): fill them, then a 10th large pet has nowhere to go
-  const L = (n) => ({ name: `L${n}`, size: 'large' });
-  B.createBooking(db, TRIP, req({ passengers: [{ name: 'A', seat: '1A', dogs: [L(1), L(2)] }, { name: 'B', seat: '1B', dogs: [L(3), L(4)] }, { name: 'C', seat: '1C', dogs: [L(5), L(6)] }] }));
-  B.createBooking(db, TRIP, req({ passengers: [{ name: 'D', seat: '2B', dogs: [L(7), L(8)] }, { name: 'E', seat: '2C', dogs: [L(9)] }] }));
-  assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'F', seat: '3B', dogs: [L(10)] }] })), /no pet bays left on this trip that suit L10/);
+  const seats = B.allSeatLabels(B.getTripByCode(db, TRIP));
+  let next = 0;
+  // Books pets two to a passenger, each on a new seat.
+  const book = (pets) => B.createBooking(db, TRIP, req({ passengers: Array.from({ length: Math.ceil(pets.length / 2) }, (_, i) => ({ name: `P${next}`, seat: seats[next++], dogs: pets.slice(i * 2, i * 2 + 2) })) }));
+  const pets = (n, size, tag) => Array.from({ length: n }, (_, i) => ({ name: `${tag}${i}`, size }));
+  const first = book([{ name: 'Rex', size: 'large' }, { name: 'Pip', size: 'medium' }]);
+  assert.deepEqual(first.dogs.map(d => [d.name, d.kennel_label, d.kennel_size]), [['Rex', 'Bay 1', 'large'], ['Pip', 'Bay 16', 'medium']]);
+  // Large bays 2 to 9 fill up, then a 20–50 kg pet gets a medium bay.
+  book(pets(8, 'large', 'L'));
+  assert.equal(book(pets(1, 'large', 'X')).dogs[0].kennel_label, 'Bay 17');
+  // Medium bays 18 to 24 fill up; with large full too, a 1–19 kg pet gets a small bay as a last resort.
+  book(pets(6, 'medium', 'M'));
+  assert.equal(book(pets(1, 'medium', 'Y')).dogs[0].kennel_label, 'Bay 24');
+  assert.equal(book(pets(1, 'medium', 'Z')).dogs[0].kennel_label, 'Bay 10');
+  // A 20–50 kg pet never goes in a small bay.
+  assert.throws(() => book(pets(1, 'large', 'W')), /no pet bays left on this trip that suit W0/);
+});
+
+test('bays: a 1–19 kg pet moves up to a large bay when the medium bays are full', () => {
+  const db = freshDb();
+  const seats = B.allSeatLabels(B.getTripByCode(db, TRIP));
+  const ms = Array.from({ length: 9 }, (_, i) => ({ name: `M${i}`, size: 'medium' }));
+  B.createBooking(db, TRIP, req({ passengers: [0, 1, 2, 3, 4].map(i => ({ name: `P${i}`, seat: seats[i], dogs: ms.slice(i * 2, i * 2 + 2) })) }));
+  const up = B.createBooking(db, TRIP, req({ passengers: [{ name: 'Jo', seat: seats[6], dogs: [{ name: 'Tiny', size: 'medium' }] }] }));
+  assert.equal(up.dogs[0].kennel_size, 'large');
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', size: 'small', weight_kg: 6 }, { name: 'b', size: 'small', weight_kg: 6 }, { name: 'c', size: 'small', weight_kg: 6 }] }] })), /up to 2 pets/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', weight_kg: 5 }] }] })), /weight: 1–19 kg or 20–50 kg/);
   assert.throws(() => B.createBooking(db, TRIP, req({ passengers: [{ name: 'C', seat: '7C', dogs: [{ name: 'a', species: 'other', size: 'small' }] }] })), /what kind of animal/);
@@ -100,16 +105,13 @@ test('pet bays: the customer can choose a free bay that suits the pet, else auto
   assert.equal(B.seatMap(db, B.getTripByCode(db, TRIP)).kennels.find(k => k.label === 'Bay 5').available, false);
   assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'Max', size: 'large', bay: 'Bay 5' }], '4B')), /Bay 5 has just been taken/);
   assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'Max', size: 'large', bay: 'Bay 12' }], '4B')), /too small for Max/);
-  assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'Tiny', size: 'small', bay: 'Bay 2' }], '4B')), /kept for large pets while small or medium bays are free/);
+  assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'Max', size: 'large', bay: 'Bay 20' }], '4B')), /kept for medium pets while large bays are free/);
+  assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'Tiny', size: 'medium', bay: 'Bay 2' }], '4B')), /kept for large pets while medium bays are free/);
+  assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'Fig', size: 'medium', bay: 'Bay 10' }], '4B')), /kept for small pets while medium bays are free/);
   assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'A', size: 'large', bay: 'Bay 3' }, { name: 'B', size: 'large', bay: 'Bay 3' }], '4B')), /chosen twice/);
   assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'A', size: 'large', bay: 'Bay 99' }], '4B')), /does not exist/);
-  // A 1–19 kg pet may pick a small or a medium bay, but not a large one while either is free.
-  const sm = B.createBooking(db, TRIP, one([{ name: 'Fig', size: 'medium', bay: 'Bay 10' }], '8B'));
-  assert.equal(sm.dogs[0].kennel_label, 'Bay 10');
-  B.createBooking(db, TRIP, req({ passengers: [11, 12, 13, 14, 15].map((n, i) => ({ name: `P${n}`, seat: `${i + 1}C`, dogs: [{ name: `S${n}`, size: 'small', bay: `Bay ${n}` }] })) }));
-  assert.throws(() => B.createBooking(db, TRIP, one([{ name: 'Tiny', size: 'small', bay: 'Bay 2' }], '4B')), /kept for large pets while small or medium bays are free/);
-  const up = B.createBooking(db, TRIP, one([{ name: 'Tiny', size: 'small', bay: 'Bay 20' }], '4B'));
-  assert.equal(up.dogs[0].kennel_label, 'Bay 20');
+  const ok = B.createBooking(db, TRIP, one([{ name: 'Fig', size: 'medium', bay: 'Bay 20' }], '4B'));
+  assert.equal(ok.dogs[0].kennel_label, 'Bay 20');
 });
 
 test('part journeys: any stop, priced by stops travelled', () => {

@@ -110,9 +110,8 @@
   }
 
   // ---------- Pet bays ----------
-  // Weight choices (Andrew, 9 Dec 2026): 1 to 19 kg pets use small or medium bays, 20 to 50 kg large ones,
-  // and a 1 to 19 kg pet only gets a large bay once every small and medium bay is gone (same rule as the server).
-  function tiers(size) { return size === 'large' ? [['large']] : [['small', 'medium'], ['large']]; }
+  // Same as bayTiers in lib/booking.js: 1-19 kg medium, else large, else small; 20-50 kg large, else medium.
+  function tiers(size) { return size === 'large' ? [['large'], ['medium']] : [['medium'], ['large'], ['small']]; }
   function suits(size, fits) { return !!fits && fits.split(' or ').indexOf(size) >= 0; }
   var bayBtns = Array.prototype.slice.call(form.querySelectorAll('.bay[data-bay]'));
   var activePet = null;
@@ -131,7 +130,7 @@
     slots().forEach(function (s) { if (s !== except && bayOf(s)) out[bayOf(s)] = s; });
     return out;
   }
-  // The size of bay a pet can have: its own, or the next size up once that is sold out (same rule as the server).
+  // The size of bay a pet can have now: its preferred one, or the next in tiers() once that is full.
   function fitsSize(slot) {
     var size = petSize(slot); if (!size) return null;
     var others = chosenBays(slot);

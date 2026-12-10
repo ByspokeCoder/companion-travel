@@ -114,7 +114,7 @@
   const ROWS = 8, LETTERS = ['A', 'B', '-', 'C'], NO_SEAT = new Set(['6B', '6C']), STAIRS = '6C';
   const ALL_SEATS = []; for (let r = 1; r <= ROWS; r++) LETTERS.forEach((L) => { if (L !== '-' && !NO_SEAT.has(r + L)) ALL_SEATS.push(r + L); });
   // Lower deck pet bays, from the coach plan: 1-9 floor tier for pets 20 to 50 kg, 10-15 the 50 cm
-  // cat bays and 16-24 upper tier for pets 1 to 19 kg.
+  // cat bays (a last resort) and 16-24 upper tier for pets 1 to 19 kg.
   const bay = (from, to, size) => Array.from({ length: to - from + 1 }, (_, i) => ({ label: 'Bay ' + (from + i), size }));
   const KENNELS = [].concat(bay(1, 9, 'large'), bay(10, 15, 'small'), bay(16, 24, 'medium'));
   const SIZES = ['small', 'medium', 'large'];
@@ -127,10 +127,10 @@
     { side: 'Left side', rows: [{ tier: 'upper', cells: run(10, 15, 50).concat(run(16, 18, 100)) }, { tier: 'floor', cells: run(1, 4, 111).concat([{ bay: 5, w: 156 }]) }] },
     { side: 'Right side', rows: [{ tier: 'upper', cells: run(24, 19, 100) }, { tier: 'floor', cells: run(9, 6, 111).concat([{ fixed: 'Kit locker', w: 156 }]) }] },
   ];
-  // Two weight choices (Andrew, 9 Dec 2026). 1 to 19 kg pets use small or medium bays, 20 to 50 kg large bays;
-  // a 1 to 19 kg pet only gets a large bay once the small and medium ones are gone.
+  // Two weight choices (Andrew, 9 Dec 2026).
   const WEIGHTS = [['medium', '1–19 kg'], ['large', '20–50 kg']];
-  const tiers = (size) => (size === 'large' ? [['large']] : [['small', 'medium'], ['large']]);
+  // Same as bayTiers in lib/booking.js (Andrew, 10 Dec 2026): 1-19 kg medium, else large, else small; 20-50 kg large, else medium.
+  const tiers = (size) => (size === 'large' ? [['large'], ['medium']] : [['medium'], ['large'], ['small']]);
   const suits = (size, fits) => !!fits && fits.split(' or ').includes(size);
   // The bay sizes a pet can have right now, e.g. 'small or medium', given the bays still free.
   const fitsFor = (size, isFree) => { const t = tiers(size).find((tier) => tier.some((sz) => KENNELS.some((k) => k.size === sz && isFree(k)))); return t ? t.join(' or ') : null; };
@@ -618,8 +618,8 @@
       const taken2 = takenFor(code);
       const clash = seats.filter((s) => taken2.seats.has(s));
       if (clash.length) return fail(`Sorry, seat ${clash.join(', ')} has just been taken. Please choose another.`);
-      // Pet bays: a bay chosen on the map if it is still free and suits the pet (its own size, or a bigger
-      // one only once every smaller size that fits is sold out); the rest get their own size, else the next up.
+      // Pet bays: a bay chosen on the map if it is still free and of the size the pet would get now (tiers);
+      // the rest get their preferred size, else the next one in tiers.
       const used = new Set(taken2.kennels);
       const petsNow = [].concat.apply([], passengers.map((p) => p.pets));
       const chosen = petsNow.filter((p) => p.bay);
@@ -637,9 +637,9 @@
       const allPetsNow = petsNow.filter((p) => !p.bay).sort((a, b) => SIZES.indexOf(b.size) - SIZES.indexOf(a.size));
       for (const pet of allPetsNow) {
         const want = pet.size;
-        // 1 to 19 kg: a medium bay first, then a small one, then large; 20 to 50 kg: large only.
+        // 1 to 19 kg: medium, else large, else small; 20 to 50 kg: large, else medium.
         const k = tiers(want).map((tier) => [...tier].reverse().map((sz) => KENNELS.find((x) => x.size === sz && !used.has(x.label))).find(Boolean)).find(Boolean);
-        if (!k) return fail(`Sorry, there are no ${want} pet bays left for ${pet.name}.`);
+        if (!k) return fail(`Sorry, there are no pet bays left on this trip that suit ${pet.name}.`);
         used.add(k.label); pet.kennel = k.label; pet.kennelSize = k.size;
       }
       let user2 = me();
