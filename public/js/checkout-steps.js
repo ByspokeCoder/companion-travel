@@ -228,12 +228,14 @@
     function summary(s) {
       switch (name(s)) {
         case 'journey': {
+          // Departure place, date and time, then arrival place, date and time (Andrew, 10 Dec 2026).
           var f = form.querySelector('#from_stop'), t = form.querySelector('#to_stop'), d = form.querySelector('.jp-date');
-          var when = '';
-          if (d && /^\d{4}-\d{2}-\d{2}$/.test(d.value)) {
-            when = new Date(d.value + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-          }
-          return (f ? f.value : '') + ' → ' + (t ? t.value : '') + (when ? ', ' + when : '');
+          var day = function (iso) { return /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace(',', '') : ''; };
+          var btn = form.querySelector('.jp-date-btn'), dep = btn && /(\d{1,2}:\d{2})\s*$/.exec(btn.textContent);
+          var opt = t && t.selectedOptions[0], arr2 = opt && /(\d{1,2}:\d{2})\s*$/.exec(opt.textContent);
+          var out = [f ? f.value : '', day(d && d.value), dep ? dep[1] : ''].filter(Boolean).join(', ');
+          var inn = [t ? t.value : '', day(arriveDate()), arr2 ? 'around ' + arr2[1] : ''].filter(Boolean).join(', ');
+          return out + ' → ' + inn;
         }
         case 'quote': {
           var c = counts, bits = [c.people + (c.people === 1 ? ' person' : ' people')];
