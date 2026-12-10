@@ -145,8 +145,8 @@
           arr(typeSel.options).forEach(function (o) { if (o.value) o.disabled = ok.indexOf(o.value) < 0; });
           if ((typeSel.value && ok.indexOf(typeSel.value) < 0) || (!typeSel.value && ok.length === 1 && idOf(fs).country)) typeSel.value = ok.length === 1 ? ok[0] : '';
         }
-        var exp = field(fs, /^p\d+_id_expiry$/), after = IDS.mustExpireAfter(arriveDate());
-        if (exp && after) exp.min = after;
+        var exp = field(fs, /^p\d+_id_expiry$/), after = IDS.crosses(dir) ? IDS.mustExpireAfter(arriveDate()) : '';
+        if (exp) { if (after) exp.min = after; else exp.removeAttribute('min'); }
         var id = idOf(fs), rule = IDS.idRule(id.country, id.type, dir);
         if (!id.country) { note.innerHTML = ''; return; }
         note.className = 'id-note ' + (rule.required ? 'need' : 'no-need');

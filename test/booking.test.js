@@ -610,6 +610,9 @@ test('booking a pet across a border needs the documents acknowledgement; no pet,
   assert.match(await res.text(), /valid until at least 7 Sept 2027/);
   res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_id_country: 'Spain', p0_id_type: 'national_id', p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
   assert.match(await res.text(), /needs a passport for this journey/);
+  // Within one country (Malaga to Murcia, Andrew 10 Dec 2026): no border, so an expired ID card is fine.
+  res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_first: 'Lola', p0_last: 'Ruiz', p0_seat: '5C', from_stop: 'Malaga', to_stop: 'Murcia', customer_email: 'lola@example.com', payment_mode: 'pay_now', p0_id_country: 'Spain', p0_id_type: 'national_id', p0_id_number: '12345678Z', p0_id_expiry: '2020-01-01' }) });
+  assert.equal(res.status, 303);
   // Within the EU (Barcelona to Perpignan) a Spanish ID card needs no number.
   res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ p0_first: 'Pau', p0_last: 'Vidal', p0_seat: '5B', from_stop: 'Barcelona', to_stop: 'Perpignan', customer_email: 'pau@example.com', payment_mode: 'pay_now', p0_id_country: 'Spain', p0_id_type: 'national_id' }) });
   assert.equal(res.status, 303);
