@@ -86,7 +86,7 @@
     return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
   }
   const fmtDay = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  /** The ID must still be valid more than 3 months after the traveller arrives (Andrew, 10 Dec 2026). */
+  /** The ID must still be valid 3 months after the traveller arrives, that day included (Andrew, 10 Dec 2026). */
   const VALID_MONTHS = 3;
   const mustExpireAfter = (arriveDay) => arriveDay ? addMonths(arriveDay, VALID_MONTHS) : '';
 
@@ -120,7 +120,7 @@
     if ((need || expiry) && !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) return { ok: false, error: `Please enter the expiry date of ${who}'s ID.` };
     if (expiry && travelDate && expiry < travelDate) return { ok: false, error: `${who}'s ID expires before the journey. Please use a document that is still valid on the day you travel.` };
     const after = mustExpireAfter(arriveDay);
-    if (expiry && after && expiry <= after) return { ok: false, error: `${who}'s ID must be valid for more than ${VALID_MONTHS} months after you arrive (${fmtDay(arriveDay)}), so it must expire after ${fmtDay(after)}.` };
+    if (expiry && after && expiry < after) return { ok: false, error: `${who}'s ID must be valid until at least ${fmtDay(after)}, ${VALID_MONTHS} months after you arrive (${fmtDay(arriveDay)}).` };
     return { ok: true, value: { id_type: type, id_number: number || null, id_expiry: expiry || null, id_country: country } };
   }
 

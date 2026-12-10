@@ -143,7 +143,7 @@
         var typeSel = field(fs, /^p\d+_id_type$/), ok = IDS.allowedTypes(idOf(fs).country, dir);
         if (typeSel) {
           arr(typeSel.options).forEach(function (o) { if (o.value) o.disabled = ok.indexOf(o.value) < 0; });
-          if (typeSel.value && ok.indexOf(typeSel.value) < 0) typeSel.value = ok.length === 1 ? ok[0] : '';
+          if ((typeSel.value && ok.indexOf(typeSel.value) < 0) || (!typeSel.value && ok.length === 1 && idOf(fs).country)) typeSel.value = ok.length === 1 ? ok[0] : '';
         }
         var exp = field(fs, /^p\d+_id_expiry$/), after = IDS.mustExpireAfter(arriveDate());
         if (exp && after) exp.min = after;
@@ -154,9 +154,9 @@
         rule.notes.forEach(function (t) { var p = document.createElement('p'); p.textContent = t; note.appendChild(p); });
         if (after) {
           var h = document.createElement('p');
-          var bad = id.expiry && id.expiry <= after;
+          var bad = id.expiry && id.expiry < after;
           h.className = bad ? 'id-warn' : '';
-          h.textContent = (bad ? 'This document expires too soon. ' : '') + 'It must be valid for more than ' + IDS.VALID_MONTHS + ' months after you arrive, so it must expire after ' + IDS.fmtDay(after) + '.';
+          h.textContent = (bad ? 'This document expires too soon. ' : '') + 'It must be valid until at least ' + IDS.fmtDay(after) + ' (' + IDS.VALID_MONTHS + ' months after you arrive).';
           note.appendChild(h);
         }
         var opt = !rule.required ? ' (optional)' : '';

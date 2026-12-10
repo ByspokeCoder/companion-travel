@@ -606,8 +606,8 @@ test('booking a pet across a border needs the documents acknowledgement; no pet,
   res = await fetch(`${base}/trips/${back}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_id_expiry: '2027-01-01', p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
   assert.match(await res.text(), /expires before the journey/);
   // Andrew, 10 Dec 2026: valid more than 3 months after arrival (Malaga 7 Jun 2027), and passports only into the UK.
-  res = await fetch(`${base}/trips/${back}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_id_expiry: '2027-09-07', p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
-  assert.match(await res.text(), /more than 3 months after you arrive/);
+  res = await fetch(`${base}/trips/${back}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_id_expiry: '2027-09-06', p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
+  assert.match(await res.text(), /valid until at least 7 Sept 2027/);
   res = await fetch(`${base}/trips/${TRIP}/book`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...ID0, p0_id_country: 'Spain', p0_id_type: 'national_id', p0_first: 'Ada', p0_last: 'Lovelace', p0_seat: '4B', customer_email: 'ada@example.com', payment_mode: 'pay_now' }) });
   assert.match(await res.text(), /needs a passport for this journey/);
   // Within the EU (Barcelona to Perpignan) a Spanish ID card needs no number.
