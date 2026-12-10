@@ -404,3 +404,8 @@ fieldset.passenger .dog-title { font-size: .85rem; }
 .id-note .id-warn { color: #A3361F; font-weight: 600; }
 .ck-opt { font-weight: 400; }
 @media (max-width: 639px) { .pax-id { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* Box headings sit inside the box, not on its border (Andrew, 10 Dec 2026) */
+fieldset.card > legend:not(.sr-only) { float: left; width: 100%; padding: 0; margin: 0 0 14px; font-size: 1.05rem; }
+fieldset.card > legend:not(.sr-only) + * { clear: both; }
+fieldset.card::after { content: ""; display: table; clear: both; }
+fieldset.passenger .remove-pax { top: 18px; }
