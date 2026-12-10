@@ -281,7 +281,9 @@ fieldset.passenger { position: relative; }
 
 /* Journey picker: departure, then a calendar of the days the coach calls there, then destination */
 .jp-fields { display: grid; gap: 0 16px; grid-template-columns: 1fr; }
-@media (min-width: 640px) { .jp-fields { grid-template-columns: 1fr 1fr 1fr; } }
+@media (min-width: 640px) { .jp-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .jp-fields > :last-child { grid-column: 1 / -1; } }
+@media (min-width: 900px) { .jp-fields { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr) minmax(0, 1.4fr); } .jp-fields > :last-child { grid-column: auto; } }
+.steps-on .journey-pick { max-width: none; }
 .jp-date-field { margin-bottom: 12px; }
 .jp-date-field > label { margin-bottom: 0; }
 .jp-hint:empty { display: none; }

@@ -37,3 +37,9 @@ select.jp-to:disabled, select.jp-from:disabled { background: #f4f1ea; color: #8a
 .jp-cal .jp-close { background: none; border: 0; padding: 0; font: inherit; color: var(--jp-ink); text-decoration: underline; cursor: pointer; }
 /* The home page hero clips what hangs below it, so the calendar opens upwards there */
 @media (min-width: 640px) { .book-fields .jp-cal { top: auto; bottom: calc(100% + 6px); } }
+/* Booking form "Your journey" (Andrew, 10 Dec 2026): the three fields the same height, font and look, text on one line */
+.jp-fields select, .jp-fields .jp-date-btn { box-sizing: border-box; height: 48px; margin-top: 4px; font-family: inherit; font-size: 1rem; font-weight: 400; color: var(--bk-text, #22302E); }
+.jp-fields select { padding: 0 12px; }
+.jp-fields .jp-date-btn { position: relative; line-height: 46px; padding: 0 34px 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jp-fields .jp-date-btn::after { float: none; position: absolute; right: 13px; top: 0; }
+.jp-fields .jp-date-btn.empty { color: var(--jp-muted); }
