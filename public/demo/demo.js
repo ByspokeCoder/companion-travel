@@ -407,6 +407,7 @@
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
               <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">€0</strong></td></tr>
                 <tr id="deposit-row" hidden><td>Deposit to pay now (${DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
+            ${CTTerms.html(v.terms_ack === 'yes')}
             <button class="btn" type="submit">Continue to payment</button></fieldset>
 `, true)}
         <div class="mobile-total" aria-hidden="true"><span>Total <strong id="total-m">€0</strong></span><button class="btn" type="submit" tabindex="-1">Continue</button></div>
@@ -610,6 +611,7 @@
       }
       if (!passengers.length) return fail('Please add at least one passenger.');
       const petDir = legDirection(fromEl.value, toEl.value);
+      if (data.terms_ack !== 'yes') return fail(CTTerms.ERROR);
       if (data.docs_ack !== 'yes' && passengers.some((p) => p.pets.some((d) => reqsFor(petDir, d.species).length))) {
         return fail('Please read your pet\'s travel document requirements and tick the box to confirm you understand them.');
       }

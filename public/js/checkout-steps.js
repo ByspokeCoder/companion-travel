@@ -177,6 +177,10 @@
           return null;
         }
         case 'quote': return null;
+        case 'payment': {
+          var terms = form.querySelector('#terms_ack');
+          return terms && !terms.checked ? 'Please read the terms and conditions and tick the box to agree to them.' : null;
+        }
         case 'passengers': {
           var list = passengers();
           for (var i = 0; i < list.length; i++) {
@@ -354,7 +358,7 @@
       if (e.target !== form) return;
       if (cur < steps.length - 1) { e.preventDefault(); e.stopImmediatePropagation(); next(); return; }
       // Final check before paying: send the customer back to any step that is no longer right.
-      for (var i = 0; i < steps.length - 1; i++) {
+      for (var i = 0; i < steps.length; i++) {
         if (skipped(steps[i])) continue;
         var err = validate(steps[i]);
         if (err) { e.preventDefault(); e.stopImmediatePropagation(); done[name(steps[i])] = false; open(i); showError(steps[i], err); return; }

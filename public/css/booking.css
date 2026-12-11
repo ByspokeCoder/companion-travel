@@ -409,3 +409,9 @@ fieldset.card > legend:not(.sr-only) { float: left; width: 100%; padding: 0; mar
 fieldset.card > legend:not(.sr-only) + * { clear: both; }
 fieldset.card::after { content: ""; display: table; clear: both; }
 fieldset.passenger .remove-pax { top: 18px; }
+/* Terms and conditions in the Payment step (Andrew, 11 Dec 2026) */
+.terms-box { margin: 14px 0 16px; padding: 14px 16px; border: 1px solid var(--bk-line); border-radius: 12px; background: #FDFBF7; }
+.terms-box .terms-ack { margin-bottom: 8px; font-weight: 600; }
+.terms-box .ck-error { margin: 0 0 8px; }
+.terms-list { margin: 0; padding-left: 1.3rem; font-size: .88rem; color: var(--bk-text); }
+.terms-list li { margin: 4px 0; }

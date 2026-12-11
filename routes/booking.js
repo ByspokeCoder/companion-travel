@@ -23,6 +23,7 @@ const itin = require('../lib/itinerary');
 const A = require('../lib/accounts');
 const P = require('../lib/phone');
 const IDS = require('../public/js/countries');
+const TERMS = require('../public/js/terms');
 const views = require('./views');
 const { statusBadge, tripSummary, dayDate, documentsCardHtml, stepsHtml } = views;
 
@@ -492,6 +493,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <table class="fare-lines"><tbody id="fare-lines"><tr><td class="hint">Add a passenger to see the price.</td><td></td></tr></tbody>
               <tfoot><tr><th scope="row">Total</th><td class="num"><strong id="total">${money(0)}</strong></td></tr>
                 <tr id="deposit-row" hidden><td>Deposit to pay now (${B.DEPOSIT_PERCENT}%)</td><td class="num" id="deposit-amount"></td></tr></tfoot></table>
+            ${raw(TERMS.html(values.terms_ack === 'yes'))}
             <button class="btn" type="submit">Continue to payment</button>
           </fieldset>
           `, true)}
@@ -501,8 +503,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <p class="hint">You can join and leave at any stop on the journey planner. The fare depends on how many stops you travel: 1 to 6, 7 to 8, or 9 to 12 (the whole way from ${points[0].location} to ${points[points.length - 1].location}). The total updates as you choose.</p></section>
       ${itineraryHtml(trip)}
       ${pickerScripts}
+      <script src="/js/terms.js?v=bc7125d0" defer></script>
       <script src="/js/countries.js?v=43c587b6" defer></script>
-      <script src="/js/checkout-steps.js?v=a7024cc8" defer></script>
+      <script src="/js/checkout-steps.js?v=83d262be" defer></script>
       <script src="/js/booking.js?v=20261210a" defer></script>`}` }));
   }
 
@@ -526,6 +529,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         const first = String(body[`p${i}_first`] || '').trim(), last = String(body[`p${i}_last`] || '').trim();
         if (!first !== !last) throw new B.BookingError(`Please enter both a first name and a last name for passenger ${i + 1}.`);
       }
+      if (body.terms_ack !== 'yes') throw new B.BookingError(TERMS.ERROR);
       if (body.docs_ack !== 'yes' && petDocsAckNeeded(trip, input)) {
         throw new B.BookingError('Please read your pet\'s travel document requirements and tick the box to confirm you understand them.');
       }
