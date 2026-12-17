@@ -456,7 +456,7 @@ td strong { color: var(--ink); }
   .ticket::before { -webkit-mask: radial-gradient(circle 14px at 0 81px, transparent 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 14px at 100% 81px, transparent 98%, #000) right / 51% 100% no-repeat;
                             mask: radial-gradient(circle 14px at 0 81px, transparent 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 14px at 100% 81px, transparent 98%, #000) right / 51% 100% no-repeat; }
   .hero-photo { bottom: calc(var(--tk) + clamp(16px, 3vh, 40px) - 18px); }
-  .hero-photo img { object-position: center 74%; }
+  .hero-photo img { object-position: center 70%; }
   .hero-photo::after { background: linear-gradient(180deg, #fff 0%, rgba(255,255,255,.6) 9%, rgba(255,255,255,0) 22%, rgba(255,255,255,0) 94%, #fff 100%); }
 }
 @media (min-width: 601px) and (max-width: 960px) { .hero-home { --tk: 330px; } }
