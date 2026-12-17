@@ -24,7 +24,7 @@
 .jp-cal-foot { margin: 10px 0 0; font-size: .82rem; color: var(--jp-muted); }
 .jp-cal-none { margin: 0; }
 @media (max-width: 639px) {
-  .jp-cal { position: fixed; top: auto; bottom: 0; left: 0; right: 0; width: auto; max-width: none; border-radius: 16px 16px 0 0;
+  .jp-cal { position: fixed; top: auto; bottom: 0; left: 0; right: 0; width: auto; max-width: none; border-radius: 16px 16px 0 0; z-index: 50; box-shadow: 0 -12px 40px rgba(24,32,14,.28);
     padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
   .jp-day { min-height: 46px; }
 }
