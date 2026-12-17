@@ -51,3 +51,4 @@
 .dadm-tabs a { padding: 6px 14px; border: 1px solid var(--bk-line); border-radius: 999px; background: #fff; text-decoration: none; color: var(--bk-ink); }
 .dadm-tabs a[aria-current] { background: var(--bk-ink); color: #fff; border-color: var(--bk-ink); }
 @media (max-width: 600px) { .adm-list li { flex-wrap: wrap; } .dadm-doc { justify-content: flex-start; } }
+.pass-head b { font-family: var(--logo, "Playfair Display", serif); }

@@ -430,3 +430,9 @@ td strong { color: var(--ink); }
 .hotel-prices span { font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
 .hotel-prices strong { font-family: var(--heading); font-size: 1.7rem; color: var(--ink); line-height: 1.2; }
 .hotel-prices small { color: var(--muted); font-size: .82rem; }
+
+/* Logo: text only, Playfair Display (Andrew, 17 Dec 2026) */
+:root { --logo: "Playfair Display", Georgia, "Times New Roman", serif; }
+.logo, .footer-brand, .adm-brand, .dadm-brand, .bk-brand, .ed .brand { font-family: var(--logo) !important; font-style: normal !important; font-weight: 700 !important; letter-spacing: 0 !important; }
+.logo { font-size: 1.45rem; }
+.footer-brand { font-size: 1.4rem; }
