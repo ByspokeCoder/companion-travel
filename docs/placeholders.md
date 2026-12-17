@@ -82,6 +82,4 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 ## Overnight hotels page (hotels.html, added 2026-12-17)
 - Hotel photos (public/img/hotels/) come from the hotels' Booking.com listings. Get each hotel's permission, or photos they supply, before launch.
 - Summer and winter dates are not defined yet.
-- Breakfast is listed only for Dios Está Bien; not yet confirmed for Estudios RH Vinaròs.
 - Estudios RH Vinaròs lists an extra pet charge (about EUR 15 per pet per night on travel sites); not shown on the site.
-- Clermont-Ferrand hotels to come.
