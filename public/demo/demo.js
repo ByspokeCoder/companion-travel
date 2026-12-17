@@ -243,7 +243,62 @@
   }
   const page = (title, html) => { document.title = title + ' · Companion Travel'; app.innerHTML = html; window.scrollTo(0, 0); };
 
-  // ---------- Step 1: search ----------
+  // ---------- Step 1: search and results (Andrew, 17 Dec 2026: like a coach booking site) ----------
+  // A search bar (From ⇄ To, a calendar of the days the coach runs, Search), then a list of every
+  // coach for that journey from the chosen date on, each with its times, stops, seats and pet bays
+  // left, a fold-out list of stops and a Book button. The same markup as routes/booking.js.
+  const STOP_LABEL = { Malaga: 'Málaga', Almeria: 'Almería', Peniscola: 'Peñíscola' };
+  function searchBar(q) {
+    const opts = (ph) => `<option value="">${ph}</option>` + allStops().map((s) => `<option value="${esc(s)}">${esc(STOP_LABEL[s] || s)}</option>`).join('');
+    return `<form class="searchbar" id="book-search" data-manual method="get" action="#/book">
+      <div class="book-fields">
+        <label class="bf-stop">From<select name="from" class="jp-from" required>${opts('Departure stop')}</select></label>
+        <button type="button" class="swap" aria-label="Swap departure and destination">⇄</button>
+        <label class="bf-stop">To<select name="to" class="jp-to" required>${opts('Destination stop')}</select></label>
+        <div class="jp-date-field"><label for="book-date">Departure date</label><input type="date" name="date" id="book-date" class="jp-date" value="${esc(q.date || '')}"></div>
+        <button class="btn book-submit" type="submit">Search</button>
+      </div><p class="book-msg" role="status" hidden></p></form>`;
+  }
+  function mountSearch(q) {
+    const f = document.getElementById('book-search');
+    if (f && window.CTBookSearch) window.CTBookSearch.mount(f, { trips: journeyData(), from: q.from || '', to: q.to || '', date: q.date || '', base: '#/book' });
+  }
+  /** One coach in the results list: times, places, stops, seats and pet bays left, fares, Book. */
+  function resultCard(r, chosen) {
+    const pts = points(r.t), i = pts.indexOf(r.a), j = pts.indexOf(r.b), via = pts.slice(i, j + 1);
+    const depDate = addDays(r.t.date, r.a.day - 1), arrDate = addDays(r.t.date, r.b.arriveDay - 1);
+    const nights = r.b.arriveDay - r.a.day, bays = KENNELS.length - takenFor(r.t.code).kennels.size;
+    const short = (iso) => fmtDate(iso, { weekday: 'short', day: 'numeric', month: 'short' });
+    const href = `#/trip/${r.t.code}?from=${encodeURIComponent(r.a.location)}&to=${encodeURIComponent(r.b.location)}`;
+    return `<article class="result${chosen ? ' chosen' : ''}">
+      <header class="res-when"><strong>${fmtDate(depDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</strong>${chosen ? '<span class="res-tag">Your date</span>' : ''}</header>
+      <div class="res-body">
+        <ol class="res-line">
+          <li class="res-dep"><time>${r.a.time}</time><span><b>${esc(r.a.location)}</b><small>${short(depDate)}</small></span></li>
+          <li class="res-mid">${r.stops} stop${r.stops === 1 ? '' : 's'}${nights ? ` · ${nights} overnight stay${nights === 1 ? '' : 's'}` : ''}</li>
+          <li class="res-arr"><time>${r.b.arriveTime}</time><span><b>${esc(r.b.location)}</b><small>${short(arrDate)}</small></span></li>
+        </ol>
+        <ul class="res-meta"><li>${esc(r.t.origin)} to ${esc(r.t.destination)} coach</li><li>${r.left ? `${r.left} seats left` : 'Fully booked'}</li><li>${bays} pet bays left</li></ul>
+        <div class="res-buy"><p class="res-price"><b>${money(r.f.person)}</b> <small>a person</small></p>
+          <p class="res-pets">Pets from ${money(r.f.petSmall)}</p>
+          ${r.left ? `<a class="btn" href="${href}">Book</a>` : '<span class="btn btn-outline" aria-disabled="true">Fully booked</span>'}</div>
+      </div>
+      <details class="res-details"><summary>Journey details</summary>
+        <ol class="res-stops">${via.map((p, k) => `<li class="${k === 0 || k === via.length - 1 ? 'end' : ''}"><time>${k === 0 ? p.time : p.arriveTime}</time><span><b>${esc(p.location)}</b><small>${k === 0 ? `Board ${short(addDays(r.t.date, p.day - 1))}` : k === via.length - 1 ? `Arrive ${short(addDays(r.t.date, p.arriveDay - 1))}` : p.day !== p.arriveDay ? `Overnight stay, leaves ${short(addDays(r.t.date, p.day - 1))} ${p.time}` : `Leaves ${p.time}`}</small></span></li>`).join('')}</ol>
+      </details>
+    </article>`;
+  }
+  function resultsAside(from, to, f, band) {
+    return `<aside class="res-aside">
+      <div class="card"><h3>Fares for this journey</h3><p class="hint">${esc(band)}</p>
+        <dl class="res-fares"><dt>Person</dt><dd>${money(f.person)}</dd><dt>Pet 1–19 kg</dt><dd>${money(f.petSmall)}</dd><dt>Pet 20–50 kg</dt><dd>${money(f.petLarge)}</dd></dl>
+        <p class="hint">Flat fares, each pet priced on its own. <a href="../charges.html">All fares</a></p></div>
+      <div class="card"><h3>Good to know</h3><ul class="res-notes">
+        <li>Pay in full, or reserve with a ${DEPOSIT_PERCENT}% deposit and pay the rest ${BALANCE_DAYS} days before you travel.</li>
+        <li>Upload each pet's travel documents in My account after booking. Boarding passes are issued once they're approved.</li>
+        <li>You can join or leave the coach at any stop.</li></ul></div>
+    </aside>`;
+  }
   function viewBook(q) {
     const stops = allStops();
     const from = stops.find((s) => key(s) === key(q.from)) || '', to = stops.find((s) => key(s) === key(q.to)) || '';
@@ -253,49 +308,41 @@
       const pts = points(t), i = pts.findIndex((p) => p.location === from), j = pts.findIndex((p) => p.location === to);
       if (i < 0 || j <= i) return;
       if (date && addDays(t.date, pts[i].day - 1) < date) return;
-      results.push({ t, a: pts[i], b: pts[j], stops: j - i, f: faresFor(j - i, pts.length - 1), left: ALL_SEATS.length - takenFor(t.code).seats.size });
+      results.push({ t, a: pts[i], b: pts[j], stops: j - i, f: faresFor(j - i, pts.length - 1), band: bandLabel(j - i, pts.length - 1), left: ALL_SEATS.length - takenFor(t.code).seats.size });
     });
-    // One page: a matching search (or no search) opens the booking form straight away.
-    // Nothing chosen yet: a blank journey picker (Andrew, 8 Dec 2026).
+    // Nothing chosen yet: a blank search (Andrew, 8 Dec 2026).
     if ((!from || !to) && !q.list) return viewStart();
-    if (results.length) return viewTrip(results[0].t.code, { from, to });
-    const opts = (sel) => stops.map((s) => `<option ${s === sel ? 'selected' : ''}>${esc(s)}</option>`).join('');
+    if (from && to) {
+      const shown = results.slice(0, 6), more = results[6];
+      const first = shown[0], chosenDate = date && first && addDays(first.t.date, first.a.day - 1) === date;
+      page(`${from} to ${to}`, `${steps(1)}
+        ${searchBar({ from, to, date })}
+        <div class="res-head"><h1>Coaches from ${esc(from)} to ${esc(to)}</h1>
+          <p class="lead">${results.length ? `${results.length} coach${results.length === 1 ? '' : 'es'} ${date ? `from ${fmtDate(date)}` : 'open for booking'}. Choose one to book seats and pet bays.` : ''}</p></div>
+        ${results.length ? `<div class="res-grid"><div class="res-list">${shown.map((r, k) => resultCard(r, k === 0 && chosenDate)).join('')}
+            ${more ? `<p class="res-more"><a class="btn btn-outline" href="#/book?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&date=${addDays(more.t.date, more.a.day - 1)}">Show later coaches</a></p>` : ''}</div>
+            ${resultsAside(from, to, first.f, first.band)}</div>`
+          : `<div class="card"><p>No coach runs from ${esc(from)} to ${esc(to)}${date ? ` on or after ${fmtDate(date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction, or <a href="#/book?list=1">see all coaches</a>.</p></div>`}`);
+      return mountSearch({ from, to, date });
+    }
     page('Book a journey', `${steps(1)}
       <h1>Book a journey</h1>
-      <p class="lead">Choose where you're joining and leaving the coach, and when you'd like to travel.</p>
-      <form class="card search-form" id="search"><div class="grid3">
-        <label>From<select name="from" required><option value="">Choose</option>${opts(from)}</select></label>
-        <label>To<select name="to" required><option value="">Choose</option>${opts(to)}</select></label>
-        <label>Travelling on or after<input type="date" name="date" value="${date}" min="2027-06-01"></label>
-      </div><button class="btn" type="submit">Find journeys</button></form>
-      ${from && to ? `<h2>${results.length ? `${results.length} journey${results.length === 1 ? '' : 's'} from ${esc(from)} to ${esc(to)}` : 'No journeys found'}</h2>
-        ${results.length ? `<div class="trip-list">${results.map((r) => `<div class="card trip-card">
-          <div class="trip-route">${esc(r.a.location)} <span>→</span> ${esc(r.b.location)}</div>
-          <div class="trip-title">${r.stops === points(r.t).length - 1 ? 'Full journey' : `${r.stops} stop${r.stops === 1 ? '' : 's'}`} on the ${esc(r.t.origin)} to ${esc(r.t.destination)} coach</div>
-          <div class="trip-meta">Departs ${dayDate(r.t, r.a.day)} at ${r.a.time} · arrives ${dayDate(r.t, r.b.arriveDay)} around ${r.b.arriveTime}</div>
-          <div class="trip-meta">${money(r.f.person)} a person, ${money(r.f.petSmall)} a pet 1–19 kg, ${money(r.f.petLarge)} a pet 20–50 kg</div>
-          <div class="trip-seats">${r.left} seats left</div>
-          <a class="btn" href="#/trip/${r.t.code}?from=${encodeURIComponent(r.a.location)}&to=${encodeURIComponent(r.b.location)}">Select</a></div>`).join('')}</div>`
-        : `<div class="card"><p>No coach runs from ${esc(from)} to ${esc(to)}${date ? ` on or after ${fmtDate(date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction.</p></div>`}`
-      : `<h2>Upcoming coaches</h2><div class="trip-list">${openTrips().map((t) => `<a class="card trip-card" href="#/book?from=${encodeURIComponent(t.origin)}&to=${encodeURIComponent(t.destination)}">
+      <h2>Upcoming coaches</h2><div class="trip-list">${openTrips().map((t) => `<a class="card trip-card" href="#/book?from=${encodeURIComponent(t.origin)}&to=${encodeURIComponent(t.destination)}">
           <div class="trip-route">${esc(t.origin)} <span>→</span> ${esc(t.destination)}</div>
-          <div class="trip-meta">${fmtDate(t.date)} · departs ${tripStart(t)} · ${t.days.length} days${overnightsOf(t).length ? `, overnight in ${overnightsOf(t).map(esc).join(' and ')}` : ''}</div></a>`).join('')}</div>`}`);
-    document.getElementById('search').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = new FormData(e.target);
-      go(`/book?from=${encodeURIComponent(f.get('from'))}&to=${encodeURIComponent(f.get('to'))}&date=${f.get('date') || ''}`);
-    });
+          <div class="trip-meta">${fmtDate(t.date)} · departs ${tripStart(t)} · ${t.days.length} days${overnightsOf(t).length ? `, overnight in ${overnightsOf(t).map(esc).join(' and ')}` : ''}</div></a>`).join('')}</div>`);
   }
 
   function viewStart() {
     const data = journeyData();
     page('Book a journey', `${steps(1)}
-      <h1>Book a journey</h1>
-      <p class="lead">Choose where you join the coach, the day you travel, then where you get off.</p>
-      ${data.length ? `<form class="card journey-pick jp-start" id="journey-start">${pickerFields({ from: 'from', fromId: 'from', date: 'date', to: 'to', toId: 'to' }, '', '')}</form>`
-        : '<div class="card"><p>There are no coaches open for booking right now.</p></div>'}`);
-    const f = document.getElementById('journey-start');
-    if (f) window.CTJourney.mount(f, { trips: data, onChange: (st) => { if (st.complete) go(`/trip/${st.code}?from=${encodeURIComponent(st.from)}&to=${encodeURIComponent(st.to)}`); } });
+      <div class="res-head"><h1>Book a journey</h1>
+      <p class="lead">Choose where you join the coach and where you get off, then the day you travel.</p></div>
+      ${data.length ? searchBar({}) : '<div class="card"><p>There are no coaches open for booking right now.</p></div>'}
+      ${data.length ? `<div class="start-tiles">
+        <a class="card start-tile" href="#/book?from=Malaga&to=Maidstone"><b>Málaga → Maidstone</b><small>Tuesdays 08:00, arrives Thursday 18:00</small></a>
+        <a class="card start-tile" href="#/book?from=Maidstone&to=Malaga"><b>Maidstone → Málaga</b><small>Saturdays 08:00, arrives Monday 18:00</small></a>
+        <a class="card start-tile" href="#/book?list=1"><b>See all coaches</b><small>Every open coach, both directions</small></a></div>` : ''}`);
+    mountSearch({});
   }
 
   // ---------- Step 2: tickets, seats, pets, details ----------

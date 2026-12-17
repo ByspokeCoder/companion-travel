@@ -36,7 +36,7 @@
 .ed .table-wrap { overflow-x:auto }
 .ed table { width:100%; min-width:0; border-collapse:collapse; background:var(--card) }
 .ed th, .ed td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top }
-.ed th { font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); background:#F8F4EC }
+.ed th { font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); background:#F6F7F2 }
 .ed .note { font-size:.85rem; color:var(--muted); margin-top:4px } .ed .expired { color:var(--bad); font-weight:600 }
 
 /* Admin bits */

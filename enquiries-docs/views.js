@@ -15,7 +15,8 @@ const SITE_HEADER = `<header class="site-header">
         <li><a href="/routes.html">Routes &amp; prices</a></li>
         <li><a href="/faq.html">FAQ</a></li>
         <li><a href="/contact.html">Contact</a></li>
-        <li><a href="/enquire" class="btn btn-small">Enquire</a></li>
+        <li class="nav-cta"><a href="/account" class="btn btn-small btn-outline">My account</a></li>
+        <li class="nav-cta"><a href="/book" class="btn btn-small">Book a journey</a></li>
       </ul>
     </nav>
   </div>
@@ -64,10 +65,10 @@ function page(title, body, { admin = false } = {}) {
 <title>${esc(title)} · Companion Travel</title>
 <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/css/site.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,500;0,600;0,700;1,600;1,700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/css/site.css?v=20261217a">
 <link rel="stylesheet" href="/enquiries-docs/static/style.css">
-${admin ? '<link rel="stylesheet" href="/css/admin.css?v=1">\n<meta name="robots" content="noindex">' : ''}
+${admin ? '<link rel="stylesheet" href="/css/admin.css?v=20261217a">\n<meta name="robots" content="noindex">' : ''}
 </head><body class="ed ${admin ? 'ed-admin' : 'ed-public'}">
 ${admin ? ADMIN_HEADER : SITE_HEADER}
 <main class="ed-main">${body}</main>

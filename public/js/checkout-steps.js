@@ -228,16 +228,47 @@
       return null;
     }
 
+    /** The chosen journey: places, days and times, and how many stops it is. */
+    function journeyParts() {
+      var f = form.querySelector('#from_stop'), t = form.querySelector('#to_stop'), d = form.querySelector('.jp-date');
+      var day = function (iso) { return /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace(',', '') : ''; };
+      var btn = form.querySelector('.jp-date-btn'), dep = btn && /(\d{1,2}:\d{2})\s*$/.exec(btn.textContent);
+      var opt = t && t.selectedOptions[0], arr2 = opt && /(\d{1,2}:\d{2})\s*$/.exec(opt.textContent);
+      var fo = f && f.selectedOptions[0];
+      var stops = fo && opt && fo.dataset.i != null && opt.dataset.i != null ? Number(opt.dataset.i) - Number(fo.dataset.i) : 0;
+      return { from: f ? f.value : '', depDay: day(d && d.value), depTime: dep ? dep[1] : '', to: t ? t.value : '', arrDay: day(arriveDate()), arrTime: arr2 ? arr2[1] : '', stops: stops > 0 ? stops : 0 };
+    }
+
+    // ---------- Trip details beside the steps (Dec 2026, like a coach booking site) ----------
+    var aside = document.createElement('aside');
+    aside.className = 'ck-aside';
+    aside.setAttribute('aria-label', 'Trip details');
+    aside.innerHTML = '<div class="ck-aside-card"><h3>Trip details</h3>' +
+      '<ol class="res-line"><li class="res-dep"><time data-a="dt"></time><span><b data-a="from"></b><small data-a="dd"></small></span></li>' +
+      '<li class="res-mid" data-a="via"></li>' +
+      '<li class="res-arr"><time data-a="at"></time><span><b data-a="to"></b><small data-a="ad"></small></span></li></ol>' +
+      '<dl class="ck-aside-list"><dt>Travellers</dt><dd data-a="who"></dd><dt class="ck-aside-total">Total</dt><dd class="ck-aside-total" data-a="total"></dd></dl></div>';
+    form.insertBefore(aside, form.firstChild);
+    form.classList.add('ck-has-aside');
+    function renderAside() {
+      var j = journeyParts(), set = function (k, v) { var el = aside.querySelector('[data-a="' + k + '"]'); if (el) el.textContent = v; };
+      set('from', j.from || 'Choose where you join'); set('dd', j.depDay); set('dt', j.depTime);
+      set('to', j.to || 'Choose where you get off'); set('ad', j.arrDay); set('at', j.arrTime);
+      set('via', j.stops ? j.stops + (j.stops === 1 ? ' stop' : ' stops') : '');
+      var c = counts, bits = [c.people + (c.people === 1 ? ' person' : ' people')];
+      if (c.medium) bits.push(c.medium + (c.medium === 1 ? ' pet ' : ' pets ') + WEIGHT.medium);
+      if (c.large) bits.push(c.large + (c.large === 1 ? ' pet ' : ' pets ') + WEIGHT.large);
+      set('who', bits.join(', '));
+      var tot = form.querySelector('#total'); set('total', tot ? tot.textContent : '');
+    }
+
     function summary(s) {
       switch (name(s)) {
         case 'journey': {
           // Departure place, date and time, then arrival place, date and time (Andrew, 10 Dec 2026).
-          var f = form.querySelector('#from_stop'), t = form.querySelector('#to_stop'), d = form.querySelector('.jp-date');
-          var day = function (iso) { return /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace(',', '') : ''; };
-          var btn = form.querySelector('.jp-date-btn'), dep = btn && /(\d{1,2}:\d{2})\s*$/.exec(btn.textContent);
-          var opt = t && t.selectedOptions[0], arr2 = opt && /(\d{1,2}:\d{2})\s*$/.exec(opt.textContent);
-          var out = [f ? f.value : '', day(d && d.value), dep ? dep[1] : ''].filter(Boolean).join(', ');
-          var inn = [t ? t.value : '', day(arriveDate()), arr2 ? 'around ' + arr2[1] : ''].filter(Boolean).join(', ');
+          var j = journeyParts();
+          var out = [j.from, j.depDay, j.depTime].filter(Boolean).join(', ');
+          var inn = [j.to, j.arrDay, j.arrTime ? 'around ' + j.arrTime : ''].filter(Boolean).join(', ');
           return out + ' → ' + inn;
         }
         case 'quote': {
@@ -316,6 +347,7 @@
       renderChips();
       renderQuote();
       renderIdNotes();
+      renderAside();
       form.classList.toggle('ck-last', cur === steps.length - 1);
     }
 

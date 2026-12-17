@@ -8,9 +8,9 @@
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/site.css?v=20261209a">
-<link rel="stylesheet" href="css/journey-picker.css?v=2ceb7cde">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,500;0,600;0,700;1,600;1,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/site.css?v=20261217a">
+<link rel="stylesheet" href="css/journey-picker.css?v=20261217a">
 </head>
 <body>
 <header class="site-header">
@@ -26,26 +26,30 @@
         <li><a href="charges.html">Fares</a></li>
         <li><a href="faq.html">FAQ</a></li>
         <li><a href="contact.html">Contact</a></li>
-        <li><a href="/account">My account</a></li>
-        <li><a href="/book" class="btn btn-small">Book a journey</a></li>
+        <li class="nav-cta"><a href="/account" class="btn btn-small btn-outline">My account</a></li>
+        <li class="nav-cta"><a href="/book" class="btn btn-small">Book a journey</a></li>
       </ul>
     </nav>
   </div>
 </header>
 <main>
 
-<section class="hero hero-book">
-  <div class="hero-bg" aria-hidden="true"><img src="img/coach-park.jpg" srcset="img/coach-park-800.jpg 800w, img/coach-park.jpg 1792w" sizes="100vw" alt=""></div>
-  <div class="container"><div class="hero-inner">
+<section class="hero-home">
+  <div class="hero-photo" aria-hidden="true"><img src="img/coach-park.jpg" srcset="img/coach-park-800.jpg 800w, img/coach-park.jpg 1792w" sizes="100vw" alt=""></div>
+  <div class="container hero-home-inner">
     <div class="hero-copy">
       <span class="launch-pill">Launching 1 June 2027</span>
-      <h1>Travel together. Arrive together.</h1>
+      <h1>Travel together.<br>Arrive together.</h1>
       <p>Pets and their owners on one coach between Spain and the UK.</p>
+      <a href="#book-search" class="btn hero-cta">Find your journey</a>
     </div>
-    <form class="card book-search" id="book-search" method="get" action="/book">
-      <h2>Book a journey</h2>
+    <form class="ticket book-search" id="book-search" method="get" action="/book">
+      <div class="ticket-head">
+        <div><h2>Coach ticket</h2><p>Málaga ⇄ Maidstone, every week</p></div>
+        <span class="ticket-chip">Pets ride with you</span>
+      </div>
       <div class="book-fields">
-        <label>From
+        <label class="bf-stop">From
           <select name="from" class="jp-from" required>
             <option value="">Departure stop</option>
               <option value="Malaga">Málaga</option>
@@ -64,7 +68,7 @@
           </select>
         </label>
         <button type="button" class="swap" id="swap-stops" aria-label="Swap departure and destination">⇄</button>
-        <label>To
+        <label class="bf-stop">To
           <select name="to" class="jp-to" required>
             <option value="">Destination stop</option>
               <option value="Malaga">Málaga</option>
@@ -86,52 +90,101 @@
           <label for="book-date">Departure date</label>
           <input type="date" name="date" id="book-date" class="jp-date" min="2027-06-01">
         </div>
-        <button class="btn book-submit" type="submit">Find journeys</button>
+        <button class="btn book-submit" type="submit">Search coaches</button>
       </div>
       <p class="book-msg" id="book-msg" role="status" hidden></p>
-    </form></div>
+    </form>
   </div>
 </section>
 
-<section class="section intro">
-  <div class="container intro-inner">
-    <p class="lead">Companion Travel is a converted double-deck coach that carries pets and their owners together between Spain and the UK. You relax upstairs. Your pet rides below in a climate-controlled kennel area, looked after the whole way.</p>
-    <div class="btn-row">
-      <a href="how-it-works.html" class="btn btn-outline">How it works</a>
-      <a href="routes.html" class="btn btn-outline">Routes &amp; prices</a>
+<section class="trust-strip" aria-label="Why travel with us">
+  <div class="container trust-inner">
+    <div class="trust-item"><span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="10" r="2"/><circle cx="9.5" cy="6" r="2"/><circle cx="14.5" cy="6" r="2"/><circle cx="18.5" cy="10" r="2"/><path d="M12 11c-3 0-6 4.5-6 7 0 1.7 1.3 2.5 3 2.5 1.2 0 2-.6 3-.6s1.8.6 3 .6c1.7 0 3-.8 3-2.5 0-2.5-3-7-6-7z"/></svg></span><span>Pets ride on board<br>with their owners</span></div>
+    <div class="trust-item"><span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 4v16M7 4l-3 3M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3" fill="none"/></svg></span><span>Both directions<br>every week</span></div>
+    <div class="trust-item"><span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none"/><circle cx="12" cy="9.5" r="2.5" fill="none"/></svg></span><span>Join or leave<br>at any stop</span></div>
+    <div class="trust-item"><span class="trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z M14 3v5h5 M9 14l2 2 4-4" fill="none"/></svg></span><span>Pet documents checked<br>before you board</span></div>
+  </div>
+</section>
+
+<section class="section why">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Why us</p>
+      <h2>Why choose Companion Travel</h2>
+    </div>
+    <div class="why-grid">
+      <div class="why-item">
+        <span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="10" r="2"/><circle cx="9.5" cy="6" r="2"/><circle cx="14.5" cy="6" r="2"/><circle cx="18.5" cy="10" r="2"/><path d="M12 11c-3 0-6 4.5-6 7 0 1.7 1.3 2.5 3 2.5 1.2 0 2-.6 3-.6s1.8.6 3 .6c1.7 0 3-.8 3-2.5 0-2.5-3-7-6-7z"/></svg></span>
+        <h3>Built for pets</h3>
+        <p>The whole lower deck is a climate-controlled kennel area, designed for pets rather than adapted from luggage space.</p>
+        <a href="the-coach.html" class="btn btn-outline btn-small">Learn more</a>
+      </div>
+      <div class="why-item">
+        <span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.2 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></svg></span>
+        <h3>Close by, all the way</h3>
+        <p>Your pet is a short flight of stairs away. Watch them on the kennel camera from your seat, and visit at every welfare stop.</p>
+        <a href="how-it-works.html" class="btn btn-outline btn-small">Learn more</a>
+      </div>
+      <div class="why-item">
+        <span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="ln" d="M6 3h9l4 4v14H6z M14 3v5h5 M9 14l2 2 4-4"/></svg></span>
+        <h3>Paperwork made simple</h3>
+        <p>Upload vaccination records and travel documents before you go, then print your boarding pass for you and your pet.</p>
+        <a href="faq.html" class="btn btn-outline btn-small">Learn more</a>
+      </div>
+      <div class="why-item">
+        <span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="ln" d="M17.5 6.5A6.5 6.5 0 1 0 17.5 17.5 M4 10.5h9 M4 13.5h9"/></svg></span>
+        <h3>Clear, flat fares</h3>
+        <p>One price per person and per pet, set by how many stops you travel. Pay in full, or reserve with a 20% deposit.</p>
+        <a href="charges.html" class="btn btn-outline btn-small">Learn more</a>
+      </div>
     </div>
   </div>
 </section>
 
 <section class="section section-alt">
   <div class="container">
-    <p class="eyebrow">Why Companion Travel</p>
-    <h2>No crates in the hold. No leaving them behind.</h2>
-    <div class="grid grid-3" style="margin-top:32px">
-      <div class="card">
-        <div class="icon" aria-hidden="true">🐾</div>
-        <h3>Built for pets</h3>
-        <p>The whole lower deck is a climate-controlled kennel area, designed for pets rather than adapted from luggage space.</p>
-      </div>
-      <div class="card">
-        <div class="icon" aria-hidden="true">🧡</div>
-        <h3>Close by, all the way</h3>
-        <p>Your pet is a short flight of stairs away. Watch them on the kennel camera from your seat, and visit at every welfare stop.</p>
-      </div>
-      <div class="card">
-        <div class="icon" aria-hidden="true">📋</div>
-        <h3>Paperwork made simple</h3>
-        <p>Upload vaccination records and travel documents before you go, then print your boarding pass for you and your pet.</p>
-      </div>
+    <div class="section-head">
+      <p class="eyebrow">Journeys</p>
+      <h2>Popular journeys</h2>
+      <p class="lead">Join or leave at any of the 13 stops. These are the journeys people ask about most.</p>
     </div>
+    <div class="popular">
+      <a class="pop-card" href="/book?from=Malaga&amp;to=Maidstone">
+        <img src="img/coach-exterior-800.jpg" alt="The Companion Travel coach" width="800" height="450" loading="lazy">
+        <div class="pop-ticket">
+          <div class="pt-end"><b>MAL</b><small>Málaga</small><small>Tue 08:00</small></div>
+          <div class="pt-line" aria-hidden="true"><span></span></div>
+          <div class="pt-end pt-to"><b>MAI</b><small>Maidstone</small><small>Thu 18:00</small></div>
+        </div>
+      </a>
+      <a class="pop-card" href="/book?from=Maidstone&amp;to=Malaga">
+        <img src="img/upper-deck-800.jpg" alt="Reclining seats on the upper deck" width="800" height="450" loading="lazy">
+        <div class="pop-ticket">
+          <div class="pt-end"><b>MAI</b><small>Maidstone</small><small>Sat 08:00</small></div>
+          <div class="pt-line" aria-hidden="true"><span></span></div>
+          <div class="pt-end pt-to"><b>MAL</b><small>Málaga</small><small>Mon 18:00</small></div>
+        </div>
+      </a>
+      <a class="pop-card" href="/book?from=Barcelona&amp;to=Calais">
+        <img src="img/kennel-bays-800.jpg" alt="Kennel bays on the lower deck" width="800" height="450" loading="lazy">
+        <div class="pop-ticket">
+          <div class="pt-end"><b>BCN</b><small>Barcelona</small><small>Wed 10:30</small></div>
+          <div class="pt-line" aria-hidden="true"><span></span></div>
+          <div class="pt-end pt-to"><b>CAL</b><small>Calais</small><small>Thu 15:30</small></div>
+        </div>
+      </a>
+    </div>
+    <p class="center"><a href="routes.html" class="btn btn-outline">See every stop</a></p>
   </div>
 </section>
 
 <section class="section">
   <div class="container">
-    <p class="eyebrow">Inside the coach</p>
-    <h2>Comfort upstairs. Care downstairs.</h2>
-    <div class="grid grid-2" style="margin-top:32px">
+    <div class="section-head">
+      <p class="eyebrow">Inside the coach</p>
+      <h2>Comfort upstairs. Care downstairs.</h2>
+    </div>
+    <div class="grid grid-2">
       <figure class="photo-card">
         <img class="photo" src="img/upper-deck-800.jpg" alt="Orange leather reclining seats on the upper deck." width="800" height="450" loading="lazy">
         <figcaption><strong>Upper deck: you.</strong> Leather recliners with leg rests and big windows, a short flight of stairs from your pet.</figcaption>
@@ -141,7 +194,7 @@
         <figcaption><strong>Lower deck: your pet.</strong> Secure kennel bays with stainless steel mesh doors, in a climate-controlled area.</figcaption>
       </figure>
     </div>
-    <a href="the-coach.html" class="btn btn-outline" style="margin-top:28px">Explore the coach</a>
+    <p class="center"><a href="the-coach.html" class="btn btn-outline">Explore the coach</a></p>
   </div>
 </section>
 
@@ -209,7 +262,7 @@
 </footer>
 <script src="demo/timetable.js?v=20261209b"></script>
 <script src="js/journey-picker.js?v=20261209a"></script>
-<script src="js/book-search.js?v=20261209b"></script>
-<script src="js/site.js"></script>
+<script src="js/book-search.js?v=20261217a"></script>
+<script src="js/site.js?v=20261217a"></script>
 </body>
 </html>

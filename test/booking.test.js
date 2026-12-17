@@ -346,31 +346,36 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   const hasDocs = fs.existsSync(path.join(__dirname, '..', 'enquiries-docs'));
   const me = browser(base);
 
-  // Step 1: search by stops and date
-  // Search goes straight to the one-page booking form with the stops filled in
-  let res = await me.get('/book?from=Pe%C3%B1%C3%ADscola&to=Maidstone&date=2027-06-01');
+  // Step 1: search by stops and date (Andrew, 17 Dec 2026): a results list of coaches, each with a Book link
+  let res = await me.get('/book?from=Pe%C3%B1%C3%ADscola&to=Maidstone&date=2027-06-02');
   let text = await res.text();
+  assert.match(text, /Coaches from Peñíscola to Maidstone/);
+  assert.match(text, /class="result chosen"/);
+  assert.match(text, /href="\/trips\/[^"?]+\?from=Pe%C3%B1%C3%ADscola&amp;to=Maidstone">Book<\/a>/);
+  assert.match(text, /Journey details/);
+  assert.match(text, /id="book-search"/);
+  res = await me.get('/book?from=malaga&to=Peniscola');
+  assert.match(await res.text(), /Coaches from Malaga to Peñíscola/);
+  // Book journey starts blank: the search bar, From, To, then a calendar date.
+  res = await me.get('/book');
+  text = await res.text();
+  assert.doesNotMatch(text, /id="book-form"/);
+  assert.match(text, /id="book-search"/);
+  assert.match(text, /<option value="">Departure stop<\/option>/);
+  assert.match(text, /journey-picker\.js/);
+  res = await me.get('/book?from=Maidstone&to=Malaga');
+  assert.match(await res.text(), /href="\/trips\/MAI-MAL-2027-06-05\?from=Maidstone&amp;to=Malaga">Book/);
+  res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
+  assert.match(await res.text(), /No journeys found/);
+  // Book opens that coach's booking form with the stops filled in
+  res = await me.get(`/trips/${TRIP}?from=Pe%C3%B1%C3%ADscola&to=Maidstone`);
+  text = await res.text();
   assert.match(text, /<option value="Peñíscola" data-i="4" selected>/);
   assert.match(text, /<option value="Maidstone" data-i="12" selected>/);
   assert.match(text, /\+ Add another passenger/);
   assert.match(text, /\+ Add a pet/);
   assert.match(text, /<select name="customer_phone_cc" aria-label="Country code"/);
   assert.match(text, /<option value="\+33">France \+33<\/option>/);
-  res = await me.get('/book?from=malaga&to=Peniscola');
-  assert.match(await res.text(), /<option value="Peñíscola" data-i="4" selected>/);
-  // Book journey starts blank: departure, then a calendar date, then destination.
-  res = await me.get('/book');
-  text = await res.text();
-  assert.doesNotMatch(text, /id="book-form"/);
-  assert.match(text, /id="journey-start"/);
-  assert.match(text, /<option value="">Choose where you join<\/option>/);
-  assert.match(text, /journey-picker\.js/);
-  res = await me.get('/book?from=Maidstone&to=Malaga');
-  assert.match(await res.text(), /action="\/trips\/MAI-MAL-2027-06-05\/book"/);
-  res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
-  assert.match(await res.text(), /No journeys found/);
-  res = await me.get(`/trips/${TRIP}?from=Pe%C3%B1%C3%ADscola&to=Maidstone`);
-  assert.match(await res.text(), /<option value="Peñíscola" data-i="4" selected>/);
 
   // Step 2: tickets and seats, creating an account on the way
   const form = { ...ID0, p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', 

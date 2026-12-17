@@ -10,7 +10,9 @@
   var links = document.querySelectorAll('a[href^="/"]');
   for (var i = 0; i < links.length; i++) {
     var href = links[i].getAttribute('href'), path = href.split(/[?#]/)[0];
-    for (var j = 0; j < map.length; j++) if (map[j][0].test(path)) { links[i].setAttribute('href', map[j][1]); break; }
+    // A search link such as /book?from=Malaga&to=Maidstone keeps its search in the demo.
+    var query = /^\/book$/.test(path) && href.indexOf('?') >= 0 ? '?' + href.split('?')[1] : '';
+    for (var j = 0; j < map.length; j++) if (map[j][0].test(path)) { links[i].setAttribute('href', map[j][1] + query); break; }
   }
   // Contact page: show the demo enquiry form in place of the server form link.
   var demo = document.getElementById('enquiry');
