@@ -397,3 +397,4 @@ td strong { color: var(--ink); }
 @media (max-width: 860px) { .features { grid-template-columns: 1fr; } }
 .expect { align-items: center; }
 .enquiry-form input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 48px; text-align: left; }
+.feat-media { overflow: hidden; }
