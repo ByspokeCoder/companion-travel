@@ -262,9 +262,9 @@ td strong { color: var(--ink); }
 /* ---------- Home hero (Dec 2026): centred headline over a photo that fades in from white,
    with the journey search as a glassy coach ticket on top ---------- */
 .center { text-align: center; margin-top: 36px; }
-.hero-home { position: relative; z-index: 3; padding: 48px 0 40px; min-height: 990px; display: flex; }
+.hero-home { position: relative; z-index: 3; padding: 48px 0 40px; min-height: 920px; display: flex; }
 /* No overflow clipping here: on phones the date calendar is a sheet fixed to the bottom of the screen, and iPhone Safari would clip it to the hero */
-.hero-photo { position: absolute; inset: 160px 0 170px; z-index: 0; }
+.hero-photo { position: absolute; inset: 120px 0 170px; z-index: 0; }
 .hero-home { background: #fff; }
 .hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: center 60%; }
 .hero-photo::after { content: ""; position: absolute; inset: 0;
@@ -311,7 +311,7 @@ td strong { color: var(--ink); }
 }
 @media (max-width: 600px) {
   .hero-home { padding: 28px 0 28px; min-height: 0; }
-  .hero-photo { inset: 250px 0 auto; height: 330px; }
+  .hero-photo { inset: 190px 0 auto; height: 330px; }
   .hero-photo img { object-position: 42% center; }
   .hero-photo::after { background: linear-gradient(180deg, #fff 0%, rgba(255,255,255,0) 22%, rgba(255,255,255,0) 85%, #fff 100%); }
   .hero-home-inner { gap: 250px; justify-content: flex-start; }
