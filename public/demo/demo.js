@@ -626,6 +626,7 @@
     form.addEventListener('input', refresh); form.addEventListener('change', refresh); setActivePet(slots()[0] || null); syncButtons(); refresh();
     // One step at a time (public/js/checkout-steps.js).
     if (window.CTSteps) window.CTSteps.mount(form);
+    if (window.CTSeatPicker) window.CTSeatPicker.mount(form);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

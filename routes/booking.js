@@ -544,7 +544,8 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       <script src="/js/terms.js?v=bc7125d0" defer></script>
       <script src="/js/countries.js?v=43c587b6" defer></script>
       <script src="/js/checkout-steps.js?v=20261217a" defer></script>
-      <script src="/js/booking.js?v=20261210a" defer></script>`}` }));
+      <script src="/js/booking.js?v=20261210a" defer></script>
+      <script src="/js/seat-picker.js?v=20261217a" defer></script>`}` }));
   }
 
   r.get('/trips/:code', (req, res) => {
