@@ -288,7 +288,7 @@ td strong { color: var(--ink); }
 .ticket-head h2 { color: #fff; font-size: 1.35rem; margin: 0 0 2px; letter-spacing: -.02em; }
 .ticket-head p { margin: 0; font-size: .9rem; color: rgba(255,255,255,.75); }
 .ticket-chip { flex: none; background: #fff; color: var(--ink); font-size: .8rem; font-weight: 500; padding: 6px 14px; border-radius: 999px; }
-.book-fields { display: grid; grid-template-columns: 1fr 44px 1fr 1.1fr auto; gap: 10px 12px; align-items: end; }
+.book-fields { display: grid; grid-template-columns: 1fr 1fr 1.1fr auto; gap: 10px 12px; align-items: end; }
 .book-fields label, .book-fields .jp-date-field > label { display: flex; flex-direction: column; gap: 6px; font-size: .72rem; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; color: rgba(255,255,255,.75); }
 .book-fields select, .book-fields input, .book-fields .jp-date-btn { font: inherit; font-size: 1rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: #fff; height: 56px; padding: 0 14px; border: 1px solid rgba(255,255,255,.22); border-radius: 14px; background: rgba(255,255,255,.12); width: 100%; min-width: 0; }
 .book-fields .bf-stop select { font-family: var(--heading); font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; }
@@ -305,7 +305,7 @@ td strong { color: var(--ink); }
 .book-submit:hover { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--ink); }
 .book-msg { margin: 14px 0 0; padding: 10px 14px; background: #FFF6E5; border: 1px solid #F1D29A; border-radius: 12px; color: var(--ink); }
 @media (max-width: 960px) {
-  .book-fields { grid-template-columns: 1fr 44px 1fr; }
+  .book-fields { grid-template-columns: 1fr 1fr; }
   .book-fields .jp-date-field, .book-submit { grid-column: 1 / -1; }
   .book-submit { width: 100%; }
 }

@@ -362,7 +362,6 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     return html`<form class="searchbar" id="book-search" method="get" action="/book" data-from="${q.from || ''}" data-to="${q.to || ''}" data-date="${q.date || ''}">
       <div class="book-fields">
         <label class="bf-stop">From<select name="from" class="jp-from" required>${opts('Departure stop', q.from)}</select></label>
-        <button type="button" class="swap" aria-label="Swap departure and destination">⇄</button>
         <label class="bf-stop">To<select name="to" class="jp-to" required>${opts('Destination stop', q.to)}</select></label>
         <div class="jp-date-field"><label for="book-date">Departure date</label><input type="date" name="date" id="book-date" class="jp-date" value="${q.date || ''}"></div>
         <button class="btn book-submit" type="submit">Search</button>

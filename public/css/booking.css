@@ -525,7 +525,7 @@ form.ck-has-aside > .ck-aside { grid-column: 2; grid-row: 1 / span 12; position:
   form.ck-has-aside > .ck-aside { display: none; }
 }
 @media (max-width: 600px) {
-  .searchbar .book-fields { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); gap: 8px; align-items: end; }
+  .searchbar .book-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end; }
   .searchbar .book-fields .jp-date-field { grid-column: 1 / -1; }
   .searchbar .book-submit { grid-column: 1 / -1; width: 100%; height: 48px; }
   .searchbar .swap { transform: none; margin: 0 0 7px; width: 36px; height: 36px; justify-self: center; }

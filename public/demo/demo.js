@@ -253,7 +253,6 @@
     return `<form class="searchbar" id="book-search" data-manual method="get" action="#/book">
       <div class="book-fields">
         <label class="bf-stop">From<select name="from" class="jp-from" required>${opts('Departure stop')}</select></label>
-        <button type="button" class="swap" aria-label="Swap departure and destination">⇄</button>
         <label class="bf-stop">To<select name="to" class="jp-to" required>${opts('Destination stop')}</select></label>
         <div class="jp-date-field"><label for="book-date">Departure date</label><input type="date" name="date" id="book-date" class="jp-date" value="${esc(q.date || '')}"></div>
         <button class="btn book-submit" type="submit">Search</button>
