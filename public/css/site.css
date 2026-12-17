@@ -262,12 +262,12 @@ td strong { color: var(--ink); }
 /* ---------- Home hero (Dec 2026): centred headline over a photo that fades in from white,
    with the journey search as a glassy coach ticket on top ---------- */
 .center { text-align: center; margin-top: 36px; }
-.hero-home { position: relative; overflow: hidden; padding: 72px 0 56px; min-height: 820px; display: flex; }
-.hero-photo { position: absolute; inset: 300px 0 0; z-index: 0; }
+.hero-home { position: relative; overflow: hidden; padding: 72px 0 40px; min-height: 1060px; display: flex; }
+.hero-photo { position: absolute; inset: 230px 0 170px; z-index: 0; }
 .hero-home { background: #fff; }
-.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: center 70%; }
+.hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: center 60%; }
 .hero-photo::after { content: ""; position: absolute; inset: 0;
-  background: linear-gradient(180deg, #fff 0%, rgba(255,255,255,.7) 14%, rgba(255,255,255,0) 34%, rgba(24,32,14,0) 70%, rgba(24,32,14,.25) 100%); }
+  background: linear-gradient(180deg, #fff 0%, rgba(255,255,255,.6) 9%, rgba(255,255,255,0) 22%, rgba(255,255,255,0) 88%, #fff 100%); }
 .hero-home-inner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 40px; }
 .hero-home .hero-copy { text-align: center; max-width: 760px; }
 .hero-home .hero-copy p { font-size: 1.15rem; color: var(--muted); margin: 0 0 24px; }
@@ -310,10 +310,10 @@ td strong { color: var(--ink); }
 }
 @media (max-width: 600px) {
   .hero-home { padding: 40px 0 28px; min-height: 0; }
-  .hero-photo { top: 250px; }
-  .hero-photo img { object-position: 20% bottom; }
-  .hero-photo::after { background: linear-gradient(180deg, #fff 0%, rgba(255,255,255,0) 18%, rgba(24,32,14,.1) 60%, rgba(24,32,14,.4) 100%); }
-  .hero-home-inner { gap: 150px; }
+  .hero-photo { inset: 300px 0 auto; height: 330px; }
+  .hero-photo img { object-position: 42% center; }
+  .hero-photo::after { background: linear-gradient(180deg, #fff 0%, rgba(255,255,255,0) 22%, rgba(255,255,255,0) 85%, #fff 100%); }
+  .hero-home-inner { gap: 250px; justify-content: flex-start; }
   .hero-home .hero-copy p { font-size: 1.02rem; }
   .ticket { padding: 20px 18px 20px; border-radius: 20px; }
   .ticket-head { flex-direction: column; gap: 10px; }
