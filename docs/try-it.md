@@ -12,7 +12,7 @@ Only you can open that preview link, because it needs your GitHub sign-in.
 
 ## Things to try
 
-1. **Book a journey:** choose **Book** in the menu, pick where you join and leave (for example Peñíscola to Maidstone for a half journey) and a date on or after 1 June 2027.
+1. **Book a journey:** choose **Book** in the menu, pick where you join and leave (for example Castellón de la Plana to Maidstone for a half journey) and a date on or after 1 June 2027.
 2. **Choose tickets and seats:** click seats on the upper deck, add your pet's name and weight, and watch the total update.
 3. **Your details:** create an account with a password, or continue as a guest.
 4. **Pay:** this is a test payment page and no money is taken. Use card **4242 4242 4242 4242**, any future expiry such as 12/30 and any 3-digit code. **4000 0000 0000 0002** shows a declined card.

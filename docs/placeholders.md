@@ -18,7 +18,7 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 - Booking opens in early 2027. Send us an enquiry to hear first.
 - Company registration details to add.
 - Full refund up to 14 days before travel, 50% up to 48 hours before. Our full terms will be published before booking opens.
-- In dog-friendly hotels in Peñíscola and Clermont-Ferrand. Your dog stays in your room with you.
+- In pet-friendly hotels in Castellón de la Plana and Clermont-Ferrand. Your pet stays in your room with you.
 - Most dogs, from toy breeds to giant breeds. We have small, medium and large kennels, and ask your dog's size when you book.
 - Yes, but seats are offered to dog owners first.
 - Yes, up to two dogs per passenger. Dogs from the same home can share a large kennel.

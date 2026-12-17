@@ -12,14 +12,14 @@ function statusBadge(b) {
   return html`<span class="badge badge-${b.status}">${label}</span>`;
 }
 
-/** "3 days, overnight in Peñíscola and Clermont-Ferrand" */
+/** "3 days, overnight in Castellón de la Plana and Clermont-Ferrand" */
 function tripSummary(t) {
   const days = itin.parse(t.itinerary);
   if (days.length < 2) return '';
   return `${days.length} days, overnight in ${itin.overnights(days).join(' and ')}`;
 }
 
-/** The booking's own stops with their times, e.g. Peñíscola day 2 at 08:00. */
+/** The booking's own stops with their times, e.g. Castellón de la Plana day 2 at 08:00. */
 function legTimes(b) {
   const pts = B.boardingPoints(b.trip);
   const find = (name) => pts.find(p => p.location === name);

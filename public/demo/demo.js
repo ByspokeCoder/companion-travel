@@ -138,7 +138,7 @@
   const PRESOLD = { 'MAL-MAI-2027-06-01': { seats: ['1A', '1B', '2C', '5A', '7C'], kennels: ['Bay 1', 'Bay 10', 'Bay 16'] }, 'MAI-MAL-2027-06-05': { seats: ['3A', '3B', '8C'], kennels: ['Bay 2', 'Bay 17'] } };
 
   // ---------- Pet document rules (same as the documents module) ----------
-  const COUNTRY = { malaga: 'ES', almeria: 'ES', murcia: 'ES', valencia: 'ES', peniscola: 'ES', barcelona: 'ES', perpignan: 'FR', 'la canourgue': 'FR', 'clermont-ferrand': 'FR', bourges: 'FR', versailles: 'FR', calais: 'FR', maidstone: 'GB' };
+  const COUNTRY = { malaga: 'ES', almeria: 'ES', murcia: 'ES', valencia: 'ES', 'castellon de la plana': 'ES', barcelona: 'ES', perpignan: 'FR', 'la canourgue': 'FR', 'clermont-ferrand': 'FR', bourges: 'FR', versailles: 'FR', calais: 'FR', maidstone: 'GB' };
   function legDirection(from, to) {
     const a = COUNTRY[key(from)], b = COUNTRY[key(to)];
     if (!a || !b || a === b) return 'domestic';
@@ -247,7 +247,7 @@
   // A search bar (From ⇄ To, a calendar of the days the coach runs, Search), then a list of every
   // coach for that journey from the chosen date on, each with its times, stops, seats and pet bays
   // left, a fold-out list of stops and a Book button. The same markup as routes/booking.js.
-  const STOP_LABEL = { Malaga: 'Málaga', Almeria: 'Almería', Peniscola: 'Peñíscola' };
+  const STOP_LABEL = { Malaga: 'Málaga', Almeria: 'Almería', 'Castellon de la Plana': 'Castellón de la Plana' };
   function searchBar(q) {
     const opts = (ph) => `<option value="">${ph}</option>` + allStops().map((s) => `<option value="${esc(s)}">${esc(STOP_LABEL[s] || s)}</option>`).join('');
     return `<form class="searchbar" id="book-search" data-manual method="get" action="#/book">

@@ -355,7 +355,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   // From ⇄ To, a calendar of the days the coach runs, Search; then every coach for that journey from
   // the chosen date on, each with times, stops, seats and pet bays left, a fold-out list of stops and
   // a Book button. The in-browser demo (public/demo/demo.js) uses the same markup.
-  const STOP_LABEL = { Malaga: 'Málaga', Almeria: 'Almería', Peniscola: 'Peñíscola' };
+  const STOP_LABEL = { Malaga: 'Málaga', Almeria: 'Almería', 'Castellon de la Plana': 'Castellón de la Plana' };
   const shortDay = (iso) => fmtDate(iso + 'T12:00:00Z', { weekday: 'short', day: 'numeric', month: 'short' });
   function searchBarHtml(stops, q = {}) {
     const opts = (ph, sel) => html`<option value="">${ph}</option>${stops.map(s => html`<option value="${s}" ${sel === s ? raw('selected') : ''}>${STOP_LABEL[s] || s}</option>`)}`;
@@ -410,7 +410,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   r.get('/book', (req, res) => {
     const trips = B.listOpenTrips(db);
     const stops = allStops(trips);
-    // Match stop names without caring about accents or case ("Peniscola" finds "Peñíscola").
+    // Match stop names without caring about accents or case ("Castellon" finds "Castellón").
     const canon = (v) => stops.find(s => itin.placeKey(s) === itin.placeKey(v)) || String(v || '');
     const q = { from: canon(req.query.from), to: canon(req.query.to), date: /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : '' };
     const searched = q.from && q.to;

@@ -117,19 +117,19 @@ test('pet bays: the customer can choose a free bay that suits the pet, else auto
 test('part journeys: any stop, priced by stops travelled', () => {
   const db = freshDb();
   const one = (over) => req({ passengers: [{ name: 'Jo', seat: '5A', dogs: [{ name: 'Rex', size: 'medium', weight_kg: 15 }] }], ...over });
-  const h = B.createBooking(db, TRIP, one({ from_stop: 'peniscola', to_stop: 'Maidstone' }));
+  const h = B.createBooking(db, TRIP, one({ from_stop: 'castellon de la plana', to_stop: 'Maidstone' }));
   assert.equal(h.journey, 'half');
-  assert.equal(h.from_stop, 'Peñíscola');
+  assert.equal(h.from_stop, 'Castellón de la Plana');
   assert.equal(h.total_cents, 30000 + 50000); // 8 stops (band 2), person + pet up to 20 kg (15 kg)
   const h2 = B.createBooking(db, TRIP, req({ from_stop: 'Malaga', to_stop: 'Clermont-Ferrand', passengers: [{ name: 'Al', seat: '5B' }] }));
   assert.equal(h2.total_cents, 30000); // 8 stops, no pet
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Maidstone', to_stop: 'Malaga' })), /not a stop where you can join/);
-  assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Clermont-Ferrand', to_stop: 'Peñíscola' })), /after your joining stop/);
+  assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Clermont-Ferrand', to_stop: 'Castellón de la Plana' })), /after your joining stop/);
   assert.throws(() => B.createBooking(db, TRIP, one({ from_stop: 'Paris' })), /not a stop/);
   const pts = B.boardingPoints(B.getTripByCode(db, TRIP));
-  assert.deepEqual(pts.map(p => p.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peñíscola', 'Barcelona', 'Perpignan', 'La Canourgue', 'Clermont-Ferrand', 'Bourges', 'Versailles', 'Calais', 'Maidstone']);
+  assert.deepEqual(pts.map(p => p.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Castellón de la Plana', 'Barcelona', 'Perpignan', 'La Canourgue', 'Clermont-Ferrand', 'Bourges', 'Versailles', 'Calais', 'Maidstone']);
   // An overnight stop: arrive day 1 at 18:00, board again day 2 at 08:00
-  assert.deepEqual(pts[4], { location: 'Peñíscola', day: 2, time: '08:00', arriveDay: 1, arriveTime: '18:00' });
+  assert.deepEqual(pts[4], { location: 'Castellón de la Plana', day: 2, time: '08:00', arriveDay: 1, arriveTime: '18:00' });
   // A break stop: the coach arrives in Almeria at 10:00 and leaves at 10:30, so you board at 10:30
   assert.deepEqual([pts[1].day, pts[1].time, pts[1].arriveTime], [1, '10:30', '10:00']);
   // Any listed stop works, e.g. Valencia to Perpignan (Spain to France) as a half journey
@@ -347,15 +347,15 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   const me = browser(base);
 
   // Step 1: search by stops and date (Andrew, 17 Dec 2026): a results list of coaches, each with a Book link
-  let res = await me.get('/book?from=Pe%C3%B1%C3%ADscola&to=Maidstone&date=2027-06-02');
+  let res = await me.get('/book?from=Castell%C3%B3n%20de%20la%20Plana&to=Maidstone&date=2027-06-02');
   let text = await res.text();
-  assert.match(text, /Coaches from Peñíscola to Maidstone/);
+  assert.match(text, /Coaches from Castellón de la Plana to Maidstone/);
   assert.match(text, /class="result chosen"/);
-  assert.match(text, /href="\/trips\/[^"?]+\?from=Pe%C3%B1%C3%ADscola&amp;to=Maidstone">Book<\/a>/);
+  assert.match(text, /href="\/trips\/[^"?]+\?from=Castell%C3%B3n%20de%20la%20Plana&amp;to=Maidstone">Book<\/a>/);
   assert.match(text, /Journey details/);
   assert.match(text, /id="book-search"/);
-  res = await me.get('/book?from=malaga&to=Peniscola');
-  assert.match(await res.text(), /Coaches from Malaga to Peñíscola/);
+  res = await me.get('/book?from=malaga&to=Castellon de la Plana');
+  assert.match(await res.text(), /Coaches from Malaga to Castellón de la Plana/);
   // Book journey starts blank: the search bar, From, To, then a calendar date.
   res = await me.get('/book');
   text = await res.text();
@@ -368,9 +368,9 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
   assert.match(await res.text(), /No journeys found/);
   // Book opens that coach's booking form with the stops filled in
-  res = await me.get(`/trips/${TRIP}?from=Pe%C3%B1%C3%ADscola&to=Maidstone`);
+  res = await me.get(`/trips/${TRIP}?from=Castell%C3%B3n%20de%20la%20Plana&to=Maidstone`);
   text = await res.text();
-  assert.match(text, /<option value="Peñíscola" data-i="4" selected>/);
+  assert.match(text, /<option value="Castellón de la Plana" data-i="4" selected>/);
   assert.match(text, /<option value="Maidstone" data-i="12" selected>/);
   assert.match(text, /\+ Add another passenger/);
   assert.match(text, /\+ Add a pet/);
@@ -379,7 +379,7 @@ test('search, book with a new account, pay by test card, My account', async (t) 
 
   // Step 2: tickets and seats, creating an account on the way
   const form = { ...ID0, p0_name: 'Kim Lee', p0_seat: '4A', p0_d0_name: 'Luna', p0_d0_species: 'dog', p0_d0_size: 'small', 
-    from_stop: 'Peñíscola', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create', docs_ack: 'yes',
+    from_stop: 'Castellón de la Plana', to_stop: 'Maidstone', customer_email: 'kim@example.com', payment_mode: 'pay_now', account_mode: 'create', docs_ack: 'yes',
     customer_phone: '06 12 34 56 78', customer_phone_cc: '+33' };
   res = await me.post(`/trips/${TRIP}/book`, { ...form, account_password: 'short' });
   assert.equal(res.status, 400);
@@ -511,8 +511,8 @@ test('JSON API creates bookings', async (t) => {
 test('document rules follow the booking leg', () => {
   const trip = { origin: 'Malaga', destination: 'Maidstone', travel_direction: 'to_gb' };
   assert.equal(itin.legDirection(trip), 'to_gb');
-  assert.equal(itin.legDirection(trip, 'Peniscola', 'Clermont-Ferrand'), 'eu_internal');
-  assert.equal(itin.legDirection(trip, 'Malaga', 'Peñíscola'), 'domestic');
+  assert.equal(itin.legDirection(trip, 'Castellon de la Plana', 'Clermont-Ferrand'), 'eu_internal');
+  assert.equal(itin.legDirection(trip, 'Malaga', 'Castellón de la Plana'), 'domestic');
   assert.equal(itin.legDirection(trip, 'Clermont-Ferrand', 'Maidstone'), 'to_gb');
   assert.equal(itin.legDirection({ origin: 'Maidstone', destination: 'Malaga' }, 'Maidstone', 'Clermont-Ferrand'), 'to_eu');
   assert.equal(itin.legDirection({ origin: 'Edinburgh', destination: 'London', travel_direction: null }), 'domestic');
@@ -521,11 +521,11 @@ test('document rules follow the booking leg', () => {
 test('itinerary: real route, reverse, and admin text format', async (t) => {
   const out = itin.MALAGA_TO_MAIDSTONE, back = itin.MAIDSTONE_TO_MALAGA;
   assert.equal(out.length, 3);
-  assert.deepEqual(out[0].stops.map(s => s.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peñíscola']);
-  assert.deepEqual(itin.overnights(out), ['Peñíscola', 'Clermont-Ferrand']);
+  assert.deepEqual(out[0].stops.map(s => s.location), ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Castellón de la Plana']);
+  assert.deepEqual(itin.overnights(out), ['Castellón de la Plana', 'Clermont-Ferrand']);
   assert.deepEqual(back[0].stops.map(s => s.location), ['Maidstone', 'Calais', 'Versailles', 'Bourges', 'Clermont-Ferrand']);
   assert.equal(back[0].stops[0].time, '08:00');
-  assert.deepEqual(itin.overnights(back), ['Clermont-Ferrand', 'Peñíscola']);
+  assert.deepEqual(itin.overnights(back), ['Clermont-Ferrand', 'Castellón de la Plana']);
   assert.deepEqual(itin.fromText(itin.toText(out)), out);
   assert.throws(() => itin.fromText('Day 1\n8am | Depart | Malaga'), /time should look like/);
   assert.throws(() => itin.fromText('Day 1\n08:00 Depart Malaga'), /time \| activity \| place/);
@@ -540,7 +540,7 @@ test('itinerary: real route, reverse, and admin text format', async (t) => {
   assert.ok(order.every((n, i) => n > -1 && (i === 0 || n > order[i - 1])), `steps out of order: ${order}`);
   assert.ok(page.indexOf('Register, sign in or continue as a guest') > order[3] && page.indexOf('Register, sign in or continue as a guest') < order[4]);
   const list = await (await fetch(`${base}/book?list=1`)).text();
-  assert.match(list, /3 days, overnight in Peñíscola and Clermont-Ferrand/);
+  assert.match(list, /3 days, overnight in Castellón de la Plana and Clermont-Ferrand/);
 });
 
 test('itemises the fare with the Fares page tickets and bands', () => {

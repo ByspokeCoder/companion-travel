@@ -11,8 +11,8 @@
   const TIMES = ['08:00', '10:00', '12:30', '15:30', '18:00'];
   const ACTS = ['Depart', 'Animal welfare stop', 'Lunch', 'Animal welfare stop', 'Overnight stay, pet-friendly hotel'];
   const SOUTH = [
-    ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Peñíscola'],
-    ['Peñíscola', 'Barcelona', 'Perpignan', 'La Canourgue', 'Clermont-Ferrand'],
+    ['Malaga', 'Almeria', 'Murcia', 'Valencia', 'Castellón de la Plana'],
+    ['Castellón de la Plana', 'Barcelona', 'Perpignan', 'La Canourgue', 'Clermont-Ferrand'],
     ['Clermont-Ferrand', 'Bourges', 'Versailles', 'Calais', 'Maidstone'],
   ];
   const UNTIL = [null, '10:30', '13:30', '16:00', null]; // when the coach leaves again after a break
@@ -24,7 +24,7 @@
   ];
   // The coach schedule: kept in this browser so the demo admin can add trips and change times.
   // v2 (9 Dec 2026): both directions every week, so earlier demo data starts afresh.
-  const TRIP_STORE = 'ct_demo_trips_v3'; // v3: stops have leaving times
+  const TRIP_STORE = 'ct_demo_trips_v4'; // v4: Castellón de la Plana replaces Peñíscola
   function loadTrips() {
     let v = null;
     try { v = JSON.parse(localStorage.getItem(TRIP_STORE) || 'null'); } catch (e) { /* fall back */ }
