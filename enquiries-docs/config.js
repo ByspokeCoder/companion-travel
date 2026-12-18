@@ -22,7 +22,7 @@ const DOC_TYPES = {
   rabies_vaccination: { label: 'Rabies vaccination record' },
   microchip_record:   { label: 'Microchip record' },
   tapeworm_treatment: { label: 'Tapeworm treatment (vet-signed passport page or certificate entry)' },
-  declaration:        { label: 'Signed declaration: not for sale and fit to travel' },
+  declaration:        { label: 'Signed declaration: not for sale or transfer of ownership, healthy and fit to travel, born and bred in captivity' },
   vaccination_record: { label: 'Other vaccinations' },
   vet_letter:         { label: 'Vet letter (medical condition or medication)' },
   other:              { label: 'Other supporting document' },
@@ -65,7 +65,7 @@ const REQUIREMENTS = [
   { key: 'declaration', label: 'Signed declaration', directions: ['to_gb'],
     proof: 'Upload a photo or scan of the signed declaration.',
     accepts: ['declaration'],
-    hint: 'Confirms your pet is not for sale and is fit to travel. Your host will give you the form.' },
+    hint: 'Confirms your pet is not for sale or transfer of ownership, is healthy and fit to travel, and was born and bred in captivity. Your host will give you the form.' },
 ];
 
 // species: 'dog', 'cat' or anything else; unknown is treated as a dog, the
