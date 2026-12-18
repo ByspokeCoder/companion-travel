@@ -62,20 +62,23 @@
    * non-EU passport is needed to enter the EU. Notes are general guidance, not legal advice.
    * Returns { required, notes: [] }, plus warning: [] when the note is a warning instead.
    */
+  const VALID_NOTE = 'Identification must have at least 3 months remaining when entering the destination country.';
   function idRule(country, type, dir) {
     const notes = [];
     if (!country) return { required: true, notes };
-    const eu = isEu(country), uk = country === 'United Kingdom', ie = country === 'Ireland';
+    const eu = isEu(country);
     if (dir === 'to_gb') {
       // Andrew, 18 Dec 2026: every passenger entering the UK sees just this warning. Passport-only is still
       // enforced by allowedTypes in the ID dropdown.
-      return { required: true, notes, warning: ['Identification must have at least 3 months remaining when entering the destination country.',
+      return { required: true, notes, warning: [VALID_NOTE,
         'Non-UK passport holders must have an ETA (Electronic Travel Authorisation) approved 48 hours before boarding the coach.'] };
     }
     if (dir === 'to_eu') {
-      notes.push('Needed: checked at the French border before the coach leaves the UK.');
-      if (!eu) notes.push('Travellers without an EU document need a passport.');
-      return { required: true, notes };
+      // Andrew, 18 Dec 2026: ID notes that used to start "Needed:" are an "Important information" list.
+      const w = ['Checked at the French border before the coach leaves the UK.'];
+      if (!eu) w.push('Travellers without an EU document need a passport.');
+      w.push(VALID_NOTE);
+      return { required: true, notes, warning: w };
     }
     if (!crosses(dir)) {
       notes.push('There is no border on this journey, but please carry this ID with you: the driver will check it to identify you when you board.');
@@ -85,8 +88,7 @@
       notes.push('Not needed for this journey: there are no ID checks between Spain and France for EU documents. Please still bring it with you.');
       return { required: false, notes };
     }
-    notes.push('Needed: travellers without an EU document must carry their passport in Spain and France.');
-    return { required: true, notes };
+    return { required: true, notes, warning: ['Travellers without an EU document must carry their passport in Spain and France.', VALID_NOTE] };
   }
 
   /** YYYY-MM-DD plus n months, kept within the month (31 Jan + 1 month = 28 or 29 Feb). */

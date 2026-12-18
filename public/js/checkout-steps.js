@@ -159,7 +159,7 @@
         note.innerHTML = '';
         if (rule.warning) {
           note.className = 'id-note need id-warning';
-          var wh = document.createElement('p'); wh.className = 'id-warn'; wh.textContent = 'Warning:'; note.appendChild(wh);
+          var wh = document.createElement('p'); wh.className = 'id-warn'; wh.textContent = 'Important information:'; note.appendChild(wh);
           var ul = document.createElement('ul');
           rule.warning.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
           note.appendChild(ul);
@@ -385,7 +385,9 @@
       var e = s.querySelector('.ck-error');
       if (e) {
         e.textContent = '';
-        if (msg) { var b = document.createElement('strong'); b.textContent = 'Information missing. '; e.appendChild(b); e.appendChild(document.createTextNode(msg)); }
+        // Only "Information missing." by Continue; the detail is in the red note beside the field (Andrew, 18 Dec 2026).
+        // With no field to point at, the full message stays so the customer knows what to fix.
+        if (msg) e.textContent = bad && bad.el && s.contains(bad.el) ? 'Information missing.' : 'Information missing. ' + msg;
       }
       arr(form.querySelectorAll('.field-err')).forEach(function (x) { x.remove(); });
       arr(form.querySelectorAll('.field-bad')).forEach(function (x) { x.classList.remove('field-bad'); });
