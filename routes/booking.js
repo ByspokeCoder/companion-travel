@@ -371,7 +371,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <button class="btn book-submit" type="submit">Search</button>
       </div><p class="book-msg" role="status" hidden></p></form>
       ${pickerScripts}
-      <script src="/js/book-search.js?v=20261217a" defer></script>`;
+      <script src="/js/book-search.js?v=20261218a" defer></script>`;
   }
   function resultCardHtml({ t, from, to, stops, map }, chosen) {
     const pts = itin.datedPoints(t), i = pts.findIndex(p => p.location === from.location), j = pts.findIndex(p => p.location === to.location);
