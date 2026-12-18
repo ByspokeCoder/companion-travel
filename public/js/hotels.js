@@ -132,12 +132,12 @@
     return '<p class="hint">Your journey includes ' + (nights.length === 1 ? 'an overnight stay' : nights.length + ' overnight stays') +
       '. Choose a pet-friendly hotel for each night. Breakfast is included, and your pet stays in your room with you.</p>' + nights.map(n => '<fieldset class="hotel-pick" data-night="' + n.i + '"><legend><strong>' + esc(n.location) + '</strong> <small>Night of ' + esc(fmtNight(n.date)) + ' · ' + season(n.date) + ' price</small></legend>' +
         '<div class="hotel-opts">' + list(n.location).map(h => '<label class="hotel-opt"><input type="radio" name="hotel_' + n.i + '" value="' + esc(h.id) + '"' + (chosen[n.i] === h.id ? ' checked' : '') + '>' +
-          '<img src="' + esc((imgBase || '') + h.img) + '" alt="" loading="lazy">' +
-          '<span class="hotel-opt-body"><b>' + esc(h.name) + '</b><small>' + esc(h.area) + '</small>' +
-          '<span class="hotel-opt-perks">' + h.perks.map(p => '<i>' + esc(p) + '</i>').join('') + '</span></span>' +
+          // Photos load straight away (the step is often hidden while the page loads), with a version so a stale copy isn't reused.
+          '<img src="' + esc((imgBase || '') + h.img) + '?v=2" alt="' + esc(h.name) + '" width="88" height="88">' +
+          '<span class="hotel-opt-body"><b>' + esc(h.name) + '</b><small>' + esc(h.area) + '</small></span>' +
           '<span class="hotel-opt-price">' + priceHtml(h, n.date) + '</span></label>').join('') +
         '</div></fieldset>').join('') +
-      '<p class="hint">See photos of every hotel on our <a href="' + esc((imgBase || '') + 'hotels.html') + '" target="_blank" rel="noopener">hotels page</a>.</p>';
+      '<p class="hint">See photos of every hotel on our <a href="' + esc((imgBase || '') + 'hotels.html') + '" target="_blank" rel="noopener">hotels page</a> (opens in a new tab).</p>';
   }
   /** The whole step body (also the server's page without JavaScript). */
   function pickerHtml(nights, chosen, imgBase, rooms) {
