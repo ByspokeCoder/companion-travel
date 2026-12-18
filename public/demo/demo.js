@@ -307,21 +307,30 @@
     if (from && to) openTrips().forEach((t) => {
       const pts = points(t), i = pts.findIndex((p) => p.location === from), j = pts.findIndex((p) => p.location === to);
       if (i < 0 || j <= i) return;
-      if (date && addDays(t.date, pts[i].day - 1) < date) return;
       results.push({ t, a: pts[i], b: pts[j], stops: j - i, f: faresFor(j - i, pts.length - 1), band: bandLabel(j - i, pts.length - 1), left: ALL_SEATS.length - takenFor(t.code).seats.size });
     });
     // Nothing chosen yet: a blank search (Andrew, 8 Dec 2026).
     if ((!from || !to) && !q.list) return viewStart();
     if (from && to) {
-      const shown = results.slice(0, 6), more = results[6];
-      const first = shown[0], chosenDate = date && first && addDays(first.t.date, first.a.day - 1) === date;
+      // One coach at a time (Andrew, 18 Dec 2026): the first coach on or after the date, with
+      // "Earlier coach" above and "Later coach" below it to step a week at a time, like a scroll wheel.
+      const legStart = (r) => addDays(r.t.date, r.a.day - 1);
+      let at = date ? results.findIndex((r) => legStart(r) >= date) : 0;
+      const cur = results[at], prev = at > 0 ? results[at - 1] : (at < 0 && results.length ? results[results.length - 1] : null), next = at >= 0 ? results[at + 1] : null;
+      const chosenDate = date && cur && legStart(cur) === date;
+      const link = (r) => `#/book?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&date=${legStart(r)}`;
+      const stepper = (r, label, cls) => r
+        ? `<p class="res-step ${cls}"><a href="${link(r)}">${label} <small>${fmtDate(legStart(r))}</small></a></p>`
+        : `<p class="res-step ${cls} none">${cls === 'up' ? 'No earlier coach' : 'No later coach open yet'}</p>`;
       page(`${from} to ${to}`, `${steps(1)}
         ${searchBar({ from, to, date })}
         <div class="res-head"><h1>Coaches from ${esc(from)} to ${esc(to)}</h1>
-          <p class="lead">${results.length ? `${results.length} coach${results.length === 1 ? '' : 'es'} ${date ? `from ${fmtDate(date)}` : 'open for booking'}. Press Book on the one you want. Next you add everyone travelling, your pets and your hotel rooms.` : ''}</p></div>
-        ${results.length ? `<div class="res-grid"><div class="res-list">${shown.map((r, k) => resultCard(r, k === 0 && chosenDate)).join('')}
-            ${more ? `<p class="res-more"><a class="btn btn-outline" href="#/book?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&date=${addDays(more.t.date, more.a.day - 1)}">Show later coaches</a></p>` : ''}</div>
-            ${resultsAside(from, to, first.f, first.band)}</div>`
+          <p class="lead">${results.length ? `${chosenDate ? 'Your coach' : cur ? `The next coach${date ? ` from ${fmtDate(date)}` : ''}` : 'Earlier coaches'} below. Use Earlier coach and Later coach to see other weeks, then press Book. Next you add everyone travelling, your pets and your hotel rooms.` : ''}</p></div>
+        ${results.length ? `<div class="res-grid"><div class="res-list res-one">
+            ${stepper(prev, '‹ Earlier coach', 'up')}
+            ${cur ? resultCard(cur, chosenDate) : `<div class="card"><p>No coach runs from ${esc(from)} to ${esc(to)} on or after ${fmtDate(date)} yet.</p></div>`}
+            ${stepper(next, 'Later coach ›', 'down')}</div>
+            ${resultsAside(from, to, (cur || prev).f, (cur || prev).band)}</div>`
           : `<div class="card"><p>No coach runs from ${esc(from)} to ${esc(to)}${date ? ` on or after ${fmtDate(date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction, or <a href="#/book?list=1">see all coaches</a>.</p></div>`}`);
       return mountSearch({ from, to, date });
     }
