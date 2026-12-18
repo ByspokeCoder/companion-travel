@@ -745,12 +745,13 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             <label>Name on card<input name="card_name" value="${values.card_name || b.customer_name}" required></label>
             <label>Card number<input name="card_number" inputmode="numeric" placeholder="4242 4242 4242 4242" maxlength="23" required></label>
             <div class="grid2">
-              <label>Expiry (MM/YY)<input name="card_expiry" placeholder="12/28" maxlength="5" required></label>
+              <label>Expiry (MM/YY)<input name="card_expiry" placeholder="MM/YY" maxlength="5" inputmode="numeric" autocomplete="cc-exp" data-card-expiry required></label>
               <label>Security code<input name="card_cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label>
             </div>
             <button class="btn btn-big" type="submit">${views.payLabel(b).replace(/ now$/, '')}</button>
             <p class="hint">Or <a href="${confirmUrl(b)}">pay later</a>: ${b.status === 'deposit_paid' ? `full payment is due by ${views.dueText(b.balance_due_at)}` : `your seats are held until ${fmtDateTime(b.hold_expires_at)}`}.</p>
           </form>
+          <script src="/js/card-expiry.js?v=20261218a" defer></script>
           <div class="card">
             <h2>Order summary</h2>
             <p>${b.from_stop} → ${b.to_stop}<br>${(() => { const l = views.legTimes(b); return l.from ? `Departs ${dayDate(b.trip, l.from.day)} at ${l.from.time}` : fmtDate(b.trip.depart_at); })()} · ${b.journey === 'half' ? 'Part journey' : 'Full journey'}</p>

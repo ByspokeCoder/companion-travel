@@ -762,7 +762,7 @@
         ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
         <label>Name on card<input name="name" value="${esc(b.name)}" required></label>
         <label>Card number<input name="number" inputmode="numeric" placeholder="4242 4242 4242 4242" maxlength="23" required></label>
-        <div class="grid2"><label>Expiry (MM/YY)<input name="exp" placeholder="12/28" maxlength="5" required></label>
+        <div class="grid2"><label>Expiry (MM/YY)<input name="exp" placeholder="MM/YY" maxlength="5" inputmode="numeric" autocomplete="cc-exp" data-card-expiry required></label>
         <label>Security code<input name="cvc" inputmode="numeric" placeholder="123" maxlength="4" required></label></div>
         <button class="btn btn-big" type="submit">${payLabel(b)}</button>
         <p class="hint">Or <a href="#/confirmed/${b.ref}">pay later</a>: ${b.status === 'deposit_paid' ? `full payment is due by ${dueDay(b)}` : 'your seats are held for 48 hours'}.</p>
