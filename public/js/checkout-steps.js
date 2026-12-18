@@ -43,7 +43,7 @@
     function namedPets() { return pets().filter(function (p) { return p.name; }); }
     function bayText(p) {
       var b = p.slot.querySelector('.bay-select');
-      return b && b.value ? b.value : 'automatic bay';
+      return b && b.value ? b.value : 'random bay';
     }
     // The hotel step only shows when the journey includes an overnight stay (public/js/hotels.js).
     var HOT = window.CTHotels;
@@ -349,6 +349,24 @@
         });
         chips.appendChild(b);
       });
+      // For the highlighted pet: random allocation, or choose a bay on the map (Andrew, 18 Dec 2026).
+      var act = list.filter(function (p) { return p.slot.classList.contains('active-pet'); })[0];
+      if (!act) return;
+      var sel = act.slot.querySelector('.bay-select'), random = !sel || !sel.value;
+      var row = document.createElement('div');
+      row.className = 'bay-mode';
+      row.innerHTML = '<span></span><button type="button" class="bay-mode-btn" data-m="random">Random allocation</button><button type="button" class="bay-mode-btn" data-m="map">Choose on the pet bay map</button>';
+      row.querySelector('span').textContent = act.name + ':';
+      arr(row.querySelectorAll('button')).forEach(function (b) {
+        var on = (b.dataset.m === 'random') === random;
+        b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.addEventListener('click', function () {
+          if (b.dataset.m === 'random') { if (sel) sel.value = ''; form.dispatchEvent(new Event('change', { bubbles: true })); return; }
+          var map = form.querySelector('.baymap, #baymap');
+          if (map) map.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+      chips.appendChild(row);
     }
 
     function render() {

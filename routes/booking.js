@@ -536,7 +536,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           </div>` : ''; })()}
           <h3 class="bay-head">Choose pet bays</h3>
           <div class="ck-pets" id="ck-pets" aria-label="Choose which pet to pick a bay for"></div>
-          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then click a free bay for it, or leave it on automatic and we'll pick the best free bay.</p>
+          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then choose Random allocation and we'll give it the best free bay, or click a free bay on the map.</p>
           ${bayMapHtml(map, { interactive: true })}
           `)}
           ${stepHtml('details', 6, req.customer ? 'Your details' : 'Register, sign in or continue as a guest', html`
@@ -569,8 +569,8 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       <script src="/js/terms.js?v=bc7125d0" defer></script>
       <script src="/js/countries.js?v=20261218z" defer></script>
       <script src="/js/hotels.js?v=20261218h" defer></script>
-      <script src="/js/checkout-steps.js?v=20261218e2" defer></script>
-      <script src="/js/booking.js?v=20261218c" defer></script>
+      <script src="/js/checkout-steps.js?v=20261218b1" defer></script>
+      <script src="/js/booking.js?v=20261218b1" defer></script>
       <script src="/js/seat-picker.js?v=20261217a" defer></script>`}` }));
   }
 

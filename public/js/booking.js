@@ -168,7 +168,7 @@
     if (!activePet) st.textContent = 'Add a pet to a passenger to choose its bay.';
     else if (!petSize(activePet)) st.textContent = 'Choose ' + petName(activePet) + "'s weight to see which bays suit it.";
     else if (!fits) st.textContent = 'Sorry, there are no bays left that suit ' + petName(activePet) + '.';
-    else st.textContent = 'Choosing for ' + petName(activePet) + ': ' + (bayOf(activePet) || 'automatic, or click a ' + fits + ' bay') + '.';
+    else st.textContent = 'Choosing for ' + petName(activePet) + ': ' + (bayOf(activePet) ? bayOf(activePet) : 'random allocation, or click a ' + fits + ' bay') + '.';
   }
   bayBtns.forEach(function (btn) {
     if (btn.disabled) return;
@@ -183,7 +183,7 @@
         return;
       }
       setBay(activePet, label);
-      // Move on to the next pet still on automatic.
+      // Move on to the next pet still on random allocation.
       var next = slots().filter(function (s) { return !bayOf(s) && petSize(s); })[0];
       if (next) { setActivePet(next); setActive(sets.indexOf(next.closest('fieldset'))); }
       refresh();

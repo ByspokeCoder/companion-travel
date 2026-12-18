@@ -642,3 +642,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin-left: auto; }
 label > .field-err { margin: 6px 0 0; font-size: .82rem; line-height: 1.3; }
 .field-bad input:not([type=checkbox]):not([type=radio]), .field-bad select, input.field-bad, select.field-bad { border-color: #A3361F; box-shadow: 0 0 0 2px rgba(163,54,31,.15); }
 fieldset.field-bad { border-color: #A3361F; }
+
+/* Pet bays: random allocation or choose on the map, for the highlighted pet (Andrew, 18 Dec 2026) */
+.bay-mode { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.bay-mode span { font-weight: 600; color: var(--bk-ink); margin-right: 4px; }
+.bay-mode-btn { padding: 8px 14px; border: 1px solid var(--bk-line); border-radius: 999px; background: #fff; font: inherit; font-size: .92rem; color: var(--bk-ink); cursor: pointer; }
+.bay-mode-btn.on { background: var(--bk-ink); border-color: var(--bk-ink); color: #fff; }
+.bay-mode-btn:focus-visible { outline: 3px solid rgba(143,163,90,.5); outline-offset: 2px; }

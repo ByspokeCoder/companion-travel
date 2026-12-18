@@ -440,7 +440,7 @@
               <span>I understand that each pet above must have these documents, that I upload them in My account after booking, and that boarding passes are only issued once every document is approved. A pet without the right documents cannot travel.</span></label></div>
           <h3 class="bay-head">Choose pet bays</h3>
           <div class="ck-pets" id="ck-pets" aria-label="Choose which pet to pick a bay for"></div>
-          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then click a free bay for it, or leave it on automatic and we'll pick the best free bay.</p>
+          <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then choose Random allocation and we'll give it the best free bay, or click a free bay on the map.</p>
           ${bayMap}
 `)}
         ${ckStep('details', 6, user ? 'Your details' : 'Register, sign in or continue as a guest', `
@@ -572,7 +572,7 @@
       st.textContent = !activePet ? 'Add a pet to a passenger to choose its bay.'
         : !petSize(activePet) ? `Choose ${petName(activePet)}'s weight to see which bays suit it.`
         : !fits ? `Sorry, there are no bays left that suit ${petName(activePet)}.`
-        : `Choosing for ${petName(activePet)}: ${bayOf(activePet) || `automatic, or click a ${fits} bay`}.`;
+        : `Choosing for ${petName(activePet)}: ${bayOf(activePet) ? bayOf(activePet) : `random allocation, or click a ${fits} bay`}.`;
     }
     bayBtns.forEach((btn) => { if (!btn.disabled) btn.addEventListener('click', () => {
       const label = btn.dataset.bay, owner = chosenBays(null)[label];
@@ -708,9 +708,9 @@
       for (const pet of chosen) {
         const k = KENNELS.find((x) => x.label === pet.bay);
         if (!k) return fail(`${pet.bay} does not exist on this coach.`);
-        if (used.has(k.label)) return fail(`Sorry, ${k.label} has just been taken. Please choose another bay for ${pet.name}, or leave it on automatic.`);
+        if (used.has(k.label)) return fail(`Sorry, ${k.label} has just been taken. Please choose another bay for ${pet.name}, or choose Random allocation.`);
         const fits = fitsFor(pet.size, (x) => !used.has(x.label));
-        if (!suits(k.size, fits)) return fail(`${k.label} doesn't suit ${pet.name}. Please choose a ${fits} bay, or leave it on automatic.`);
+        if (!suits(k.size, fits)) return fail(`${k.label} doesn't suit ${pet.name}. Please choose a ${fits} bay, or choose Random allocation.`);
         used.add(k.label); pet.kennel = k.label; pet.kennelSize = k.size;
       }
       const allPetsNow = petsNow.filter((p) => !p.bay).sort((a, b) => SIZES.indexOf(b.size) - SIZES.indexOf(a.size));
