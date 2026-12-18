@@ -182,60 +182,73 @@
       });
     }
 
+    // The field a failed check is about, so a red note can appear next to it (Andrew, 18 Dec 2026).
+    var bad = null;
+    function fail(el, msg, note) { bad = el ? { el: el, note: note || msg } : null; return msg; }
+    function idField(fs, msg) {
+      var k = /country that issued/.test(msg) ? 'country' : /identification|needs a passport/.test(msg) ? 'type' : /ID number/.test(msg) ? 'number' : 'expiry';
+      return field(fs, new RegExp('^p\\d+_id_' + k + '$'));
+    }
     function validate(s) {
+      bad = null;
       switch (name(s)) {
         case 'journey': {
-          if (form.classList.contains('journey-pending')) return 'Please choose where you join, your date and where you leave.';
+          if (form.classList.contains('journey-pending')) return fail(form.querySelector('.jp-date-btn') || form.querySelector('#from_stop'), 'Please choose where you join, your date and where you leave.');
           var f = form.querySelector('#from_stop'), t = form.querySelector('#to_stop');
-          if (f && t && f.selectedOptions[0] && t.selectedOptions[0] && Number(t.selectedOptions[0].dataset.i) <= Number(f.selectedOptions[0].dataset.i)) return 'Please choose a leaving stop after your joining stop.';
+          if (f && t && f.selectedOptions[0] && t.selectedOptions[0] && Number(t.selectedOptions[0].dataset.i) <= Number(f.selectedOptions[0].dataset.i)) return fail(t, 'Please choose a leaving stop after your joining stop.');
           return null;
         }
-        case 'hotels': return HOT ? HOT.missing(form) : null;
+        case 'hotels': {
+          var hm = HOT ? HOT.missing(form) : null;
+          if (!hm) return null;
+          var hp = /hotel for your night/.test(hm) ? [].filter.call(form.querySelectorAll('.hotel-pick'), function (x) { return !x.querySelector('input:checked'); })[0] : form.querySelector('.hotel-rooms');
+          return fail(hp, hm);
+        }
         case 'quote': return null;
         case 'payment': {
           var terms = form.querySelector('#terms_ack');
-          return terms && !terms.checked ? 'Please read the terms and conditions and tick the box to agree to them.' : null;
+          return terms && !terms.checked ? fail(terms, 'Please read the terms and conditions and tick the box to agree to them.', 'You must accept the terms and conditions.') : null;
         }
         case 'passengers': {
           var list = passengers();
           for (var i = 0; i < list.length; i++) {
             var fs = list[i], fn = field(fs, /^p\d+_first$/), ln = field(fs, /^p\d+_last$/), seat = field(fs, /^p\d+_seat$/);
             var who = paxName(fs) || 'passenger ' + (i + 1);
-            if (!fn || !fn.value.trim()) { if (fn) fn.focus(); return 'Please enter a first name for passenger ' + (i + 1) + '.'; }
-            if (!ln || !ln.value.trim()) { ln && ln.focus(); return 'Please enter a last name for ' + fn.value.trim() + '.'; }
+            if (!fn || !fn.value.trim()) { if (fn) fn.focus(); return fail(fn, 'Please enter a first name for passenger ' + (i + 1) + '.', 'Please enter a first name.'); }
+            if (!ln || !ln.value.trim()) { ln && ln.focus(); return fail(ln, 'Please enter a last name for ' + fn.value.trim() + '.', 'Please enter a last name.'); }
             if (IDS) {
               var id = idOf(fs), r = IDS.checkId(who, id.type, id.number, id.expiry, id.country, travelDate(), legDir(), arriveDate());
-              if (!r.ok) return r.error;
+              if (!r.ok) return fail(idField(fs, r.error), r.error);
             }
           }
           var ps = pets();
           for (var j = 0; j < ps.length; j++) {
             var p = ps[j], sz = p.slot.querySelector('.dog-size'), sp = field(p.slot, /_species$/), br = field(p.slot, /_breed$/);
-            if (!p.name) { var nb = field(p.slot, /_d\d_name$/); if (nb) nb.focus(); return 'Please enter a name for each pet.'; }
-            if (sz && !sz.value) { sz.focus(); return 'Please choose ' + p.name + '\'s weight. It sets the price and the size of the bay.'; }
-            if (sp && sp.value === 'other' && br && !br.value.trim()) { br.focus(); return 'Please tell us what kind of animal ' + p.name + ' is.'; }
+            if (!p.name) { var nb = field(p.slot, /_d\d_name$/); if (nb) nb.focus(); return fail(nb, 'Please enter a name for each pet.', 'Please enter your pet\'s name.'); }
+            if (sz && !sz.value) { sz.focus(); return fail(sz, 'Please choose ' + p.name + '\'s weight. It sets the price and the size of the bay.', 'Please choose a weight.'); }
+            if (sp && sp.value === 'other' && br && !br.value.trim()) { br.focus(); return fail(br, 'Please tell us what kind of animal ' + p.name + ' is.'); }
           }
           return null;
         }
         case 'pets': {
           var docs = form.querySelector('#pet-docs'), ack = form.querySelector('#docs_ack');
-          if (docs && !docs.hidden && ack && !ack.checked) return 'Please read your pet\'s travel document requirements and tick the box to confirm you understand them.';
+          if (docs && !docs.hidden && ack && !ack.checked) return fail(ack, 'Please read your pet\'s travel document requirements and tick the box to confirm you understand them.', 'You must accept the travel document requirements.');
           return null;
         }
         case 'details': {
           var email = s.querySelector('input[type="email"]');
           if (email) {
             var v = email.value.trim();
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { email.focus(); return 'Please enter a valid email address.'; }
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { email.focus(); return fail(email, 'Please enter a valid email address.'); }
           }
           var mode = s.querySelector('input[name="account_mode"]:checked'), pw = s.querySelector('input[type="password"]');
           if (mode && mode.value === 'create' && pw && pw.value.length < Number(pw.getAttribute('minlength') || 8)) {
-            pw.focus(); return 'Please choose a password of at least ' + (pw.getAttribute('minlength') || 8) + ' characters, or continue as a guest.';
+            pw.focus(); return fail(pw, 'Please choose a password of at least ' + (pw.getAttribute('minlength') || 8) + ' characters, or continue as a guest.', 'At least ' + (pw.getAttribute('minlength') || 8) + ' characters, or continue as a guest.');
           }
           var tel = s.querySelector('input[type="tel"]'), cc = tel && s.querySelector('select[name="' + tel.name + '_cc"]');
           if (tel && tel.value.trim() && cc && window.CTPhone) {
             var r = window.CTPhone.normalize(cc.value, tel.value);
-            if (!r.ok) { tel.focus(); return r.error; }
+            if (!r.ok) { tel.focus(); return fail(tel, r.error); }
           }
           return null;
         }
@@ -367,9 +380,22 @@
       form.classList.toggle('ck-last', cur === steps.length - 1);
     }
 
+    // Under Continue: "Information missing" in red with what to fix; next to the field: a short red note.
     function showError(s, msg) {
       var e = s.querySelector('.ck-error');
-      if (e) e.textContent = msg || '';
+      if (e) {
+        e.textContent = '';
+        if (msg) { var b = document.createElement('strong'); b.textContent = 'Information missing. '; e.appendChild(b); e.appendChild(document.createTextNode(msg)); }
+      }
+      arr(form.querySelectorAll('.field-err')).forEach(function (x) { x.remove(); });
+      arr(form.querySelectorAll('.field-bad')).forEach(function (x) { x.classList.remove('field-bad'); });
+      if (!msg || !bad || !bad.el || !s.contains(bad.el)) return;
+      var el = bad.el, at = el.closest('label') || el;
+      if (at.tagName === 'FIELDSET') at = at.querySelector('legend') || at;
+      var n = document.createElement('p'); n.className = 'field-err'; n.textContent = bad.note;
+      // Inside a text or choice field's own label, so the fields beside it stay where they are; after a tick box's label.
+      if (at.tagName === 'LABEL' && el.type !== 'checkbox') at.appendChild(n); else at.parentNode.insertBefore(n, at.nextSibling);
+      (el.closest('label') || el).classList.add('field-bad');
     }
     function scrollTo(s) {
       s.scrollIntoView({ behavior: 'smooth', block: 'start' });
