@@ -417,8 +417,9 @@
     // Start at the first step that still needs something (a search already chose the journey).
     for (var i = 0; i < steps.length - 1; i++) {
       if (skipped(steps[i])) continue;
-      // The quote waits for the customer to see the price, unless they already went past it (form shown again after an error).
-      if (name(steps[i]) === 'quote' && !passengers().some(function (fs) { var f = field(fs, /^p\d+_first$/); return f && f.value.trim(); })) break;
+      // Who's travelling always opens first after the journey, even when a signed-in customer's name is
+      // already filled in (Andrew, 18 Dec 2026). Only a form shown again after an error goes on past it.
+      if (name(steps[i]) === 'quote' && !document.querySelector('.alert[role="alert"]')) break;
       if (validate(steps[i])) break;
       done[name(steps[i])] = true;
     }
