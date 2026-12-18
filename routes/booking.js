@@ -439,7 +439,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${stepsHtml(1)}
       ${searchBarHtml(stops, q)}
       <div class="res-head"><h1>Coaches from ${q.from} to ${q.to}</h1>
-        <p class="lead">${results.length ? `${results.length} coach${results.length === 1 ? '' : 'es'} ${q.date ? `from ${fmtDate(q.date)}` : 'open for booking'}. Choose one to book seats and pet bays.` : 'No journeys found'}</p></div>
+        <p class="lead">${results.length ? `${results.length} coach${results.length === 1 ? '' : 'es'} ${q.date ? `from ${fmtDate(q.date)}` : 'open for booking'}. Press Book on the one you want. Next you add everyone travelling, your pets and your hotel rooms.` : 'No journeys found'}</p></div>
       ${results.length ? html`<div class="res-grid"><div class="res-list">${shown.map((r, k) => resultCardHtml(r, k === 0 && chosen))}
           ${more ? html`<p class="res-more"><a class="btn btn-outline" href="/book?from=${encodeURIComponent(q.from)}&amp;to=${encodeURIComponent(q.to)}&amp;date=${legStart(more)}">Show later coaches</a></p>` : ''}</div>
           ${resultsAsideHtml(shown[0])}</div>`
@@ -466,6 +466,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     const points = B.boardingPoints(trip);
     const pay = values.payment_mode || 'pay_now';
     res.status(status).send(layout({ title: trip.title, body: html`
+      ${stepsHtml(2)}
       <h1 class="sr-only">Book your journey</h1>
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${map.available === 0 ? html`<div class="card"><p>This trip is fully booked. <a href="/enquire?topic=waitlist">Join the waiting list.</a></p></div>` : html`
@@ -643,7 +644,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     const needsDocs = docs.enforced && docs.pets.length && !docs.ok;
     const pay = B.amountDue(b) ? payments.checkoutUrl(b) : null;
     res.send(layout({ title: `Booking ${b.reference} confirmed`, body: html`
-      ${stepsHtml(3)}
+      ${stepsHtml(4)}
       <div class="card confirm-hero">
         <h1>${{ paid: 'Booking confirmed', deposit_paid: 'Deposit paid, seats reserved' }[b.status] || 'Seats reserved'}</h1>
         <p class="lead">Your booking reference is <strong class="ref">${b.reference}</strong>. Keep it safe: you'll need it with ${b.customer_email} to find your booking.</p>
@@ -724,7 +725,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
   if (payments.PROVIDER === 'demo') {
     function payPage(res, b, { error = null, status = 200, values = {} } = {}) {
       res.status(status).send(layout({ title: 'Payment', body: html`
-        ${stepsHtml(2)}
+        ${stepsHtml(3)}
         <h1>Payment</h1>
         <div class="pay-grid">
           <form method="post" action="/pay/${b.reference}?t=${b.access_token}" class="card pay-card" autocomplete="off">

@@ -123,7 +123,8 @@ function bookingCardHtml(b, docs) {
   </a>`;
 }
 
-const STEPS = ['Your booking', 'Payment', 'Confirmation'];
+// Choose a coach (search and results), then the booking form, payment and confirmation (Andrew, 18 Dec 2026).
+const STEPS = ['Choose your coach', 'Travellers, pets and hotel', 'Payment', 'Confirmation'];
 /** Step indicator for the booking flow; `current` counts from 1. */
 function stepsHtml(current) {
   return html`<ol class="progress-steps" aria-label="Booking steps">

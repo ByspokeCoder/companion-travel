@@ -228,7 +228,7 @@
   }
 
   // ---------- Shared fragments ----------
-  const STEPS = ['Your booking', 'Payment', 'Confirmation'];
+  const STEPS = ['Choose your coach', 'Travellers, pets and hotel', 'Payment', 'Confirmation']; // same as routes/views.js
   const MAX_PAX = 6;
   const steps = (n) => `<ol class="progress-steps" aria-label="Booking steps">${STEPS.map((s, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}"><span>${i + 1}</span> ${s}</li>`).join('')}</ol>`;
   const badge = (b) => `<span class="badge badge-${b.status}">${{ reserved: 'Reserved, awaiting payment', deposit_paid: 'Deposit paid, balance due', paid: 'Paid and confirmed', cancelled: 'Cancelled' }[b.status]}</span>`;
@@ -318,7 +318,7 @@
       page(`${from} to ${to}`, `${steps(1)}
         ${searchBar({ from, to, date })}
         <div class="res-head"><h1>Coaches from ${esc(from)} to ${esc(to)}</h1>
-          <p class="lead">${results.length ? `${results.length} coach${results.length === 1 ? '' : 'es'} ${date ? `from ${fmtDate(date)}` : 'open for booking'}. Choose one to book seats and pet bays.` : ''}</p></div>
+          <p class="lead">${results.length ? `${results.length} coach${results.length === 1 ? '' : 'es'} ${date ? `from ${fmtDate(date)}` : 'open for booking'}. Press Book on the one you want. Next you add everyone travelling, your pets and your hotel rooms.` : ''}</p></div>
         ${results.length ? `<div class="res-grid"><div class="res-list">${shown.map((r, k) => resultCard(r, k === 0 && chosenDate)).join('')}
             ${more ? `<p class="res-more"><a class="btn btn-outline" href="#/book?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&date=${addDays(more.t.date, more.a.day - 1)}">Show later coaches</a></p>` : ''}</div>
             ${resultsAside(from, to, first.f, first.band)}</div>`
@@ -401,7 +401,7 @@
     const mode = v.account_mode || 'guest';
     // Overnight stays on this coach, for the hotel step (Andrew, 18 Dec 2026).
     const nightsAll = CTHotels.overnights(pts.map((p) => ({ location: p.location, date: p.day ? addDays(t.date, p.day - 1) : null, arriveDate: p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null })));
-    page(`${t.origin} to ${t.destination}`, `<h1 class="sr-only">Book your journey</h1>
+    page(`${t.origin} to ${t.destination}`, `${steps(2)}<h1 class="sr-only">Book your journey</h1>
       ${(t.status || 'open') !== 'open' ? '<div class="card"><p>This coach is not open for booking. <a href="#/book">Choose another journey</a>.</p></div>' : ''}
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
       <form id="book" novalidate data-overnights="${esc(JSON.stringify(nightsAll))}" data-arrive="${esc(JSON.stringify(Object.fromEntries(pts.map((p) => [p.location, p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null]))))}" data-legs="${esc(JSON.stringify(Object.fromEntries(pts.flatMap((a, x) => pts.slice(x + 1).map((b2) => [`${a.location}|${b2.location}`, legDirection(a.location, b2.location)])))))}">
@@ -747,7 +747,7 @@
     if (!b || !owns(b)) return go('/account');
     if (!amountDue(b)) return go(`/confirmed/${b.ref}`);
     const { t, from } = legOf(b);
-    page('Payment', `${steps(2)}<h1>Payment</h1><div class="pay-grid">
+    page('Payment', `${steps(3)}<h1>Payment</h1><div class="pay-grid">
       <form class="card pay-card" id="pay" autocomplete="off">
         <div class="alert alert-info"><strong>Test payment.</strong> No money is taken. Use card number <strong>4242 4242 4242 4242</strong>, any future expiry date and any 3-digit security code. <span class="hint">4000 0000 0000 0002 shows a declined card.</span></div>
         ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
@@ -782,7 +782,7 @@
     const b = bookingBy(ref);
     if (!b || !owns(b)) return go('/account');
     const st = docStatus(b), needsDocs = st.lists.length && !st.ok;
-    page(`Booking ${b.ref}`, `${steps(3)}
+    page(`Booking ${b.ref}`, `${steps(4)}
       <div class="card confirm-hero"><h1>${{ paid: 'Booking confirmed', deposit_paid: 'Deposit paid, seats reserved' }[b.status] || 'Seats reserved'}</h1>
         <p class="lead">Your booking reference is <strong class="ref">${b.ref}</strong>. Keep it safe: you'll need it with ${esc(b.email)} to find your booking.</p><p>${badge(b)}</p></div>
       ${summary(b)}
