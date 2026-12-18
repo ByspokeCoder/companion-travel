@@ -193,6 +193,7 @@ function formToRequest(body) {
     from_stop: body.from_stop, to_stop: body.to_stop,
     passengers,
     // Overnight hotels: hotel_<route point index> = hotel id.
+    rooms: body.rooms_single != null || body.rooms_double != null ? { single: body.rooms_single, double: body.rooms_double } : null,
     hotels: Object.fromEntries(Object.keys(body).filter(k => /^hotel_\d+$/.test(k)).map(k => [k.slice(6), String(body[k])])),
   };
 }
@@ -490,16 +491,17 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           </fieldset>`;
           })()}
           `)}
-          ${stepHtml('hotels', 2, 'Your hotel', html`
+          ${stepHtml('quote', 2, "Who's travelling", html`
+          <div class="ck-quote" id="ck-quote" data-max-people="${B.MAX_PASSENGERS}" data-max-pets="${B.MAX_DOGS_PER_PASSENGER}"></div>`)}
+          ${stepHtml('hotels', 3, 'Your hotel', html`
           ${(() => {
-            // Overnight hotels (Andrew, 18 Dec 2026): chosen at the start, for each night on the journey.
+            // Overnight hotels (Andrew, 18 Dec 2026): once the travellers are known, the rooms and a hotel for each night.
             const ix = (loc, d) => { const k = points.findIndex(p => p.location === loc); return k < 0 ? d : k; };
             const nights = HOTELS.nightsFor(HOTELS.overnights(itin.datedPoints(trip)), ix(values.from_stop, 0), ix(values.to_stop, points.length - 1));
             const chosen = Object.fromEntries(Object.keys(values).filter(k => /^hotel_\d+$/.test(k)).map(k => [k.slice(6), values[k]]));
-            return html`<div class="card ck-hotels" id="ck-hotels" data-chosen="${JSON.stringify(chosen)}">${raw(HOTELS.pickerHtml(nights, chosen, '/'))}</div>`;
+            const rooms = values.rooms_single != null || values.rooms_double != null ? { single: Number(values.rooms_single) || 0, double: Number(values.rooms_double) || 0 } : null;
+            return html`<div class="card ck-hotels" id="ck-hotels" data-chosen="${JSON.stringify(chosen)}" data-rooms="${JSON.stringify(rooms)}">${raw(HOTELS.pickerHtml(nights, chosen, '/', rooms || undefined))}</div>`;
           })()}`)}
-          ${stepHtml('quote', 3, "Who's travelling", html`
-          <div class="ck-quote" id="ck-quote" data-max-people="${B.MAX_PASSENGERS}" data-max-pets="${B.MAX_DOGS_PER_PASSENGER}"></div>`)}
           ${stepHtml('passengers', 4, 'Traveller details', html`
         <div class="book-grid">
         <div class="book-form">
@@ -554,9 +556,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${pickerScripts}
       <script src="/js/terms.js?v=bc7125d0" defer></script>
       <script src="/js/countries.js?v=43c587b6" defer></script>
-      <script src="/js/hotels.js?v=20261218a" defer></script>
-      <script src="/js/checkout-steps.js?v=20261218a" defer></script>
-      <script src="/js/booking.js?v=20261218a" defer></script>
+      <script src="/js/hotels.js?v=20261218d" defer></script>
+      <script src="/js/checkout-steps.js?v=20261218b" defer></script>
+      <script src="/js/booking.js?v=20261218c" defer></script>
       <script src="/js/seat-picker.js?v=20261217a" defer></script>`}` }));
   }
 

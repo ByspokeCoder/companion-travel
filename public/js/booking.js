@@ -85,7 +85,7 @@
         return '<tr><td>' + n[it[0]] + 'x ' + esc(it[1]) + ', ' + band + (n[it[0]] > 1 ? ' (' + m(it[2]) + ' each)' : '') + '</td><td class="num">' + m(n[it[0]] * it[2]) + '</td></tr>';
       });
       // Hotel rooms for the overnight stays (public/js/hotels.js).
-      hotel.forEach(function (l) { rows.push('<tr><td>1x ' + esc(l.label) + '</td><td class="num">' + fmt.format(l.amount / 100).replace(/\.00$/, '') + '</td></tr>'); });
+      hotel.forEach(function (l) { rows.push('<tr><td>' + esc(l.label) + '</td><td class="num">' + fmt.format(l.amount / 100).replace(/\.00$/, '') + '</td></tr>'); });
       lines.innerHTML = rows.length ? rows.join('') : '<tr><td class="hint">Add a passenger to see the price.</td><td></td></tr>';
     }
     renderPetDocs();
@@ -282,7 +282,7 @@
   // Overnight hotel choices (public/js/hotels.js), before the steps so the hotel step knows its nights.
   if (window.CTHotels) {
     var hb = document.getElementById('ck-hotels');
-    window.CTHotels.mount(form, { imgBase: '/', chosen: hb ? JSON.parse(hb.dataset.chosen || '{}') : {} });
+    window.CTHotels.mount(form, { imgBase: '/', chosen: hb ? JSON.parse(hb.dataset.chosen || '{}') : {}, rooms: hb ? JSON.parse(hb.dataset.rooms || 'null') : null });
     refresh();
   }
   // One step at a time (public/js/checkout-steps.js).

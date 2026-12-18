@@ -100,7 +100,7 @@
     });
     return items.filter(([k]) => n[k]).map(([k, label, unit]) => ({ qty: n[k], label: `${label}, ${band}`, unit, amount: n[k] * unit }));
   }
-  const fareRows = (lines) => lines.map((l) => `<tr><td>${l.qty}x ${esc(l.label)}${l.qty > 1 ? ` (${money(l.unit)} each)` : ''}</td><td class="num">${money(l.amount)}</td></tr>`).join('');
+  const fareRows = (lines) => lines.map((l) => `<tr><td>${l.qty ? l.qty + 'x ' : ''}${esc(l.label)}${l.qty > 1 ? ` (${money(l.unit)} each)` : ''}</td><td class="num">${money(l.amount)}</td></tr>`).join('');
   const fareTable = (lines, totalHtml) => `<table class="fare-lines"><tbody>${fareRows(lines)}</tbody><tfoot><tr><th scope="row">Total</th><td class="num"><strong>${totalHtml}</strong></td></tr></tfoot></table>`;
   function bookingBreakdown(b) {
     const last = points(tripBy(b.trip)).length - 1;
@@ -413,8 +413,8 @@
             addDays(t.date, ((pts.find((p) => p.location === fromSel) || pts[0]).day || 1) - 1))}
           <p class="hint" id="journey-kind"></p></fieldset>
 `)}
-        ${ckStep('hotels', 2, 'Your hotel', '<div class="card ck-hotels" id="ck-hotels"></div>')}
-        ${ckStep('quote', 3, "Who's travelling", `<div class="ck-quote" id="ck-quote" data-max-people="${MAX_PAX}" data-max-pets="2"></div>`)}
+        ${ckStep('quote', 2, "Who's travelling", `<div class="ck-quote" id="ck-quote" data-max-people="${MAX_PAX}" data-max-pets="2"></div>`)}
+        ${ckStep('hotels', 3, 'Your hotel', '<div class="card ck-hotels" id="ck-hotels"></div>')}
         ${ckStep('passengers', 4, 'Traveller details', `<div class="book-grid"><div class="book-form">
           ${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
@@ -631,7 +631,8 @@
     pickerReady = true;
     form.addEventListener('input', refresh); form.addEventListener('change', refresh); setActivePet(slots()[0] || null); syncButtons(); refresh();
     // Hotel choices for the overnight stays, before the steps so the hotel step knows its nights.
-    CTHotels.mount(form, { imgBase: '../', chosen: Object.fromEntries(Object.keys(v).filter((k) => /^hotel_\d+$/.test(k)).map((k) => [k.slice(6), v[k]])) });
+    CTHotels.mount(form, { imgBase: '../', chosen: Object.fromEntries(Object.keys(v).filter((k) => /^hotel_\d+$/.test(k)).map((k) => [k.slice(6), v[k]])),
+      rooms: v.rooms_single != null ? { single: Number(v.rooms_single), double: Number(v.rooms_double) } : null });
     refresh();
     // One step at a time (public/js/checkout-steps.js).
     if (window.CTSteps) window.CTSteps.mount(form);
@@ -667,8 +668,9 @@
         passengers.push({ name, seat, pets, ...idr.value });
       }
       if (!passengers.length) return fail('Please add at least one passenger.');
-      // A hotel for each night on the journey (one room per booking).
-      const hot = CTHotels.choose(CTHotels.nightsFor(nightsAll, j.a, j.b), Object.fromEntries(Object.keys(data).filter((k) => /^hotel_\d+$/.test(k)).map((k) => [k.slice(6), data[k]])), true);
+      // Rooms for everyone travelling, and a hotel for each night on the journey.
+      const hot = CTHotels.choose(CTHotels.nightsFor(nightsAll, j.a, j.b), Object.fromEntries(Object.keys(data).filter((k) => /^hotel_\d+$/.test(k)).map((k) => [k.slice(6), data[k]])), true,
+        data.rooms_single != null ? { single: data.rooms_single, double: data.rooms_double } : null, passengers.length);
       if (!hot.ok) return fail(hot.error);
       const petDir = legDirection(fromEl.value, toEl.value);
       if (data.terms_ack !== 'yes') return fail(CTTerms.ERROR);

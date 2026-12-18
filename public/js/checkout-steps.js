@@ -105,7 +105,7 @@
           '<p class="hint qty-limit">Up to ' + maxPeople + ' people, each with up to ' + maxPets + ' pets.</p>' +
           '<h3 class="fare-head">Price</h3><table class="fare-lines"><tbody class="quote-lines"></tbody>' +
           '<tfoot><tr><th scope="row">Total</th><td class="num"><strong class="quote-total"></strong></td></tr></tfoot></table>' +
-          '<p class="hint">Happy with the price? Continue to add each traveller\'s details.</p>';
+          '<p class="hint">Happy with the price so far? Continue to the next step.</p>';
         quoteBox.addEventListener('click', function (e) {
           var b = e.target.closest('.qty-btn'); if (!b) return;
           var key = b.dataset.q, d = Number(b.dataset.d), c = counts;

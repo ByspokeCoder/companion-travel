@@ -790,8 +790,16 @@ test('overnight hotels: seasons, which nights a journey includes, price and the 
   assert.equal(b.total_cents, 40000 + 8600 + 5500);
   assert.deepEqual(b.hotels.map(h => [h.stop, h.hotel_name, h.cents]), [['Castellón de la Plana', 'Silken Turcosa', 8600], ['Clermont-Ferrand', 'ibis Clermont-Ferrand Sud Herbet', 5500]]);
   assert.deepEqual(B.bookingFareLines(b).slice(-2).map(l => l.label), [
-    'Hotel room, Silken Turcosa, Castellón de la Plana, night of Tue 1 Jun',
-    'Hotel room, ibis Clermont-Ferrand Sud Herbet, Clermont-Ferrand, night of Wed 2 Jun']);
+    'Silken Turcosa, Castellón de la Plana, night of Tue 1 Jun: 1 single room',
+    'ibis Clermont-Ferrand Sud Herbet, Clermont-Ferrand, night of Wed 2 Jun: 1 single room']);
+  // Rooms (Andrew, 18 Dec 2026): singles and doubles that sleep everyone, the same each night, each priced per night.
+  const three = { passengers: [{ name: 'Al', seat: '3A' }, { name: 'Bo', seat: '3B' }, { name: 'Cy', seat: '3C' }], requireHotels: true, hotels: { 4: 'nh-mindoro', 8: 'kyriad-eco-estaing' } };
+  assert.deepEqual(H.defaultRooms(3), { single: 1, double: 1 });
+  assert.throws(() => B.createBooking(db, TRIP, req({ ...three, rooms: { single: 0, double: 1 } })), /sleep 2 but 3 people/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ ...three, rooms: { single: 3, double: 1 } })), /more rooms than people/);
+  const grp = B.createBooking(db, TRIP, req({ ...three, rooms: { single: 1, double: 1 } }));
+  assert.equal(grp.total_cents, 3 * 40000 + 2 * 7000 + 2 * 5400);
+  assert.match(B.bookingFareLines(grp).at(-1).label, /: 1 single room, 1 double room$/);
   const day = B.createBooking(db, TRIP, req({ ...one, passengers: [{ name: 'Day', seat: '2B' }], from_stop: 'Malaga', to_stop: 'Valencia', requireHotels: true }));
   assert.equal(day.hotels.length, 0, 'no overnight, no hotel');
 
@@ -803,6 +811,8 @@ test('overnight hotels: seasons, which nights a journey includes, price and the 
   assert.match(page, /data-step="hotels"/);
   assert.match(page, /name="hotel_4" value="nh-mindoro"/);
   assert.match(page, /name="hotel_8" value="kyriad-eco-estaing"/);
+  assert.match(page, /<select name="rooms_double"/);
+  assert.ok(page.indexOf('data-step="quote"') < page.indexOf('data-step="hotels"'), 'the hotel step comes after Who\'s travelling');
   const { hotel_8, ...noClermont } = ID0;
   res = await post(`${base}/trips/${TRIP}/book`, { ...noClermont, p0_first: 'Noa', p0_last: 'Hill', p0_seat: '3A', customer_email: 'noa@example.com', payment_mode: 'pay_now' });
   assert.equal(res.status, 400);

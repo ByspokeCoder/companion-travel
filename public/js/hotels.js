@@ -1,7 +1,8 @@
 /* Overnight hotels (Andrew, 17-18 Dec 2026). A journey that stays overnight at Castellón de la Plana or
- * Clermont-Ferrand asks the customer to choose a hotel for each night, early in the booking, and the
- * room is added to the price. Prices are per room, per night, breakfast included, with summer and
- * winter rates. The hotels page (public/hotels.html) shows the same hotels.
+ * Clermont-Ferrand asks the customer, once they have said how many people are travelling, how many
+ * single and double rooms they need and which hotel they want each night; the rooms are added to the
+ * price. Prices are per room, per night, breakfast included, with summer and winter rates. A hotel
+ * can give single rooms their own price (singleSummer / singleWinter); until then a single costs the same. The hotels page (public/hotels.html) shows the same hotels.
  * One copy shared by the server (lib/booking.js, routes/booking.js) and the GitHub Pages demo. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -31,8 +32,29 @@
     const m = Number(String(iso || '').slice(5, 7));
     return m >= SUMMER_MONTHS.from && m <= SUMMER_MONTHS.to ? 'summer' : 'winter';
   }
-  /** Price of one room for the night starting on `iso`, in cents. */
-  function nightPrice(hotel, iso) { return hotel[season(iso)]; }
+  /** Price of one room for the night starting on `iso`, in cents. kind: 'double' (default) or 'single'. */
+  function nightPrice(hotel, iso, kind) {
+    const se = season(iso);
+    if (kind === 'single') { const v = hotel[se === 'summer' ? 'singleSummer' : 'singleWinter']; if (v != null) return v; }
+    return hotel[se];
+  }
+  const KINDS = ['single', 'double'];
+  /** A sensible start: a double for every two people, and a single for anyone left. */
+  function defaultRooms(people) { const n = Math.max(1, people || 1); return { single: n % 2, double: Math.floor(n / 2) }; }
+  /** Rooms must sleep everyone (a single sleeps 1, a double 2), with nobody's room left empty. */
+  function checkRooms(rooms, people) {
+    const r = { single: Math.max(0, Math.floor(Number(rooms && rooms.single) || 0)), double: Math.max(0, Math.floor(Number(rooms && rooms.double) || 0)) };
+    const n = Math.max(1, people || 1), beds = r.single + 2 * r.double, count = r.single + r.double;
+    if (!count) return { ok: false, error: 'Please choose how many hotel rooms you need.' };
+    if (beds < n) return { ok: false, error: `Your rooms sleep ${beds} but ${n} people are travelling. Please add a room.` };
+    if (count > n) return { ok: false, error: `That is more rooms than people travelling (${n}). Please choose fewer rooms.` };
+    return { ok: true, value: r };
+  }
+  function roomsText(r) {
+    return KINDS.filter(k => r[k]).map(k => r[k] + ' ' + k + (r[k] === 1 ? ' room' : ' rooms')).join(', ');
+  }
+  /** One night's price for the rooms chosen. */
+  function roomsPrice(hotel, iso, r) { return KINDS.reduce((sum, k) => sum + (r[k] || 0) * nightPrice(hotel, iso, k), 0); }
   const fmtNight = (iso) => /^\d{4}-\d{2}-\d{2}$/.test(iso || '')
     ? new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '')
     : '';
@@ -49,48 +71,72 @@
   /** The nights a customer travelling from point index a to b spends on the way (they join after, or leave before, the others). */
   function nightsFor(all, a, b) { return all.filter(n => n.i > a && n.i < b); }
 
-  /** One price line per night: { qty, label, unit, amount } (cents), like the fare lines. */
-  function line(n, hotel) {
-    const amount = nightPrice(hotel, n.date);
-    return { qty: 1, label: `Hotel room, ${hotel.name}, ${n.location}, night of ${fmtNight(n.date)}`, unit: amount, amount };
+  /** One price line per night: { qty: null, label, unit, amount } (cents), like the fare lines but with no count. */
+  function line(n, hotel, r) {
+    const amount = roomsPrice(hotel, n.date, r);
+    return { qty: null, label: `${hotel.name}, ${n.location}, night of ${fmtNight(n.date)}: ${roomsText(r)}`, unit: amount, amount };
   }
 
   /**
    * Check the customer's choices for the nights on their journey.
    * chosen: { [point index]: hotel id }. Returns { ok, error } or { ok, value: [{ i, stop, date, hotel_id, hotel_name, cents }] }.
    */
-  function choose(nights, chosen, required) {
+  function choose(nights, chosen, required, rooms, people) {
     const value = [];
+    if (!nights.length) return { ok: true, value };
+    let r = defaultRooms(people);
+    if (rooms && (rooms.single != null || rooms.double != null)) {
+      const c = checkRooms(rooms, people);
+      if (!c.ok) return c;
+      r = c.value;
+    }
     for (const n of nights) {
       const h = find(n.location, chosen && chosen[n.i]);
       if (!h) {
         if (required) return { ok: false, error: `Please choose a hotel for your night in ${n.location}.` };
         continue;
       }
-      value.push({ i: n.i, stop: n.location, date: n.date, hotel_id: h.id, hotel_name: h.name, cents: nightPrice(h, n.date) });
+      value.push({ i: n.i, stop: n.location, date: n.date, hotel_id: h.id, hotel_name: h.name, single: r.single, double: r.double, cents: roomsPrice(h, n.date, r) });
     }
     return { ok: true, value };
   }
   /** Price lines for saved choices (from choose()). */
   function savedLines(saved) {
-    return (saved || []).map(s => ({ qty: 1, label: `Hotel room, ${s.hotel_name}, ${s.stop}, night of ${fmtNight(s.date)}`, unit: s.cents, amount: s.cents }));
+    return (saved || []).map(s => ({ qty: null, label: `${s.hotel_name}, ${s.stop}, night of ${fmtNight(s.date)}` + (s.single != null ? ': ' + roomsText(s) : ''), unit: s.cents, amount: s.cents }));
   }
 
   // ---------- Browser: the "Your hotel" step of the booking form ----------
-  // The form carries data-overnights (overnights() as JSON) and has #from_stop / #to_stop selects whose
-  // options carry data-i. The step's body has <div id="ck-hotels">. imgBase is the path to the site root.
-  function pickerHtml(nights, chosen, imgBase) {
+  // Comes after "Who's travelling". The form carries data-overnights (overnights() as JSON) and has
+  // #from_stop / #to_stop selects whose options carry data-i; the step's body has <div id="ck-hotels">.
+  // imgBase is the path to the site root.
+  const MAX_ROOMS = 6;
+  function roomsHtml(r) {
+    const sel = (k, label, hint) => '<label class="hotel-room"><span><b>' + label + '</b><small>' + hint + '</small></span><select name="rooms_' + k + '" class="rooms-' + k + '">' +
+      Array.from({ length: MAX_ROOMS + 1 }, (_, n) => '<option value="' + n + '"' + (Number(r[k]) === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>';
+    return '<fieldset class="hotel-rooms"><legend><strong>Rooms</strong> <small>The same rooms each night</small></legend>' +
+      '<div class="hotel-room-row">' + sel('double', 'Double rooms', 'Sleeps 2') + sel('single', 'Single rooms', 'Sleeps 1') + '</div>' +
+      '<p class="hint rooms-note" aria-live="polite"></p></fieldset>';
+  }
+  function priceHtml(h, iso) {
+    const d = nightPrice(h, iso, 'double'), sg = nightPrice(h, iso, 'single');
+    return d === sg ? '<strong>' + euros(d) + '</strong><small>a room</small><small>per night</small>'
+      : '<strong>' + euros(d) + '</strong><small>double, per night</small><small>single ' + euros(sg) + '</small>';
+  }
+  function nightsHtml(nights, chosen, imgBase) {
     if (!nights.length) return '<p class="hint">Your journey has no overnight stay.</p>';
     return '<p class="hint">Your journey includes ' + (nights.length === 1 ? 'an overnight stay' : nights.length + ' overnight stays') +
-      '. Choose a pet-friendly hotel for each night. Prices are per room, per night, with breakfast included, and your pet stays in your room with you.</p>' +
-      nights.map(n => '<fieldset class="hotel-pick" data-night="' + n.i + '"><legend><strong>' + esc(n.location) + '</strong> <small>Night of ' + esc(fmtNight(n.date)) + ' · ' + season(n.date) + ' price</small></legend>' +
+      '. Choose a pet-friendly hotel for each night. Breakfast is included, and your pet stays in your room with you.</p>' + nights.map(n => '<fieldset class="hotel-pick" data-night="' + n.i + '"><legend><strong>' + esc(n.location) + '</strong> <small>Night of ' + esc(fmtNight(n.date)) + ' · ' + season(n.date) + ' price</small></legend>' +
         '<div class="hotel-opts">' + list(n.location).map(h => '<label class="hotel-opt"><input type="radio" name="hotel_' + n.i + '" value="' + esc(h.id) + '"' + (chosen[n.i] === h.id ? ' checked' : '') + '>' +
           '<img src="' + esc((imgBase || '') + h.img) + '" alt="" loading="lazy">' +
           '<span class="hotel-opt-body"><b>' + esc(h.name) + '</b><small>' + esc(h.area) + '</small>' +
           '<span class="hotel-opt-perks">' + h.perks.map(p => '<i>' + esc(p) + '</i>').join('') + '</span></span>' +
-          '<span class="hotel-opt-price"><strong>' + euros(nightPrice(h, n.date)) + '</strong><small>per night</small></span></label>').join('') +
+          '<span class="hotel-opt-price">' + priceHtml(h, n.date) + '</span></label>').join('') +
         '</div></fieldset>').join('') +
       '<p class="hint">See photos of every hotel on our <a href="' + esc((imgBase || '') + 'hotels.html') + '" target="_blank" rel="noopener">hotels page</a>.</p>';
+  }
+  /** The whole step body (also the server's page without JavaScript). */
+  function pickerHtml(nights, chosen, imgBase, rooms) {
+    return roomsHtml(rooms || defaultRooms(1)) + '<div class="hotel-nights">' + nightsHtml(nights, chosen, imgBase) + '</div>';
   }
   function idx(sel) { const o = sel && sel.selectedOptions && sel.selectedOptions[0]; return o && o.dataset.i != null ? Number(o.dataset.i) : null; }
   /** The nights on the journey chosen in the form right now. */
@@ -104,37 +150,62 @@
     Array.prototype.forEach.call(form.querySelectorAll('input[type="radio"][name^="hotel_"]:checked'), r => { out[r.name.slice(6)] = r.value; });
     return out;
   }
+  /** People travelling: the traveller forms shown (the quote step sets how many). */
+  function peopleIn(form) { return Math.max(1, form.querySelectorAll('fieldset.passenger:not([hidden])').length); }
+  function roomsIn(form) {
+    const g = (k) => { const el = form.querySelector('select[name="rooms_' + k + '"]'); return el ? Number(el.value) : 0; };
+    return { single: g('single'), double: g('double') };
+  }
   /** Price lines for the hotels chosen in the form. */
   function formLines(form) {
-    const c = chosenIn(form);
-    return needed(form).map(n => { const h = find(n.location, c[n.i]); return h ? line(n, h) : null; }).filter(Boolean);
+    const c = chosenIn(form), r = checkRooms(roomsIn(form), peopleIn(form));
+    if (!r.ok) return [];
+    return needed(form).map(n => { const h = find(n.location, c[n.i]); return h ? line(n, h, r.value) : null; }).filter(Boolean);
   }
-  /** Draws the choices, and draws them again when the journey changes which nights it includes. */
+  /** Draws the choices, and draws the nights again when the journey changes which nights it includes. */
   function mount(form, opts) {
     const box = form.querySelector('#ck-hotels');
     if (!box) return;
     const base = (opts && opts.imgBase) || '';
-    let memo = Object.assign({}, (opts && opts.chosen) || {}), drawn = null;
+    const given = opts && opts.rooms && (opts.rooms.single != null || opts.rooms.double != null);
+    let memo = Object.assign({}, (opts && opts.chosen) || {}), drawn = null, touched = !!given, people = peopleIn(form);
+    box.innerHTML = pickerHtml([], {}, base, given ? opts.rooms : defaultRooms(people));
+    const nightsBox = box.querySelector('.hotel-nights'), note = box.querySelector('.rooms-note');
+    box.addEventListener('change', (e) => { if (/^rooms_/.test(e.target.name || '')) touched = true; });
     function draw() {
+      // Until the customer changes the rooms, they follow the number of people: a double per two, a single for one left.
+      const n = peopleIn(form);
+      if (!touched && n !== people) {
+        const d = defaultRooms(n);
+        KINDS.forEach(k => { const el = box.querySelector('select[name="rooms_' + k + '"]'); if (el) el.value = String(d[k]); });
+      }
+      people = n;
+      const r = roomsIn(form), beds = r.single + 2 * r.double;
+      note.textContent = 'These rooms sleep ' + beds + (beds === 1 ? ' person' : ' people') + '; ' + n + (n === 1 ? ' person is' : ' people are') + ' travelling.';
+      note.classList.toggle('id-warn', !checkRooms(r, n).ok);
       const nights = needed(form), sig = JSON.stringify(nights);
       if (sig === drawn) return;
       Object.assign(memo, chosenIn(form));
-      box.innerHTML = pickerHtml(nights, memo, base);
+      nightsBox.innerHTML = nightsHtml(nights, memo, base);
       drawn = sig;
     }
     form.addEventListener('change', draw);
+    form.addEventListener('click', () => setTimeout(draw, 0)); // the quote's + and − buttons change the people
     draw();
   }
   /** One-line summary of the choices, for the folded step. */
   function summary(form) {
-    const c = chosenIn(form);
-    return needed(form).map(n => { const h = find(n.location, c[n.i]); return n.location + ': ' + (h ? h.name : 'not chosen'); }).join(' · ');
+    const c = chosenIn(form), r = roomsIn(form);
+    return roomsText(r) + ' · ' + needed(form).map(n => { const h = find(n.location, c[n.i]); return n.location + ': ' + (h ? h.name : 'not chosen'); }).join(' · ');
   }
-  /** An error message if a night on the journey has no hotel yet, else null. */
+  /** An error message if the rooms don't suit the travellers or a night has no hotel yet, else null. */
   function missing(form) {
+    if (!needed(form).length) return null;
+    const r = checkRooms(roomsIn(form), peopleIn(form));
+    if (!r.ok) return r.error;
     const c = chosenIn(form), n = needed(form).filter(x => !find(x.location, c[x.i]))[0];
     return n ? 'Please choose a hotel for your night in ' + n.location + '.' : null;
   }
 
-  return { SUMMER_MONTHS, HOTELS, list, find, season, nightPrice, overnights, nightsFor, choose, savedLines, line, pickerHtml, needed, formLines, mount, summary, missing, fmtNight };
+  return { SUMMER_MONTHS, HOTELS, list, find, season, nightPrice, defaultRooms, checkRooms, roomsText, roomsPrice, overnights, nightsFor, choose, savedLines, line, pickerHtml, needed, formLines, mount, summary, missing, fmtNight };
 }));
