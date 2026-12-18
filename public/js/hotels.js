@@ -1,8 +1,8 @@
 /* Overnight hotels (Andrew, 17-18 Dec 2026). A journey that stays overnight at Castellón de la Plana or
  * Clermont-Ferrand asks the customer, once they have said how many people are travelling, how many
  * single and double rooms they need and which hotel they want each night; the rooms are added to the
- * price. Prices are per room, per night, breakfast included, with summer and winter rates. A hotel
- * can give single rooms their own price (singleSummer / singleWinter); until then a single costs the same. The hotels page (public/hotels.html) shows the same hotels.
+ * price. Prices are per night, breakfast included, with summer and winter rates. The listed price is a
+ * single room; a double (one double bed) or twin (two single beds) costs 20% more (Andrew, 18 Dec 2026). The hotels page (public/hotels.html) shows the same hotels.
  * One copy shared by the server (lib/booking.js, routes/booking.js) and the GitHub Pages demo. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -32,19 +32,21 @@
     const m = Number(String(iso || '').slice(5, 7));
     return m >= SUMMER_MONTHS.from && m <= SUMMER_MONTHS.to ? 'summer' : 'winter';
   }
-  /** Price of one room for the night starting on `iso`, in cents. kind: 'double' (default) or 'single'. */
+  const SHARED_EXTRA_PERCENT = 20;
+  /** Price of one room for the night starting on `iso`, in cents. kind: 'single' (default), 'double' or 'twin'. */
   function nightPrice(hotel, iso, kind) {
-    const se = season(iso);
-    if (kind === 'single') { const v = hotel[se === 'summer' ? 'singleSummer' : 'singleWinter']; if (v != null) return v; }
-    return hotel[se];
+    const base = hotel[season(iso)];
+    return kind === 'double' || kind === 'twin' ? Math.round(base * (100 + SHARED_EXTRA_PERCENT) / 100) : base;
   }
-  const KINDS = ['single', 'double'];
+  const KINDS = ['double', 'twin', 'single'];
+  const SLEEPS = { single: 1, double: 2, twin: 2 };
   /** A sensible start: a double for every two people, and a single for anyone left. */
-  function defaultRooms(people) { const n = Math.max(1, people || 1); return { single: n % 2, double: Math.floor(n / 2) }; }
+  function defaultRooms(people) { const n = Math.max(1, people || 1); return { single: n % 2, double: Math.floor(n / 2), twin: 0 }; }
   /** Rooms must sleep everyone (a single sleeps 1, a double 2), with nobody's room left empty. */
   function checkRooms(rooms, people) {
-    const r = { single: Math.max(0, Math.floor(Number(rooms && rooms.single) || 0)), double: Math.max(0, Math.floor(Number(rooms && rooms.double) || 0)) };
-    const n = Math.max(1, people || 1), beds = r.single + 2 * r.double, count = r.single + r.double;
+    const r = {};
+    KINDS.forEach(k => { r[k] = Math.max(0, Math.floor(Number(rooms && rooms[k]) || 0)); });
+    const n = Math.max(1, people || 1), beds = KINDS.reduce((t, k) => t + SLEEPS[k] * r[k], 0), count = KINDS.reduce((t, k) => t + r[k], 0);
     if (!count) return { ok: false, error: 'Please choose how many hotel rooms you need.' };
     if (beds < n) return { ok: false, error: `Your rooms sleep ${beds} but ${n} people are travelling. Please add a room.` };
     if (count > n) return { ok: false, error: `That is more rooms than people travelling (${n}). Please choose fewer rooms.` };
@@ -85,7 +87,7 @@
     const value = [];
     if (!nights.length) return { ok: true, value };
     let r = defaultRooms(people);
-    if (rooms && (rooms.single != null || rooms.double != null)) {
+    if (rooms && KINDS.some(k => rooms[k] != null)) {
       const c = checkRooms(rooms, people);
       if (!c.ok) return c;
       r = c.value;
@@ -96,7 +98,7 @@
         if (required) return { ok: false, error: `Please choose a hotel for your night in ${n.location}.` };
         continue;
       }
-      value.push({ i: n.i, stop: n.location, date: n.date, hotel_id: h.id, hotel_name: h.name, single: r.single, double: r.double, cents: roomsPrice(h, n.date, r) });
+      value.push({ i: n.i, stop: n.location, date: n.date, hotel_id: h.id, hotel_name: h.name, single: r.single, double: r.double, twin: r.twin, cents: roomsPrice(h, n.date, r) });
     }
     return { ok: true, value };
   }
@@ -113,14 +115,12 @@
   function roomsHtml(r) {
     const sel = (k, label, hint) => '<label class="hotel-room"><span><b>' + label + '</b><small>' + hint + '</small></span><select name="rooms_' + k + '" class="rooms-' + k + '">' +
       Array.from({ length: MAX_ROOMS + 1 }, (_, n) => '<option value="' + n + '"' + (Number(r[k]) === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>';
-    return '<fieldset class="hotel-rooms"><legend><strong>Rooms</strong> <small>The same rooms each night</small></legend>' +
-      '<div class="hotel-room-row">' + sel('double', 'Double rooms', 'Sleeps 2') + sel('single', 'Single rooms', 'Sleeps 1') + '</div>' +
+    return '<fieldset class="hotel-rooms"><legend><strong>Rooms</strong> <small>The same rooms each night. Double and twin rooms cost ' + SHARED_EXTRA_PERCENT + '% more than a single.</small></legend>' +
+      '<div class="hotel-room-row">' + sel('double', 'Double rooms', 'One double bed, sleeps 2') + sel('twin', 'Twin rooms', 'Two single beds, sleeps 2') + sel('single', 'Single rooms', 'Sleeps 1') + '</div>' +
       '<p class="hint rooms-note" aria-live="polite"></p></fieldset>';
   }
   function priceHtml(h, iso) {
-    const d = nightPrice(h, iso, 'double'), sg = nightPrice(h, iso, 'single');
-    return d === sg ? '<strong>' + euros(d) + '</strong><small>a room</small><small>per night</small>'
-      : '<strong>' + euros(d) + '</strong><small>double, per night</small><small>single ' + euros(sg) + '</small>';
+    return '<strong>' + euros(nightPrice(h, iso, 'single')) + '</strong><small>single · ' + euros(nightPrice(h, iso, 'double')) + ' double or twin, per night</small>';
   }
   function nightsHtml(nights, chosen, imgBase) {
     if (!nights.length) return '<p class="hint">Your journey has no overnight stay.</p>';
@@ -154,7 +154,7 @@
   function peopleIn(form) { return Math.max(1, form.querySelectorAll('fieldset.passenger:not([hidden])').length); }
   function roomsIn(form) {
     const g = (k) => { const el = form.querySelector('select[name="rooms_' + k + '"]'); return el ? Number(el.value) : 0; };
-    return { single: g('single'), double: g('double') };
+    return { single: g('single'), double: g('double'), twin: g('twin') };
   }
   /** Price lines for the hotels chosen in the form. */
   function formLines(form) {
@@ -167,7 +167,7 @@
     const box = form.querySelector('#ck-hotels');
     if (!box) return;
     const base = (opts && opts.imgBase) || '';
-    const given = opts && opts.rooms && (opts.rooms.single != null || opts.rooms.double != null);
+    const given = opts && opts.rooms && KINDS.some(k => opts.rooms[k] != null);
     let memo = Object.assign({}, (opts && opts.chosen) || {}), drawn = null, touched = !!given, people = peopleIn(form);
     box.innerHTML = pickerHtml([], {}, base, given ? opts.rooms : defaultRooms(people));
     const nightsBox = box.querySelector('.hotel-nights'), note = box.querySelector('.rooms-note');
@@ -180,7 +180,7 @@
         KINDS.forEach(k => { const el = box.querySelector('select[name="rooms_' + k + '"]'); if (el) el.value = String(d[k]); });
       }
       people = n;
-      const r = roomsIn(form), beds = r.single + 2 * r.double;
+      const r = roomsIn(form), beds = KINDS.reduce((t, k) => t + SLEEPS[k] * r[k], 0);
       note.textContent = 'These rooms sleep ' + beds + (beds === 1 ? ' person' : ' people') + '; ' + n + (n === 1 ? ' person is' : ' people are') + ' travelling.';
       note.classList.toggle('id-warn', !checkRooms(r, n).ok);
       const nights = needed(form), sig = JSON.stringify(nights);
@@ -207,5 +207,5 @@
     return n ? 'Please choose a hotel for your night in ' + n.location + '.' : null;
   }
 
-  return { SUMMER_MONTHS, HOTELS, list, find, season, nightPrice, defaultRooms, checkRooms, roomsText, roomsPrice, overnights, nightsFor, choose, savedLines, line, pickerHtml, needed, formLines, mount, summary, missing, fmtNight };
+  return { SUMMER_MONTHS, SHARED_EXTRA_PERCENT, HOTELS, list, find, season, nightPrice, defaultRooms, checkRooms, roomsText, roomsPrice, overnights, nightsFor, choose, savedLines, line, pickerHtml, needed, formLines, mount, summary, missing, fmtNight };
 }));

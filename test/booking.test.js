@@ -773,6 +773,9 @@ test('overnight hotels: seasons, which nights a journey includes, price and the 
   assert.equal(H.season('2027-10-31'), 'summer');
   assert.equal(H.season('2027-11-01'), 'winter');
   assert.equal(H.nightPrice(H.find('Castellón de la Plana', 'silken-turcosa'), '2027-12-07'), 5500);
+  // The listed price is a single room; a double or twin costs 20% more (Andrew, 18 Dec 2026).
+  assert.equal(H.nightPrice(H.find('Clermont-Ferrand', 'kyriad-eco-estaing'), '2027-06-02', 'double'), 6480);
+  assert.equal(H.nightPrice(H.find('Clermont-Ferrand', 'kyriad-eco-estaing'), '2027-06-02', 'twin'), 6480);
   assert.equal(H.nightPrice(H.find('castellon de la plana', 'silken-turcosa'), '2027-06-01'), 8600);
 
   const db = freshDb();
@@ -794,12 +797,13 @@ test('overnight hotels: seasons, which nights a journey includes, price and the 
     'ibis Clermont-Ferrand Sud Herbet, Clermont-Ferrand, night of Wed 2 Jun: 1 single room']);
   // Rooms (Andrew, 18 Dec 2026): singles and doubles that sleep everyone, the same each night, each priced per night.
   const three = { passengers: [{ name: 'Al', seat: '3A' }, { name: 'Bo', seat: '3B' }, { name: 'Cy', seat: '3C' }], requireHotels: true, hotels: { 4: 'nh-mindoro', 8: 'kyriad-eco-estaing' } };
-  assert.deepEqual(H.defaultRooms(3), { single: 1, double: 1 });
+  assert.deepEqual(H.defaultRooms(3), { single: 1, double: 1, twin: 0 });
   assert.throws(() => B.createBooking(db, TRIP, req({ ...three, rooms: { single: 0, double: 1 } })), /sleep 2 but 3 people/);
   assert.throws(() => B.createBooking(db, TRIP, req({ ...three, rooms: { single: 3, double: 1 } })), /more rooms than people/);
+  assert.ok(B.createBooking(db, TRIP, req({ ...three, passengers: three.passengers.map((p, k) => ({ ...p, seat: `4${'ABC'[k]}` })), rooms: { single: 1, twin: 1 } })));
   const grp = B.createBooking(db, TRIP, req({ ...three, rooms: { single: 1, double: 1 } }));
-  assert.equal(grp.total_cents, 3 * 40000 + 2 * 7000 + 2 * 5400);
-  assert.match(B.bookingFareLines(grp).at(-1).label, /: 1 single room, 1 double room$/);
+  assert.equal(grp.total_cents, 3 * 40000 + (7000 + 8400) + (5400 + 6480));
+  assert.match(B.bookingFareLines(grp).at(-1).label, /: 1 double room, 1 single room$/);
   const day = B.createBooking(db, TRIP, req({ ...one, passengers: [{ name: 'Day', seat: '2B' }], from_stop: 'Malaga', to_stop: 'Valencia', requireHotels: true }));
   assert.equal(day.hotels.length, 0, 'no overnight, no hotel');
 

@@ -193,7 +193,7 @@ function formToRequest(body) {
     from_stop: body.from_stop, to_stop: body.to_stop,
     passengers,
     // Overnight hotels: hotel_<route point index> = hotel id.
-    rooms: body.rooms_single != null || body.rooms_double != null ? { single: body.rooms_single, double: body.rooms_double } : null,
+    rooms: body.rooms_single != null || body.rooms_double != null ? { single: body.rooms_single, double: body.rooms_double, twin: body.rooms_twin } : null,
     hotels: Object.fromEntries(Object.keys(body).filter(k => /^hotel_\d+$/.test(k)).map(k => [k.slice(6), String(body[k])])),
   };
 }
@@ -499,7 +499,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             const ix = (loc, d) => { const k = points.findIndex(p => p.location === loc); return k < 0 ? d : k; };
             const nights = HOTELS.nightsFor(HOTELS.overnights(itin.datedPoints(trip)), ix(values.from_stop, 0), ix(values.to_stop, points.length - 1));
             const chosen = Object.fromEntries(Object.keys(values).filter(k => /^hotel_\d+$/.test(k)).map(k => [k.slice(6), values[k]]));
-            const rooms = values.rooms_single != null || values.rooms_double != null ? { single: Number(values.rooms_single) || 0, double: Number(values.rooms_double) || 0 } : null;
+            const rooms = values.rooms_single != null || values.rooms_double != null ? { single: Number(values.rooms_single) || 0, double: Number(values.rooms_double) || 0, twin: Number(values.rooms_twin) || 0 } : null;
             return html`<div class="card ck-hotels" id="ck-hotels" data-chosen="${JSON.stringify(chosen)}" data-rooms="${JSON.stringify(rooms)}">${raw(HOTELS.pickerHtml(nights, chosen, '/', rooms || undefined))}</div>`;
           })()}`)}
           ${stepHtml('passengers', 4, 'Traveller details', html`
@@ -556,7 +556,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${pickerScripts}
       <script src="/js/terms.js?v=bc7125d0" defer></script>
       <script src="/js/countries.js?v=43c587b6" defer></script>
-      <script src="/js/hotels.js?v=20261218d" defer></script>
+      <script src="/js/hotels.js?v=20261218f" defer></script>
       <script src="/js/checkout-steps.js?v=20261218b" defer></script>
       <script src="/js/booking.js?v=20261218c" defer></script>
       <script src="/js/seat-picker.js?v=20261217a" defer></script>`}` }));

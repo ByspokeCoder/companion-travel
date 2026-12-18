@@ -612,3 +612,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin-left: auto; }
 .hotel-opt-price small { white-space: nowrap; }
 .hotel-nights > .hint:first-child { margin-top: 0; }
 @media (max-width: 640px) { .hotel-opt-price small + small::before { content: " "; } }
+/* Hotel cards: price sits under the details at every width */
+.hotel-opt { grid-template-columns: 88px 1fr; gap: 4px 12px; align-items: start; }
+.hotel-opt img { width: 88px; height: 88px; grid-row: span 2; }
+.hotel-opt-price { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; text-align: left; margin-top: 4px; }
+.hotel-opt-price small { white-space: normal; }
+.hotel-room b { line-height: 1.25; }
+@media (max-width: 640px) { .hotel-opt { grid-template-columns: 76px 1fr; } .hotel-opt img { width: 76px; height: 76px; } }
