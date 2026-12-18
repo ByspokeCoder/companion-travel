@@ -619,3 +619,5 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin-left: auto; }
 .hotel-opt-price small { white-space: normal; }
 .hotel-room b { line-height: 1.25; }
 @media (max-width: 640px) { .hotel-opt { grid-template-columns: 76px 1fr; } .hotel-opt img { width: 76px; height: 76px; } }
+.rooms-together { margin-top: 10px; align-items: flex-start; }
+.rooms-together span { font-size: .9rem; }

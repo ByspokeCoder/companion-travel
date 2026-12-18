@@ -632,7 +632,7 @@
     form.addEventListener('input', refresh); form.addEventListener('change', refresh); setActivePet(slots()[0] || null); syncButtons(); refresh();
     // Hotel choices for the overnight stays, before the steps so the hotel step knows its nights.
     CTHotels.mount(form, { imgBase: '../', chosen: Object.fromEntries(Object.keys(v).filter((k) => /^hotel_\d+$/.test(k)).map((k) => [k.slice(6), v[k]])),
-      rooms: v.rooms_single != null ? { single: Number(v.rooms_single), double: Number(v.rooms_double), twin: Number(v.rooms_twin || 0) } : null });
+      rooms: v.rooms_single != null ? { single: Number(v.rooms_single), double: Number(v.rooms_double), twin: Number(v.rooms_twin || 0), together: v.rooms_together === 'yes' } : null });
     refresh();
     // One step at a time (public/js/checkout-steps.js).
     if (window.CTSteps) window.CTSteps.mount(form);
@@ -670,7 +670,7 @@
       if (!passengers.length) return fail('Please add at least one passenger.');
       // Rooms for everyone travelling, and a hotel for each night on the journey.
       const hot = CTHotels.choose(CTHotels.nightsFor(nightsAll, j.a, j.b), Object.fromEntries(Object.keys(data).filter((k) => /^hotel_\d+$/.test(k)).map((k) => [k.slice(6), data[k]])), true,
-        data.rooms_single != null ? { single: data.rooms_single, double: data.rooms_double, twin: data.rooms_twin } : null, passengers.length);
+        data.rooms_single != null ? { single: data.rooms_single, double: data.rooms_double, twin: data.rooms_twin, together: data.rooms_together } : null, passengers.length);
       if (!hot.ok) return fail(hot.error);
       const petDir = legDirection(fromEl.value, toEl.value);
       if (data.terms_ack !== 'yes') return fail(CTTerms.ERROR);

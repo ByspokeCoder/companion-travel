@@ -46,6 +46,7 @@
   function checkRooms(rooms, people) {
     const r = {};
     KINDS.forEach(k => { r[k] = Math.max(0, Math.floor(Number(rooms && rooms[k]) || 0)); });
+    r.together = !!(rooms && (rooms.together === true || rooms.together === 'yes'));
     const n = Math.max(1, people || 1), beds = KINDS.reduce((t, k) => t + SLEEPS[k] * r[k], 0), count = KINDS.reduce((t, k) => t + r[k], 0);
     if (!count) return { ok: false, error: 'Please choose how many hotel rooms you need.' };
     if (beds < n) return { ok: false, error: `Your rooms sleep ${beds} but ${n} people are travelling. Please add a room.` };
@@ -53,7 +54,8 @@
     return { ok: true, value: r };
   }
   function roomsText(r) {
-    return KINDS.filter(k => r[k]).map(k => r[k] + ' ' + k + (r[k] === 1 ? ' room' : ' rooms')).join(', ');
+    return KINDS.filter(k => r[k]).map(k => r[k] + ' ' + k + (r[k] === 1 ? ' room' : ' rooms')).join(', ') +
+      (r.together && KINDS.reduce((t, k) => t + (r[k] || 0), 0) > 1 ? ', together if possible' : '');
   }
   /** One night's price for the rooms chosen. */
   function roomsPrice(hotel, iso, r) { return KINDS.reduce((sum, k) => sum + (r[k] || 0) * nightPrice(hotel, iso, k), 0); }
@@ -98,7 +100,7 @@
         if (required) return { ok: false, error: `Please choose a hotel for your night in ${n.location}.` };
         continue;
       }
-      value.push({ i: n.i, stop: n.location, date: n.date, hotel_id: h.id, hotel_name: h.name, single: r.single, double: r.double, twin: r.twin, cents: roomsPrice(h, n.date, r) });
+      value.push({ i: n.i, stop: n.location, date: n.date, hotel_id: h.id, hotel_name: h.name, single: r.single, double: r.double, twin: r.twin, together: r.together, cents: roomsPrice(h, n.date, r) });
     }
     return { ok: true, value };
   }
@@ -117,7 +119,10 @@
       Array.from({ length: MAX_ROOMS + 1 }, (_, n) => '<option value="' + n + '"' + (Number(r[k]) === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>';
     return '<fieldset class="hotel-rooms"><legend><strong>Rooms</strong> <small>The same rooms each night. Double and twin rooms cost ' + SHARED_EXTRA_PERCENT + '% more than a single.</small></legend>' +
       '<div class="hotel-room-row">' + sel('double', 'Double rooms', 'One double bed, sleeps 2') + sel('twin', 'Twin rooms', 'Two single beds, sleeps 2') + sel('single', 'Single rooms', 'Sleeps 1') + '</div>' +
-      '<p class="hint rooms-note" aria-live="polite"></p></fieldset>';
+      '<p class="hint rooms-note" aria-live="polite"></p>' +
+      // Families (Andrew, 18 Dec 2026): e.g. parents in a double and a child in a single, next to each other.
+      '<label class="check rooms-together"><input type="checkbox" name="rooms_together" value="yes"' + (r.together ? ' checked' : '') + '>' +
+      '<span>Keep our rooms together. We ask the hotel for connecting rooms, or rooms next to each other, for example parents in a double and a child in a single. We can\'t guarantee it, but we always ask.</span></label></fieldset>';
   }
   function priceHtml(h, iso) {
     return '<strong>' + euros(nightPrice(h, iso, 'single')) + '</strong><small>single · ' + euros(nightPrice(h, iso, 'double')) + ' double or twin, per night</small>';
@@ -154,7 +159,8 @@
   function peopleIn(form) { return Math.max(1, form.querySelectorAll('fieldset.passenger:not([hidden])').length); }
   function roomsIn(form) {
     const g = (k) => { const el = form.querySelector('select[name="rooms_' + k + '"]'); return el ? Number(el.value) : 0; };
-    return { single: g('single'), double: g('double'), twin: g('twin') };
+    const t = form.querySelector('input[name="rooms_together"]');
+    return { single: g('single'), double: g('double'), twin: g('twin'), together: !!(t && t.checked) };
   }
   /** Price lines for the hotels chosen in the form. */
   function formLines(form) {
@@ -183,6 +189,7 @@
       const r = roomsIn(form), beds = KINDS.reduce((t, k) => t + SLEEPS[k] * r[k], 0);
       note.textContent = 'These rooms sleep ' + beds + (beds === 1 ? ' person' : ' people') + '; ' + n + (n === 1 ? ' person is' : ' people are') + ' travelling.';
       note.classList.toggle('id-warn', !checkRooms(r, n).ok);
+      const tg = box.querySelector('.rooms-together'); if (tg) tg.hidden = KINDS.reduce((t, k) => t + r[k], 0) < 2;
       const nights = needed(form), sig = JSON.stringify(nights);
       if (sig === drawn) return;
       Object.assign(memo, chosenIn(form));

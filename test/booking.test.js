@@ -804,6 +804,10 @@ test('overnight hotels: seasons, which nights a journey includes, price and the 
   const grp = B.createBooking(db, TRIP, req({ ...three, rooms: { single: 1, double: 1 } }));
   assert.equal(grp.total_cents, 3 * 40000 + (7000 + 8400) + (5400 + 6480));
   assert.match(B.bookingFareLines(grp).at(-1).label, /: 1 double room, 1 single room$/);
+  // A family can ask for their rooms together (Andrew, 18 Dec 2026): saved and shown on the booking.
+  const fam = B.createBooking(db, TRIP, req({ ...three, passengers: three.passengers.map((p, k) => ({ ...p, seat: `5${'ABC'[k]}` })), rooms: { single: 1, double: 1, together: 'yes' } }));
+  assert.equal(fam.hotels[0].together, true);
+  assert.match(B.bookingFareLines(fam).at(-1).label, /1 double room, 1 single room, together if possible$/);
   const day = B.createBooking(db, TRIP, req({ ...one, passengers: [{ name: 'Day', seat: '2B' }], from_stop: 'Malaga', to_stop: 'Valencia', requireHotels: true }));
   assert.equal(day.hotels.length, 0, 'no overnight, no hotel');
 
