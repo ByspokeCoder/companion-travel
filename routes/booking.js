@@ -24,6 +24,7 @@ const A = require('../lib/accounts');
 const P = require('../lib/phone');
 const IDS = require('../public/js/countries');
 const TERMS = require('../public/js/terms');
+const HOTELS = require('../public/js/hotels');
 const views = require('./views');
 const { statusBadge, tripSummary, dayDate, documentsCardHtml, stepsHtml } = views;
 
@@ -191,6 +192,8 @@ function formToRequest(body) {
     payment_mode: body.payment_mode,
     from_stop: body.from_stop, to_stop: body.to_stop,
     passengers,
+    // Overnight hotels: hotel_<route point index> = hotel id.
+    hotels: Object.fromEntries(Object.keys(body).filter(k => /^hotel_\d+$/.test(k)).map(k => [k.slice(6), String(body[k])])),
   };
 }
 
@@ -469,6 +472,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
             data-legs="${JSON.stringify(Object.fromEntries(points.flatMap((a, x) => points.slice(x + 1).map(b => [`${a.location}|${b.location}`, itin.legDirection(trip, a.location, b.location)]))))}"
             data-arrive="${JSON.stringify(Object.fromEntries(itin.datedPoints(trip).map(p => [p.location, p.arriveDate])))}"
             data-fares="${JSON.stringify(B.fareSteps(trip))}" data-stops="${points.length}"
+            data-overnights="${JSON.stringify(HOTELS.overnights(itin.datedPoints(trip)))}"
             data-deposit="${JSON.stringify({ percent: B.DEPOSIT_PERCENT, refundDays: B.DEPOSIT_REFUND_DAYS, balanceDays: B.BALANCE_DAYS_BEFORE, due: Object.fromEntries(points.map(p => [p.location, B.depositAvailable(trip, p.location) ? views.dueText(B.balanceDueDate(trip, p.location)) : null])) })}">
           ${stepHtml('journey', 1, 'Your journey', html`
           ${(() => {
@@ -486,9 +490,17 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           </fieldset>`;
           })()}
           `)}
-          ${stepHtml('quote', 2, "Who's travelling", html`
+          ${stepHtml('hotels', 2, 'Your hotel', html`
+          ${(() => {
+            // Overnight hotels (Andrew, 18 Dec 2026): chosen at the start, for each night on the journey.
+            const ix = (loc, d) => { const k = points.findIndex(p => p.location === loc); return k < 0 ? d : k; };
+            const nights = HOTELS.nightsFor(HOTELS.overnights(itin.datedPoints(trip)), ix(values.from_stop, 0), ix(values.to_stop, points.length - 1));
+            const chosen = Object.fromEntries(Object.keys(values).filter(k => /^hotel_\d+$/.test(k)).map(k => [k.slice(6), values[k]]));
+            return html`<div class="card ck-hotels" id="ck-hotels" data-chosen="${JSON.stringify(chosen)}">${raw(HOTELS.pickerHtml(nights, chosen, '/'))}</div>`;
+          })()}`)}
+          ${stepHtml('quote', 3, "Who's travelling", html`
           <div class="ck-quote" id="ck-quote" data-max-people="${B.MAX_PASSENGERS}" data-max-pets="${B.MAX_DOGS_PER_PASSENGER}"></div>`)}
-          ${stepHtml('passengers', 3, 'Traveller details', html`
+          ${stepHtml('passengers', 4, 'Traveller details', html`
         <div class="book-grid">
         <div class="book-form">
           ${Array.from({ length: B.MAX_PASSENGERS }, (_, i) => passengerFieldset(i, map, values))}
@@ -501,7 +513,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           ${seatMapHtml(map, { interactive: true })}
         </div>
         </div>`)}
-          ${stepHtml('pets', 4, 'Pet documents and bays', html`
+          ${stepHtml('pets', 5, 'Pet documents and bays', html`
           ${(() => { const d = petDocsData(trip, points); return d ? html`<div class="card pet-docs" id="pet-docs" hidden data-docs="${JSON.stringify(d)}">
             <h3>Your pet's travel documents</h3>
             <div id="pet-docs-list"></div>
@@ -513,9 +525,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then click a free bay for it, or leave it on automatic and we'll pick the best free bay.</p>
           ${bayMapHtml(map, { interactive: true })}
           `)}
-          ${stepHtml('details', 5, req.customer ? 'Your details' : 'Register, sign in or continue as a guest', html`
+          ${stepHtml('details', 6, req.customer ? 'Your details' : 'Register, sign in or continue as a guest', html`
   ${contactFieldsetHtml(req.customer, values, `/trips/${trip.code}?from=${encodeURIComponent(values.from_stop || '')}&to=${encodeURIComponent(values.to_stop || '')}`)}`)}
-          ${stepHtml('payment', 6, 'Payment', html`
+          ${stepHtml('payment', 7, 'Payment', html`
           <fieldset class="card">
             <legend class="sr-only">Payment</legend>
             ${(() => {
@@ -542,8 +554,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${pickerScripts}
       <script src="/js/terms.js?v=bc7125d0" defer></script>
       <script src="/js/countries.js?v=43c587b6" defer></script>
-      <script src="/js/checkout-steps.js?v=20261217a" defer></script>
-      <script src="/js/booking.js?v=20261210a" defer></script>
+      <script src="/js/hotels.js?v=20261218a" defer></script>
+      <script src="/js/checkout-steps.js?v=20261218a" defer></script>
+      <script src="/js/booking.js?v=20261218a" defer></script>
       <script src="/js/seat-picker.js?v=20261217a" defer></script>`}` }));
   }
 
@@ -561,6 +574,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     if (req.customer) body.customer_email = req.customer.email;
     const input = formToRequest(body);
     input.requireId = true; // the booking form always asks for each traveller's ID
+    input.requireHotels = true; // and for a hotel for each overnight stay
     if (req.customer && !input.customer.name) input.customer.name = req.customer.name;
     try {
       for (let i = 0; i < B.MAX_PASSENGERS; i++) {

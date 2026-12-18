@@ -22,7 +22,9 @@ const req = (over = {}) => ({
   ...over,
 });
 // Traveller ID the booking form asks for (Andrew, 9 Dec 2026).
-const ID0 = { terms_ack: 'yes', p0_id_country: 'United Kingdom', p0_id_type: 'passport', p0_id_number: '123456789', p0_id_expiry: '2031-01-01' };
+const ID0 = { terms_ack: 'yes', p0_id_country: 'United Kingdom', p0_id_type: 'passport', p0_id_number: '123456789', p0_id_expiry: '2031-01-01',
+  // Overnight hotels on the Malaga to Maidstone coach: Castellón de la Plana (stop 4) and Clermont-Ferrand (stop 8).
+  hotel_4: 'nh-mindoro', hotel_8: 'kyriad-eco-estaing' };
 function freshDb() { const db = openDb(':memory:'); seedDemoTrips(db); return db; }
 
 test('creates a booking with the right price and a CT- reference', () => {
@@ -394,7 +396,7 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   assert.ok(me.jar.has('ct_account'));
   const payUrl = res.headers.get('location');
   const [, ref] = /\/pay\/(CT-\w+)\?/.exec(payUrl);
-  assert.equal(db.prepare('SELECT total_cents FROM bookings WHERE reference = ?').get(ref).total_cents, 80000); // 8 stops, person + pet up to 20 kg
+  assert.equal(db.prepare('SELECT total_cents FROM bookings WHERE reference = ?').get(ref).total_cents, 85400); // 8 stops, person + pet up to 20 kg, plus a summer night at the Kyriad ECO (€54)
   assert.equal(db.prepare('SELECT customer_phone FROM bookings WHERE reference = ?').get(ref).customer_phone, '+33 612345678');
   assert.equal(db.prepare('SELECT phone FROM customers WHERE email = ?').get('kim@example.com').phone, '+33 612345678');
   res = await me.get(`/trips/${TRIP}`);
@@ -474,7 +476,7 @@ test('guest booking shows in My account on the same device only, and can be save
   assert.match(text, new RegExp(ref));
   res = await guest.get(`/account/bookings/${ref}`);
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /Pay €80 deposit now/); // 20% of €400 (one person, no pet)
+  assert.match(await res.text(), /Pay €105 deposit now/); // 20% of €524 (one person, no pet, €400, plus summer nights at NH Castellón Mindoro €70 and Kyriad ECO €54), to the euro
 
   // A different browser can't see it without the reference and email
   res = await other.get(`/account/bookings/${ref}`);
@@ -760,4 +762,49 @@ test('weekly timetable: both directions every week, back after a rest day in the
   assert.deepEqual(mal.slice(0, 3), ['2027-06-01', '2027-06-08', '2027-06-15']);
   const mai = journeys.filter(j => j.points[0].l === 'Maidstone').map(j => j.points[0].d);
   assert.deepEqual(mai.slice(0, 3), ['2027-06-05', '2027-06-12', '2027-06-19']);
+});
+
+// Overnight hotels (Andrew, 17-18 Dec 2026): a hotel is chosen for each night on the journey, one room
+// per booking, summer price 1 May to 31 October, winter otherwise, added to the total.
+test('overnight hotels: seasons, which nights a journey includes, price and the booking form', async (t) => {
+  const H = require('../public/js/hotels');
+  assert.equal(H.season('2027-04-30'), 'winter');
+  assert.equal(H.season('2027-05-01'), 'summer');
+  assert.equal(H.season('2027-10-31'), 'summer');
+  assert.equal(H.season('2027-11-01'), 'winter');
+  assert.equal(H.nightPrice(H.find('Castellón de la Plana', 'silken-turcosa'), '2027-12-07'), 5500);
+  assert.equal(H.nightPrice(H.find('castellon de la plana', 'silken-turcosa'), '2027-06-01'), 8600);
+
+  const db = freshDb();
+  const trip = B.getTripByCode(db, TRIP);
+  const all = H.overnights(itin.datedPoints(trip));
+  assert.deepEqual(all, [{ i: 4, location: 'Castellón de la Plana', date: '2027-06-01' }, { i: 8, location: 'Clermont-Ferrand', date: '2027-06-02' }]);
+  assert.equal(H.nightsFor(all, 0, 4).length, 0, 'leaving at Castellón: no night with us');
+  assert.equal(H.nightsFor(all, 4, 12).length, 1, 'joining at Castellón: only Clermont-Ferrand');
+
+  // The library asks for hotels only when told to (the booking form always does).
+  const one = { passengers: [{ name: 'Rae', seat: '2A' }] };
+  assert.throws(() => B.createBooking(db, TRIP, req({ ...one, requireHotels: true })), /choose a hotel for your night in Castellón de la Plana/);
+  assert.throws(() => B.createBooking(db, TRIP, req({ ...one, requireHotels: true, hotels: { 4: 'nh-mindoro', 8: 'nh-mindoro' } })), /night in Clermont-Ferrand/);
+  const b = B.createBooking(db, TRIP, req({ ...one, requireHotels: true, hotels: { 4: 'silken-turcosa', 8: 'ibis-sud-herbet' } }));
+  assert.equal(b.total_cents, 40000 + 8600 + 5500);
+  assert.deepEqual(b.hotels.map(h => [h.stop, h.hotel_name, h.cents]), [['Castellón de la Plana', 'Silken Turcosa', 8600], ['Clermont-Ferrand', 'ibis Clermont-Ferrand Sud Herbet', 5500]]);
+  assert.deepEqual(B.bookingFareLines(b).slice(-2).map(l => l.label), [
+    'Hotel room, Silken Turcosa, Castellón de la Plana, night of Tue 1 Jun',
+    'Hotel room, ibis Clermont-Ferrand Sud Herbet, Clermont-Ferrand, night of Wed 2 Jun']);
+  const day = B.createBooking(db, TRIP, req({ ...one, passengers: [{ name: 'Day', seat: '2B' }], from_stop: 'Malaga', to_stop: 'Valencia', requireHotels: true }));
+  assert.equal(day.hotels.length, 0, 'no overnight, no hotel');
+
+  // The booking page has the hotel step, and the form refuses a journey with a night but no hotel.
+  const { base, close } = await startServer();
+  t.after(close);
+  let res = await fetch(`${base}/trips/${TRIP}`);
+  const page = await res.text();
+  assert.match(page, /data-step="hotels"/);
+  assert.match(page, /name="hotel_4" value="nh-mindoro"/);
+  assert.match(page, /name="hotel_8" value="kyriad-eco-estaing"/);
+  const { hotel_8, ...noClermont } = ID0;
+  res = await post(`${base}/trips/${TRIP}/book`, { ...noClermont, p0_first: 'Noa', p0_last: 'Hill', p0_seat: '3A', customer_email: 'noa@example.com', payment_mode: 'pay_now' });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /Please choose a hotel for your night in Clermont-Ferrand/);
 });

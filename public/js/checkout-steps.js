@@ -4,7 +4,7 @@
 // Used by the booking page (routes/booking.js) and the GitHub Pages demo (public/demo/demo.js).
 // Without JavaScript every step simply shows, in the same order, as one form.
 //
-// Markup: <section class="ck-step" data-step="journey|passengers|pets|details|payment">
+// Markup: <section class="ck-step" data-step="journey|hotels|quote|passengers|pets|details|payment">
 //   <div class="ck-head"><span class="ck-num">1</span><div class="ck-titles"><h2>..</h2><p class="ck-sum"></p></div>
 //   <button type="button" class="link ck-edit" hidden>Edit</button></div>
 //   <div class="ck-body">..</div>
@@ -45,7 +45,13 @@
       var b = p.slot.querySelector('.bay-select');
       return b && b.value ? b.value : 'automatic bay';
     }
-    function skipped(s) { return name(s) === 'pets' && !namedPets().length; }
+    // The hotel step only shows when the journey includes an overnight stay (public/js/hotels.js).
+    var HOT = window.CTHotels;
+    function skipped(s) {
+      if (name(s) === 'pets') return !namedPets().length;
+      if (name(s) === 'hotels') return !HOT || !HOT.needed(form).length;
+      return false;
+    }
     function visible() { return steps.filter(function (s) { return !skipped(s); }); }
 
     // ---------- Quote: how many people and pets, with the price, before anyone types details ----------
@@ -176,6 +182,7 @@
           if (f && t && f.selectedOptions[0] && t.selectedOptions[0] && Number(t.selectedOptions[0].dataset.i) <= Number(f.selectedOptions[0].dataset.i)) return 'Please choose a leaving stop after your joining stop.';
           return null;
         }
+        case 'hotels': return HOT ? HOT.missing(form) : null;
         case 'quote': return null;
         case 'payment': {
           var terms = form.querySelector('#terms_ack');
@@ -271,6 +278,7 @@
           var inn = [j.to, j.arrDay, j.arrTime ? 'around ' + j.arrTime : ''].filter(Boolean).join(', ');
           return out + ' → ' + inn;
         }
+        case 'hotels': return HOT ? HOT.summary(form) : '';
         case 'quote': {
           var c = counts, bits = [c.people + (c.people === 1 ? ' person' : ' people')];
           if (c.medium) bits.push(c.medium + (c.medium === 1 ? ' pet ' : ' pets ') + WEIGHT.medium);

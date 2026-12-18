@@ -81,5 +81,5 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 
 ## Overnight hotels page (hotels.html, added 2026-12-17)
 - Hotel photos (public/img/hotels/) come from the hotels' Booking.com listings. Get each hotel's permission, or photos they supply, before launch.
-- Summer and winter dates are not defined yet.
 - Check each hotel's extra pet charge, if any; none is shown on the site.
+- Hotel rooms: one room per booking, whatever the number of travellers (to confirm with Andrew).

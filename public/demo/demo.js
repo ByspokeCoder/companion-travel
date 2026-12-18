@@ -106,7 +106,8 @@
     const last = points(tripBy(b.trip)).length - 1;
     const extra = b.deposit && b.status !== 'cancelled' ? `<tr class="sub"><td>Deposit (${DEPOSIT_PERCENT}%)${b.status === 'reserved' ? ', due now' : ', paid'}</td><td class="num">${money(b.deposit)}</td></tr>
       <tr class="sub"><td>Balance${b.status === 'paid' ? ', paid' : `, due by ${dueDay(b)}`}</td><td class="num">${money(b.total - b.deposit)}</td></tr>` : '';
-    return fareTable(fareLines(faresFor(b.stops, last), bandLabel(b.stops, last), b.passengers), money(b.total)).replace('</tfoot>', extra + '</tfoot>');
+    // Hotel rooms for the overnight stays (public/js/hotels.js) follow the fares.
+    return fareTable(fareLines(faresFor(b.stops, last), bandLabel(b.stops, last), b.passengers).concat(CTHotels.savedLines(b.hotels)), money(b.total)).replace('</tfoot>', extra + '</tfoot>');
   }
 
   // ---------- Coach: seats upstairs, kennels downstairs ----------
@@ -398,10 +399,12 @@
         ${pet(0)}${pet(1)}<button type="button" class="btn btn-light btn-small add-pet">+ Add a pet</button></fieldset>`;
     };
     const mode = v.account_mode || 'guest';
+    // Overnight stays on this coach, for the hotel step (Andrew, 18 Dec 2026).
+    const nightsAll = CTHotels.overnights(pts.map((p) => ({ location: p.location, date: p.day ? addDays(t.date, p.day - 1) : null, arriveDate: p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null })));
     page(`${t.origin} to ${t.destination}`, `<h1 class="sr-only">Book your journey</h1>
       ${(t.status || 'open') !== 'open' ? '<div class="card"><p>This coach is not open for booking. <a href="#/book">Choose another journey</a>.</p></div>' : ''}
       ${error ? `<div class="alert" role="alert">${esc(error)}</div>` : ''}
-      <form id="book" novalidate data-arrive="${esc(JSON.stringify(Object.fromEntries(pts.map((p) => [p.location, p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null]))))}" data-legs="${esc(JSON.stringify(Object.fromEntries(pts.flatMap((a, x) => pts.slice(x + 1).map((b2) => [`${a.location}|${b2.location}`, legDirection(a.location, b2.location)])))))}">
+      <form id="book" novalidate data-overnights="${esc(JSON.stringify(nightsAll))}" data-arrive="${esc(JSON.stringify(Object.fromEntries(pts.map((p) => [p.location, p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null]))))}" data-legs="${esc(JSON.stringify(Object.fromEntries(pts.flatMap((a, x) => pts.slice(x + 1).map((b2) => [`${a.location}|${b2.location}`, legDirection(a.location, b2.location)])))))}">
         ${ckStep('journey', 1, 'Your journey', `
         <fieldset class="card journey-pick" id="journey"><legend class="sr-only">Your journey</legend>
           ${pickerFields({ from: 'from', fromId: 'from_stop', date: 'trip_date', to: 'to', toId: 'to_stop' },
@@ -410,8 +413,9 @@
             addDays(t.date, ((pts.find((p) => p.location === fromSel) || pts[0]).day || 1) - 1))}
           <p class="hint" id="journey-kind"></p></fieldset>
 `)}
-        ${ckStep('quote', 2, "Who's travelling", `<div class="ck-quote" id="ck-quote" data-max-people="${MAX_PAX}" data-max-pets="2"></div>`)}
-        ${ckStep('passengers', 3, 'Traveller details', `<div class="book-grid"><div class="book-form">
+        ${ckStep('hotels', 2, 'Your hotel', '<div class="card ck-hotels" id="ck-hotels"></div>')}
+        ${ckStep('quote', 3, "Who's travelling", `<div class="ck-quote" id="ck-quote" data-max-people="${MAX_PAX}" data-max-pets="2"></div>`)}
+        ${ckStep('passengers', 4, 'Traveller details', `<div class="book-grid"><div class="book-form">
           ${Array.from({ length: MAX_PAX }, (_, i) => pax(i)).join('')}
           <button type="button" class="btn btn-light add-pax" id="add-pax">+ Add another passenger</button>
           <p class="hint pax-limit">Up to ${MAX_PAX} passengers, each with up to 2 pets.</p>
@@ -421,7 +425,7 @@
             ${Array.from({ length: ROWS }, (_, k) => `<div class="seat-row"><span class="row-no">${k + 1}</span>${seatBtns(k + 1)}</div>`).join('')}
             <div class="seat-legend"><span><i class="seat demo"></i> Available</span><span><i class="seat demo taken"></i> Taken</span><span><i class="seat demo mine"></i> Your choice</span></div></div>
         </div></div>`)}
-        ${ckStep('pets', 4, 'Pet documents and bays', `
+        ${ckStep('pets', 5, 'Pet documents and bays', `
           <div class="card pet-docs" id="pet-docs" hidden><h3>Your pet's travel documents</h3><div id="pet-docs-list"></div>
             <label class="check docs-ack"><input type="checkbox" name="docs_ack" value="yes" id="docs_ack" ${v.docs_ack === 'yes' ? 'checked' : ''}>
               <span>I understand that each pet above must have these documents, that I upload them in My account after booking, and that boarding passes are only issued once every document is approved. A pet without the right documents cannot travel.</span></label></div>
@@ -430,7 +434,7 @@
           <p class="hint">Pets travel on the lower deck, each in its own bay sized by weight. Pick a pet above, then click a free bay for it, or leave it on automatic and we'll pick the best free bay.</p>
           ${bayMap}
 `)}
-        ${ckStep('details', 5, user ? 'Your details' : 'Register, sign in or continue as a guest', `
+        ${ckStep('details', 6, user ? 'Your details' : 'Register, sign in or continue as a guest', `
         ${user ? `<div class="card account-top signed-in"><p>Booking as <strong>${esc(user.name)}</strong> (${esc(user.email)}). It will appear in <a href="#/account">My account</a>.</p>
             ${v.phone !== undefined ? CTPhone.fieldHtml({ name: 'phone', cc: v.phone_cc, number: v.phone }) : CTPhone.fieldHtml({ name: 'phone', stored: user.phone })}</div>`
           : `<fieldset class="card account-pick account-top"><legend class="sr-only">Register, sign in or continue as a guest</legend>
@@ -444,7 +448,7 @@
             <label class="account-password">Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8"></label>
             <p class="hint account-hint">Registering keeps your bookings, documents and boarding passes together in My account.</p></fieldset>`}
 `)}
-        ${ckStep('payment', 6, 'Payment', `
+        ${ckStep('payment', 7, 'Payment', `
           <fieldset class="card"><legend class="sr-only">Payment</legend>
             <label class="radio"><input type="radio" name="mode" value="pay_now" ${v.mode !== 'deposit' ? 'checked' : ''}> Pay the full price now</label>
             <label class="radio" id="deposit-option"><input type="radio" name="mode" value="deposit" ${v.mode === 'deposit' ? 'checked' : ''}>
@@ -492,7 +496,10 @@
         total += passengerFare(f, pets);
         pax.push({ pets });
       });
-      document.getElementById('fare-lines').innerHTML = pax.length ? fareRows(fareLines(f, bandLabel(Math.max(1, j.stops), last), pax))
+      const hotelLines = CTHotels.formLines(form);
+      hotelLines.forEach((l) => { total += l.amount; });
+      const allLines = (pax.length ? fareLines(f, bandLabel(Math.max(1, j.stops), last), pax) : []).concat(hotelLines);
+      document.getElementById('fare-lines').innerHTML = allLines.length ? fareRows(allLines)
         : '<tr><td class="hint">Add a passenger to see the price.</td><td></td></tr>';
       form.querySelectorAll('button.seat[data-seat]').forEach((btn) => btn.classList.toggle('mine', mine.has(btn.dataset.seat)));
       refreshBays();
@@ -623,6 +630,9 @@
     });
     pickerReady = true;
     form.addEventListener('input', refresh); form.addEventListener('change', refresh); setActivePet(slots()[0] || null); syncButtons(); refresh();
+    // Hotel choices for the overnight stays, before the steps so the hotel step knows its nights.
+    CTHotels.mount(form, { imgBase: '../', chosen: Object.fromEntries(Object.keys(v).filter((k) => /^hotel_\d+$/.test(k)).map((k) => [k.slice(6), v[k]])) });
+    refresh();
     // One step at a time (public/js/checkout-steps.js).
     if (window.CTSteps) window.CTSteps.mount(form);
     if (window.CTSeatPicker) window.CTSeatPicker.mount(form);
@@ -657,6 +667,9 @@
         passengers.push({ name, seat, pets, ...idr.value });
       }
       if (!passengers.length) return fail('Please add at least one passenger.');
+      // A hotel for each night on the journey (one room per booking).
+      const hot = CTHotels.choose(CTHotels.nightsFor(nightsAll, j.a, j.b), Object.fromEntries(Object.keys(data).filter((k) => /^hotel_\d+$/.test(k)).map((k) => [k.slice(6), data[k]])), true);
+      if (!hot.ok) return fail(hot.error);
       const petDir = legDirection(fromEl.value, toEl.value);
       if (data.terms_ack !== 'yes') return fail(CTTerms.ERROR);
       if (data.docs_ack !== 'yes' && passengers.some((p) => p.pets.some((d) => reqsFor(petDir, d.species).length))) {
@@ -715,7 +728,7 @@
       const b = {
         ref: newRef(), trip: code, from: fromEl.value, to: toEl.value, stops: j.stops, journey: j.stops === last ? 'full' : 'part',
         name: user2 ? user2.name : passengers[0].name, email, phone: tel.value, account: user2 ? user2.email : null,
-        passengers, total: passengers.reduce((s, p) => s + passengerFare(f, p.pets), 0),
+        passengers, hotels: hot.value, total: passengers.reduce((s, p) => s + passengerFare(f, p.pets), 0) + hot.value.reduce((s, x) => s + x.cents, 0),
         status: 'reserved', mode: data.mode === 'deposit' ? 'deposit' : 'pay_now', created: new Date().toISOString(), holdUntil: new Date(Date.now() + 48 * 3600e3).toISOString(), docs: [],
       };
       if (b.mode === 'deposit') { b.deposit = depositFor(b.total); b.balanceDue = balanceDayFor(tripBy(code), b.from); }
