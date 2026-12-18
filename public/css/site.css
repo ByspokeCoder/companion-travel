@@ -469,3 +469,21 @@ td strong { color: var(--ink); }
   .hero-home h1 { color: #fff; text-shadow: 0 2px 18px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.3); }
   .hero-home .hero-copy p { color: #fff; text-shadow: 0 1px 10px rgba(0,0,0,.5), 0 1px 2px rgba(0,0,0,.45); }
 }
+
+/* From / To lists drawn by book-search.js on computers (Andrew, 18 Dec 2026) */
+.ss-wrap { position: relative; }
+.book-fields select.ss-hidden { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; padding: 0; border: 0; }
+.book-fields .ss-btn { display: block; text-align: left; font: inherit; font-family: var(--heading); font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; text-transform: none; color: #fff; height: 56px; padding: 0 40px 0 18px; border: 1px solid rgba(255,255,255,.22); border-radius: 14px; background: rgba(255,255,255,.12); width: 100%; min-width: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23fff' stroke-width='1.8'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; }
+.book-fields .ss-btn.empty { color: rgba(255,255,255,.85); }
+.book-fields .ss-btn:disabled { background-color: rgba(255,255,255,.06); color: rgba(255,255,255,.55); cursor: not-allowed; }
+.book-fields .ss-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.book-fields .ss-list { position: absolute; left: 0; top: calc(100% + 6px); z-index: 60; min-width: 100%; max-height: min(600px, calc(100vh - 140px)); overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: #fff; border: 1px solid #E3E5DC; border-radius: 14px; box-shadow: 0 18px 40px rgba(30,35,24,.22); text-transform: none; letter-spacing: 0; }
+.book-fields .ss-list li { padding: 10px 14px; border-radius: 10px; font-size: 1rem; font-weight: 500; color: var(--text); cursor: pointer; white-space: nowrap; }
+.book-fields .ss-list li.active { background: var(--accent-soft); }
+.book-fields .ss-list li[aria-selected="true"] { font-weight: 700; color: var(--ink); }
+.book-fields .ss-list li[aria-disabled="true"] { color: #A5A99C; cursor: default; }
+.searchbar .book-fields .ss-btn { color: var(--bk-text); background-color: #F6F7F2; border-color: #E3E5DC; height: 52px; font-size: 1.1rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%232C3A1C' stroke-width='1.8'/%3E%3C/svg%3E"); }
+.searchbar .book-fields .ss-btn.empty { color: var(--bk-muted); }
+.searchbar .book-fields .ss-btn:disabled { background-color: #F3F4EF; color: #9EA295; }

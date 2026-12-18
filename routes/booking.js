@@ -371,7 +371,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <button class="btn book-submit" type="submit">Search</button>
       </div><p class="book-msg" role="status" hidden></p></form>
       ${pickerScripts}
-      <script src="/js/book-search.js?v=20261217a" defer></script>`;
+      <script src="/js/book-search.js?v=20261218a" defer></script>`;
   }
   function resultCardHtml({ t, from, to, stops, map }, chosen) {
     const pts = itin.datedPoints(t), i = pts.findIndex(p => p.location === from.location), j = pts.findIndex(p => p.location === to.location);
@@ -432,17 +432,28 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       : html`<div class="card"><p>There are no coaches open for booking right now. <a href="/enquire?topic=booking">Ask us</a> about the next dates.</p></div>`}` }));
     }
     if (searched) {
-      const shown = results.slice(0, 6), more = results[6];
+      // One coach at a time (Andrew, 18 Dec 2026): the first coach on or after the date, with
+      // "Earlier coach" above and "Later coach" below it to step a week at a time, like a scroll wheel.
+      const all = searchTrips(trips, q.from, q.to, '');
       const legStart = (r) => itin.datedPoints(r.t).find(p => p.location === r.from.location).date;
-      const chosen = q.date && shown[0] && legStart(shown[0]) === q.date;
+      let at = q.date ? all.findIndex(r => legStart(r) >= q.date) : 0;
+      if (at < 0) at = -1;
+      const cur = all[at], prev = at > 0 ? all[at - 1] : (at < 0 && all.length ? all[all.length - 1] : null), next = at >= 0 ? all[at + 1] : null;
+      const chosen = q.date && cur && legStart(cur) === q.date;
+      const link = (r) => `/book?from=${encodeURIComponent(q.from)}&to=${encodeURIComponent(q.to)}&date=${legStart(r)}`;
+      const stepper = (r, label, cls) => r
+        ? html`<p class="res-step ${cls}"><a href="${link(r)}">${label} <small>${fmtDate(legStart(r))}</small></a></p>`
+        : html`<p class="res-step ${cls} none">${cls === 'up' ? 'No earlier coach' : 'No later coach open yet'}</p>`;
       return res.send(layout({ title: `${q.from} to ${q.to}`, body: html`
       ${stepsHtml(1)}
       ${searchBarHtml(stops, q)}
       <div class="res-head"><h1>Coaches from ${q.from} to ${q.to}</h1>
-        <p class="lead">${results.length ? `${results.length} coach${results.length === 1 ? '' : 'es'} ${q.date ? `from ${fmtDate(q.date)}` : 'open for booking'}. Press Book on the one you want. Next you add everyone travelling, your pets and your hotel rooms.` : 'No journeys found'}</p></div>
-      ${results.length ? html`<div class="res-grid"><div class="res-list">${shown.map((r, k) => resultCardHtml(r, k === 0 && chosen))}
-          ${more ? html`<p class="res-more"><a class="btn btn-outline" href="/book?from=${encodeURIComponent(q.from)}&amp;to=${encodeURIComponent(q.to)}&amp;date=${legStart(more)}">Show later coaches</a></p>` : ''}</div>
-          ${resultsAsideHtml(shown[0])}</div>`
+        <p class="lead">${all.length ? `${chosen ? 'Your coach' : cur ? `The next coach${q.date ? ` from ${fmtDate(q.date)}` : ''}` : 'Earlier coaches'} below. Use Earlier coach and Later coach to see other weeks, then press Book. Next you add everyone travelling, your pets and your hotel rooms.` : 'No journeys found'}</p></div>
+      ${all.length ? html`<div class="res-grid"><div class="res-list res-one">
+          ${stepper(prev, '‹ Earlier coach', 'up')}
+          ${cur ? resultCardHtml(cur, chosen) : html`<div class="card"><p>No coach runs from ${q.from} to ${q.to} on or after ${fmtDate(q.date)} yet.</p></div>`}
+          ${stepper(next, 'Later coach ›', 'down')}</div>
+          ${resultsAsideHtml(cur || prev)}</div>`
         : html`<div class="card"><p>No coach runs from ${q.from} to ${q.to}${q.date ? ` on or after ${fmtDate(q.date)}` : ''}. The coach runs Malaga to Maidstone and back, so check the direction, or <a href="/book?list=1">see all journeys</a>. <a href="/enquire?topic=booking">Ask us</a> if you need another date.</p></div>`}` }));
     }
     res.send(layout({ title: 'Book a journey', body: html`

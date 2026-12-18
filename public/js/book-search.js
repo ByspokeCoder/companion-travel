@@ -11,12 +11,122 @@
 (function () {
   var isStaticSite = /\.github\.io$/.test(location.hostname) || location.protocol === 'file:';
 
+
+  // From / To lists that open on the page (Andrew, 18 Dec 2026): the browser's own drop-down list ran
+  // off the bottom of the window under the home page ticket. On computers the select is shown as a
+  // button with its own list; if the list would not fit below, the page scrolls up first so it does.
+  // The real select stays in the form (hidden), so the journey picker and the form work as before.
+  // Phones and tablets keep their own pickers.
+  var wideScreen = window.matchMedia && window.matchMedia('(min-width: 601px) and (pointer: fine)').matches;
+  var openList = null;
+  function closeOpenList(focusBtn) { if (openList) { var o = openList; openList = null; o.close(focusBtn); } }
+  document.addEventListener('mousedown', function (e) { if (openList && !openList.wrap.contains(e.target)) closeOpenList(false); });
+
+  function enhanceStop(sel) {
+    if (sel.dataset.ssDone) return;
+    sel.dataset.ssDone = '1';
+    var wrap = sel.parentNode;
+    wrap.classList.add('ss-wrap');
+    sel.classList.add('ss-hidden');
+    sel.tabIndex = -1;
+    sel.setAttribute('aria-hidden', 'true');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ss-btn';
+    btn.setAttribute('aria-haspopup', 'listbox');
+    btn.setAttribute('aria-expanded', 'false');
+    var list = document.createElement('ul');
+    list.className = 'ss-list';
+    list.setAttribute('role', 'listbox');
+    list.hidden = true;
+    sel.insertAdjacentElement('afterend', btn);
+    btn.insertAdjacentElement('afterend', list);
+    var active = -1;
+
+    function refresh() {
+      var o = sel.options[sel.selectedIndex];
+      btn.textContent = o ? o.text : '';
+      btn.classList.toggle('empty', !sel.value);
+      btn.disabled = sel.disabled;
+      if (sel.disabled && !list.hidden) closeOpenList(false);
+    }
+    function items() { return Array.prototype.slice.call(list.querySelectorAll('li[aria-disabled="false"]')); }
+    function mark(i) {
+      var its = items(); if (!its.length) return;
+      active = (i + its.length) % its.length;
+      its.forEach(function (li, k) { li.classList.toggle('active', k === active); });
+      its[active].scrollIntoView({ block: 'nearest' });
+    }
+    function choose(v) {
+      sel.value = v;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      closeOpenList(true);
+    }
+    function open() {
+      if (sel.disabled) return;
+      closeOpenList(false);
+      list.innerHTML = '';
+      Array.prototype.forEach.call(sel.options, function (o) {
+        if (!o.value) return;
+        var li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        li.dataset.value = o.value;
+        li.textContent = o.text;
+        li.setAttribute('aria-disabled', o.disabled ? 'true' : 'false');
+        li.setAttribute('aria-selected', o.value === sel.value ? 'true' : 'false');
+        list.appendChild(li);
+      });
+      list.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      openList = { wrap: wrap, close: function (focusBtn) {
+        list.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (focusBtn) btn.focus();
+      } };
+      var its = items(), cur = its.findIndex(function (li) { return li.dataset.value === sel.value; });
+      mark(cur < 0 ? 0 : cur);
+      // Scroll the page up when the list would run off the bottom of the window.
+      var below = window.innerHeight - list.getBoundingClientRect().bottom - 16;
+      if (below < 0) window.scrollBy({ top: -below, behavior: 'smooth' });
+    }
+    btn.addEventListener('click', function () { if (list.hidden) open(); else closeOpenList(true); });
+    btn.addEventListener('keydown', function (e) {
+      if (list.hidden) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(); }
+        return;
+      }
+      var its = items();
+      if (e.key === 'ArrowDown') { e.preventDefault(); mark(active + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mark(active - 1); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (its[active]) choose(its[active].dataset.value); }
+      else if (e.key === 'Escape' || e.key === 'Tab') { closeOpenList(e.key === 'Escape'); }
+    });
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    list.addEventListener('click', function (e) {
+      var li = e.target.closest('li');
+      if (li && li.getAttribute('aria-disabled') === 'false') choose(li.dataset.value);
+    });
+    // Clicking the field's label opens the list instead of focusing the hidden select.
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) { e.preventDefault(); btn.focus(); open(); } });
+    new MutationObserver(refresh).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    sel._ssRefresh = refresh;
+    sel.addEventListener('change', refresh);
+    sel.form && sel.form.addEventListener('change', refresh);
+    refresh();
+  }
+  function enhanceStops(form) {
+    if (!wideScreen) return;
+    Array.prototype.forEach.call(form.querySelectorAll('.bf-stop select'), enhanceStop);
+  }
+
   function mount(form, opts) {
     opts = opts || {};
     var msg = form.querySelector('.book-msg');
     var from = form.elements.from, to = form.elements.to;
     var isStatic = isStaticSite;
     var picker = null, choice = null;
+
+    enhanceStops(form);
+    // The picker can set a stop without a change event, so the buttons follow its onChange too.
+    function refreshStops() { Array.prototype.forEach.call(form.querySelectorAll('.bf-stop select'), function (s) { if (s._ssRefresh) s._ssRefresh(); }); }
 
     function say(text) { if (!msg) return; msg.textContent = text; msg.hidden = !text; }
 
@@ -25,7 +135,7 @@
       picker = window.CTJourney.mount(form, {
         trips: trips, order: 'stops', texts: { from: 'Departure stop', to: 'Destination stop' },
         from: opts.from, to: opts.to, date: opts.date,
-        onChange: function (s) { choice = s; say(''); },
+        onChange: function (s) { choice = s; say(''); refreshStops(); },
       });
     }
     // The static site's timetable (demo/timetable.js), when there's no booking server to ask.

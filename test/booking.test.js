@@ -368,7 +368,9 @@ test('search, book with a new account, pay by test card, My account', async (t) 
   res = await me.get('/book?from=Maidstone&to=Malaga');
   assert.match(await res.text(), /href="\/trips\/MAI-MAL-2027-06-05\?from=Maidstone&amp;to=Malaga">Book/);
   res = await me.get('/book?from=Maidstone&to=Malaga&date=2027-07-01');
-  assert.match(await res.text(), /No journeys found/);
+  text = await res.text();
+  assert.match(text, /No coach runs from Maidstone to Malaga on or after/);
+  assert.match(text, /Earlier coach/);
   // Book opens that coach's booking form with the stops filled in
   res = await me.get(`/trips/${TRIP}?from=Castell%C3%B3n%20de%20la%20Plana&to=Maidstone`);
   text = await res.text();

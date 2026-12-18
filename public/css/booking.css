@@ -621,3 +621,11 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin-left: auto; }
 @media (max-width: 640px) { .hotel-opt { grid-template-columns: 76px 1fr; } .hotel-opt img { width: 76px; height: 76px; } }
 .rooms-together { margin-top: 10px; align-items: flex-start; }
 .rooms-together span { font-size: .9rem; }
+
+/* One coach at a time with Earlier / Later coach links above and below (Andrew, 18 Dec 2026) */
+.res-one { gap: 10px; }
+.res-step { text-align: center; margin: 0; }
+.res-step a { display: inline-flex; align-items: baseline; gap: 8px; padding: 8px 18px; border-radius: 999px; font-weight: 600; color: var(--bk-ink); text-decoration: none; border: 1px solid var(--bk-line); background: #fff; }
+.res-step a:hover { background: #F0F1EC; }
+.res-step small { font-weight: 400; color: var(--bk-muted); }
+.res-step.none { color: var(--bk-muted); font-size: .9rem; padding: 8px 0; }
