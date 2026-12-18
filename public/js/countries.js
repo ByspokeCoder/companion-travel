@@ -60,15 +60,16 @@
    * journey's direction (lib/itinerary.js legDirection: to_gb, to_eu, eu_internal or domestic).
    * An EU document needs no check for travel within the EU but is needed to enter the UK; a UK or other
    * non-EU passport is needed to enter the EU. Notes are general guidance, not legal advice.
-   * Returns { required, notes: [] }.
+   * Returns { required, notes: [] }, plus warning: [] when the note is a warning instead.
    */
   function idRule(country, type, dir) {
     const notes = [];
     if (!country) return { required: true, notes };
     const eu = isEu(country), uk = country === 'United Kingdom', ie = country === 'Ireland';
     if (dir === 'to_gb') {
+      // Andrew, 18 Dec 2026: for non-UK passport holders the whole note is this one warning.
+      if (!uk && !ie) return { required: true, notes, warning: ['Non-UK passport holders must obtain an ETA (Electronic Travel Authorisation) to enter the UK. This must be approved at least 48 hours before travel.'] };
       notes.push('Needed: checked at the UK border in Calais. The UK needs a passport for this journey, so ID cards can\'t be used.');
-      if (!uk && !ie) notes.push('Visitors to the UK may need an Electronic Travel Authorisation (ETA) before travelling. Check GOV.UK.');
       return { required: true, notes };
     }
     if (dir === 'to_eu') {

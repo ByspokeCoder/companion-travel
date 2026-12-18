@@ -633,3 +633,6 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin-left: auto; }
 /* Passenger names: first and last name side by side, seat on its own full-width row so the seat button never squashes */
 @media (min-width: 640px) { .pax-names { grid-template-columns: 1fr 1fr; } }
 .pax-names > label:has(.seat-open), .pax-names > label:has(.seat-select) { grid-column: 1 / -1; }
+
+.id-note.id-warning { border-left-color: #A3361F; }
+.id-note ul { margin: 4px 0; padding-left: 18px; }

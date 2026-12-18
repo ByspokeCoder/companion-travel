@@ -157,6 +157,14 @@
         if (!id.country) { note.innerHTML = ''; return; }
         note.className = 'id-note ' + (rule.required ? 'need' : 'no-need');
         note.innerHTML = '';
+        if (rule.warning) {
+          note.className = 'id-note need id-warning';
+          var wh = document.createElement('p'); wh.className = 'id-warn'; wh.textContent = 'Warning:'; note.appendChild(wh);
+          var ul = document.createElement('ul');
+          rule.warning.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+          note.appendChild(ul);
+          after = '';
+        }
         rule.notes.forEach(function (t) { var p = document.createElement('p'); p.textContent = t; note.appendChild(p); });
         if (after) {
           var h = document.createElement('p');

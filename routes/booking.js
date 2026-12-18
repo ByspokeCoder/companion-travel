@@ -567,9 +567,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
       ${itineraryHtml(trip)}
       ${pickerScripts}
       <script src="/js/terms.js?v=bc7125d0" defer></script>
-      <script src="/js/countries.js?v=43c587b6" defer></script>
+      <script src="/js/countries.js?v=20261218w" defer></script>
       <script src="/js/hotels.js?v=20261218h" defer></script>
-      <script src="/js/checkout-steps.js?v=20261218c" defer></script>
+      <script src="/js/checkout-steps.js?v=20261218w" defer></script>
       <script src="/js/booking.js?v=20261218c" defer></script>
       <script src="/js/seat-picker.js?v=20261217a" defer></script>`}` }));
   }
