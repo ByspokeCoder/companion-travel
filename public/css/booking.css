@@ -408,7 +408,7 @@ fieldset.passenger .dog-title { font-size: .85rem; }
 @media (max-width: 639px) { .pax-id { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 /* Box headings sit inside the box, not on its border (Andrew, 10 Dec 2026) */
 fieldset.card > legend:not(.sr-only) { float: left; width: 100%; padding: 0; margin: 0 0 14px; font-size: 1.05rem; }
-fieldset.card > legend:not(.sr-only) + * { clear: both; }
+fieldset.card > legend:not(.sr-only) ~ * { clear: both; }
 fieldset.card::after { content: ""; display: table; clear: both; }
 fieldset.passenger .remove-pax { top: 18px; }
 /* Terms and conditions in the Payment step (Andrew, 11 Dec 2026) */
@@ -629,3 +629,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { margin-left: auto; }
 .res-step a:hover { background: #F0F1EC; }
 .res-step small { font-weight: 400; color: var(--bk-muted); }
 .res-step.none { color: var(--bk-muted); font-size: .9rem; padding: 8px 0; }
+
+/* Passenger names: first and last name side by side, seat on its own full-width row so the seat button never squashes */
+@media (min-width: 640px) { .pax-names { grid-template-columns: 1fr 1fr; } }
+.pax-names > label:has(.seat-open), .pax-names > label:has(.seat-select) { grid-column: 1 / -1; }
