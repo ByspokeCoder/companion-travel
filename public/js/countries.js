@@ -68,7 +68,8 @@
     const eu = isEu(country), uk = country === 'United Kingdom', ie = country === 'Ireland';
     if (dir === 'to_gb') {
       // Andrew, 18 Dec 2026: for non-UK passport holders the whole note is this one warning.
-      if (!uk && !ie) return { required: true, notes, warning: ['Non-UK passport holders must obtain an ETA (Electronic Travel Authorisation) to enter the UK. This must be approved at least 48 hours before travel.'] };
+      if (!uk && !ie) return { required: true, notes, warning: ['Non-UK passport holders must obtain an ETA (Electronic Travel Authorisation) to enter the UK. This must be approved at least 48 hours before travel.',
+        'Passports and ID cards must not expire within 3 months of entering the destination country.'] };
       notes.push('Needed: checked at the UK border in Calais. The UK needs a passport for this journey, so ID cards can\'t be used.');
       return { required: true, notes };
     }
