@@ -28,8 +28,11 @@
   function loadTrips() {
     let v = null;
     try { v = JSON.parse(localStorage.getItem(TRIP_STORE) || 'null'); } catch (e) { /* fall back */ }
-    const trips = Array.isArray(v) && v.length ? v : DEFAULT_TRIPS();
-    if (weeklyTopUp(trips).length) { try { localStorage.setItem(TRIP_STORE, JSON.stringify(trips)); } catch (e) { /* private mode */ } }
+    const fresh = !(Array.isArray(v) && v.length);
+    const trips = fresh ? DEFAULT_TRIPS() : v;
+    // Starting afresh (first visit, or the trip store key was bumped): forget which weeks were
+    // already added, or the old list would stop every week after the first being added again.
+    if (weeklyTopUp(trips, fresh).length || fresh) { try { localStorage.setItem(TRIP_STORE, JSON.stringify(trips)); } catch (e) { /* private mode */ } }
     return trips;
   }
   // ---------- Weekly timetable (Andrew, 8 and 9 Dec 2026; same rules as lib/weekly.js) ----------
@@ -56,8 +59,9 @@
     trips.push({ code, origin: first, destination: last, date, status: status || 'open', days });
     return code;
   }
-  function weeklyTopUp(trips) {
+  function weeklyTopUp(trips, fresh) {
     const w = weeklySettings();
+    if (fresh) w.done = [];
     if (!w.enabled) return [];
     const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const end = addDays(today > w.firstDate ? today : w.firstDate, w.weeksAhead * 7), added = [];
