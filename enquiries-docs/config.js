@@ -41,7 +41,7 @@ const REQUIREMENTS = [
   { key: 'microchip', label: 'Microchip', directions: [...BOTH, 'eu_internal'],
     proof: 'Upload a photo or scan of the microchip record, or the passport page that shows the microchip number.',
     accepts: ['microchip_record', 'pet_passport', 'health_certificate'],
-    hint: 'Implanted before the rabies vaccination. Your passport or AHC shows it.' },
+    hint: 'Implanted before the rabies vaccination. You will need to have the code available when providing evidence.' },
   { key: 'rabies_eu', label: 'Rabies vaccination', directions: ['eu_internal'],
     proof: 'Upload a photo of the passport page with the rabies vaccination.',
     accepts: ['pet_passport'],
