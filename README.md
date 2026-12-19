@@ -11,7 +11,7 @@ Runs the full site with test payments in your browser. See [docs/try-it.md](docs
 ## What's here
 - `public/` – the marketing pages as plain HTML and CSS (no build step): home, how it works, the coach, routes & prices, FAQ, contact.
 - `public/css/site.css` – shared styles. Palette and fonts are listed at the top and in `docs/brand.md`.
-- `.github/workflows/pages.yml` – publishes `public/` to GitHub Pages on every push to `main`.
+- `.github/workflows/pages.yml` – publishes `public/` to GitHub Pages on every push to `main`, served at https://www.companiontravel.co.uk (the custom domain is set in `public/CNAME` and in the repo's Settings > Pages).
 
 The booking, enquiry and document-upload features are being added as a Node 22 + Express server that serves `public/` and adds:
 - `/trips`, `/booking/*` – seat booking and boarding passes

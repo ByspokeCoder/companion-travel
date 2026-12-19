@@ -1,7 +1,10 @@
 // On the static GitHub Pages copy there is no booking server, so links to server
 // pages open the in-browser booking demo (demo/) or the contact page instead.
+// The Pages copy is served at www.companiontravel.co.uk (Andrew, 19 Dec 2026) and at github.io.
+// When the booking server goes live on companiontravel.co.uk, take the domain out of this test
+// and the same one in book-search.js.
 (function () {
-  if (!(/\.github\.io$/.test(location.hostname) || location.protocol === 'file:')) return;
+  if (!(/(\.github\.io|(^|\.)companiontravel\.co\.uk)$/.test(location.hostname) || location.protocol === 'file:')) return;
   var map = [
     [/^\/(book|trips)(\/.*)?$/, 'demo/#/book'],
     [/^\/(account|booking|documents)(\/.*)?$/, 'demo/#/account'],

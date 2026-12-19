@@ -9,7 +9,7 @@
 //   trips: journey picker data (fetched from /api/journeys, or the static timetable, when left out)
 //   base: where results open, e.g. '#/book' inside the demo
 (function () {
-  var isStaticSite = /\.github\.io$/.test(location.hostname) || location.protocol === 'file:';
+  var isStaticSite = /(\.github\.io|(^|\.)companiontravel\.co\.uk)$/.test(location.hostname) || location.protocol === 'file:';
 
 
   // From / To lists that open on the page (Andrew, 18 Dec 2026): the browser's own drop-down list ran
