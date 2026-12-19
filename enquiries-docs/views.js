@@ -42,7 +42,7 @@ const SITE_FOOTER = `<footer class="site-footer">
       <ul>
         <li><a href="/enquire">Send an enquiry</a></li>
         <li><a href="/documents">Upload pet documents</a></li>
-        <li>hello@companiontravel.example</li>
+        <li><a href="mailto:bookings@companiontravel.co.uk">bookings@companiontravel.co.uk</a></li>
         <li>+44 0000 000000</li>
       </ul>
     </div>

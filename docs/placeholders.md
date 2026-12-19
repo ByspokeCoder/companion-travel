@@ -8,7 +8,6 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 - Instagram and Facebook: @companiontravel
 - Monday to Friday, 9am to 5pm
 - Park Royal, London
-- hello@companiontravel.example
 - within one working day
 
 ## faq.html
@@ -24,7 +23,6 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 - Yes, up to two dogs per passenger. Dogs from the same home can share a large kennel.
 - Yes. Every kennel has a camera you can watch from your seat, and you can visit your dog at every walk stop.
 - Your Kennel Host will contact you straight away. Each coach carries a pet first-aid kit, and we plan every route near an on-call vet.
-- hello@companiontravel.example
 - in early 2027
 
 ## how-it-works.html
@@ -37,7 +35,6 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 - Up to two dogs per passenger.
 - You stay in a dog-friendly hotel, and your dog stays in your room with you.
 - a microchip, a rabies vaccination, and an EU pet passport or Animal Health Certificate. Dogs entering the UK also need a tapeworm treatment from a vet 1 to 5 days before arrival. Check the latest rules with your vet.
-- hello@companiontravel.example
 - in early 2027
 - secure walking areas
 - send us an enquiry and our travel coach will help you plan.
@@ -48,7 +45,6 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 - Company registration details to add.
 - Travel together. Arrive together.
 - Watch them on the kennel camera from your seat, and visit at every welfare stop.
-- hello@companiontravel.example
 - in early 2027
 
 ## routes.html
@@ -58,7 +54,6 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 - Not sure your dog is ready for a long journey? Book a one-to-one session with our travel coach before you go.
 - Stop times are assumed to mirror the northbound journey.
 - Taking a group of dog owners to a show, a training weekend or a holiday? Hire the whole coach.
-- hello@companiontravel.example
 - in early 2027
 
 ## the-coach.html
@@ -75,7 +70,6 @@ Everything below was written by Claude as a guess. It appears on the site unhigh
 - Soft lighting, low noise and solid kennel dividers help nervous dogs settle.
 - Tables for groups and families
 - We plan every route with an on-call vet near the way.
-- hello@companiontravel.example
 - open days at our depot
 
 

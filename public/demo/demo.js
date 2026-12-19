@@ -800,7 +800,8 @@
         ${needsDocs ? `<li><strong>Upload your pet's documents.</strong> This is required before we can issue your boarding passes, and we check every document.</li>` : ''}
         <li><strong>Print your boarding passes</strong> from My account once ${b.status !== 'paid' ? 'you have paid and ' : ''}${needsDocs ? 'your documents are approved' : 'everything is confirmed'}.</li>
         <li><strong>Arrive 30 minutes before departure</strong> so we can check your pet in.</li></ol>
-        <a class="btn" href="#/booking/${b.ref}">Go to My account</a></div>
+        <a class="btn" href="#/booking/${b.ref}">Go to My account</a>
+        <p class="hint">Questions about your booking? Email <a href="mailto:bookings@companiontravel.co.uk">bookings@companiontravel.co.uk</a> with your booking reference.</p></div>
       ${!me() ? `<form class="card narrow" id="save-acct"><h2>Save this booking to an account</h2><p class="hint">Optional. Sign in later to upload documents and print your passes.</p>
         <label>Choose a password <small>at least 8 characters</small><input type="password" name="password" minlength="8" required></label>
         <button class="btn btn-light" type="submit">Create account</button></form>` : ''}`);

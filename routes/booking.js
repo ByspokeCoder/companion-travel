@@ -671,6 +671,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
           <li><strong>Arrive 30 minutes before departure</strong> so we can check your pet in.</li>
         </ol>
         <a class="btn" href="/account/bookings/${b.reference}">Go to My account</a>
+        <p class="hint">Questions about your booking? Email <a href="mailto:bookings@companiontravel.co.uk">bookings@companiontravel.co.uk</a> with your booking reference.</p>
       </div>
       ${!req.customer && account ? html`<form method="post" action="/account/register" class="card narrow">
         <h2>Save this booking to an account</h2>
