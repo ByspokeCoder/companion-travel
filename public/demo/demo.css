@@ -71,3 +71,5 @@
   .doc-index td { border: 0; padding: 3px 10px; }
   .doc-index td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; font-weight: 600; color: #667; }
 }
+.doc-index td.doc-acts { white-space: normal; }
+.doc-index td.doc-acts .btn { margin: 0 4px 4px 0; }

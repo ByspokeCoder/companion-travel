@@ -143,7 +143,7 @@ test('document upload, access control, and admin review', async () => {
     r = await post(`${base}/admin/documents/${doc.id}/review`, { decision: 'approved' }, admin);
     assert.equal(db.prepare('SELECT status FROM pet_documents').get().status, 'approved');
     const actions = db.prepare('SELECT action FROM pet_document_events ORDER BY id').all().map((e) => e.action);
-    assert.deepEqual(actions, ['uploaded', 'rejected', 'approved']);
+    assert.deepEqual(actions, ['uploaded', 'rejected', 'changed from rejected to approved']);
 
     // cross-site POST blocked
     r = await fetch(`${base}/admin/documents/${doc.id}/review`, { method: 'POST', headers: { cookie: admin, origin: 'https://evil.example', 'content-type': 'application/x-www-form-urlencoded' }, body: 'decision=rejected&review_note=x' });
@@ -512,8 +512,55 @@ test('a new upload on a checklist row replaces the older file', async () => {
     const queue = await (await fetch(`${base}/admin/documents`, { headers: { cookie: admin } })).text();
     assert.match(queue, /new-rabies|Rabies/); assert.doesNotMatch(queue, new RegExp(`/admin/documents/${first.id}"`));
     const detail = await (await fetch(`${base}/admin/documents/${first.id}`, { headers: { cookie: admin } })).text();
-    assert.match(detail, /uploaded a newer file/); assert.doesNotMatch(detail, /name="decision"/);
+    assert.match(detail, /newer file has replaced/); assert.doesNotMatch(detail, /name="decision"/);
     assert.equal((await post(`${base}/admin/documents/${first.id}/review`, { decision: 'approved' }, admin)).status, 409);
     assert.ok(db.prepare(`SELECT 1 FROM pet_document_events WHERE document_id = ? AND action = 'replaced'`).get(first.id));
+  } finally { server.close(); }
+});
+
+test('admin can replace a customer file and change a decision', async () => {
+  const { base, db, server, events } = await setup({ travelDirection: () => 'to_gb' });
+  try {
+    const cust = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
+    const admin = cookieOf(await post(`${base}/admin/login`, { password: 'pw' }));
+    await uploadDoc(base, cust, { requirement: 'microchip', booking_dog_id: '1' }, PDF, 'blurry.pdf');
+    const orig = db.prepare('SELECT * FROM pet_documents').get();
+
+    // Change a decision: reject, then approve, then back to pending.
+    let r = await post(`${base}/admin/documents/${orig.id}/review`, { decision: 'rejected', review_note: 'Too blurry' }, admin);
+    assert.equal(r.status, 303);
+    let detail = await (await fetch(`${base}/admin/documents/${orig.id}`, { headers: { cookie: admin } })).text();
+    assert.match(detail, /Change decision/); assert.match(detail, /value="approved"/); assert.match(detail, /value="pending"/); assert.doesNotMatch(detail, /value="rejected"/);
+    r = await post(`${base}/admin/documents/${orig.id}/review`, { decision: 'approved' }, admin);
+    assert.equal(r.headers.get('location'), `/admin/documents/${orig.id}?done=approved`);
+    assert.equal(db.prepare('SELECT status FROM pet_documents WHERE id = ?').get(orig.id).status, 'approved');
+    await post(`${base}/admin/documents/${orig.id}/review`, { decision: 'pending' }, admin);
+    assert.equal(db.prepare('SELECT status, reviewed_at FROM pet_documents WHERE id = ?').get(orig.id).status, 'pending');
+    assert.ok(db.prepare(`SELECT 1 FROM pet_document_events WHERE document_id = ? AND action = 'changed from rejected to approved'`).get(orig.id));
+
+    // Staff replace it with their own file, approved straight away.
+    const fd = new FormData();
+    fd.append('approve', '1'); fd.append('note', 'Clear scan emailed by Jo');
+    fd.append('file', new Blob([PDF]), 'clear-scan.pdf');
+    r = await fetch(`${base}/admin/documents/${orig.id}/replace`, { method: 'POST', redirect: 'manual', headers: { cookie: admin }, body: fd });
+    assert.equal(r.status, 303);
+    const repl = db.prepare('SELECT * FROM pet_documents WHERE id <> ?').get(orig.id);
+    assert.equal(repl.uploaded_by, 'admin'); assert.equal(repl.status, 'approved'); assert.equal(repl.requirement_key, 'microchip'); assert.equal(repl.booking_dog_id, 1);
+    assert.equal(repl.encrypted, 1); assert.match(repl.stored_name, /^bookings\/CT-ABC123\/pet-1-biscuit\/.*_microchip_/);
+    assert.equal(db.prepare('SELECT superseded_by FROM pet_documents WHERE id = ?').get(orig.id).superseded_by, repl.id);
+    assert.equal(r.headers.get('location'), `/admin/documents/${repl.id}?done=replaced`);
+    detail = await (await fetch(`${base}${r.headers.get('location')}`, { headers: { cookie: admin } })).text();
+    assert.match(detail, /replaced the customer/); assert.match(detail, /Companion Travel staff/);
+    assert.ok(events.some(([e, d]) => e === 'document.approved' && d.id === repl.id));
+    // The customer's row now shows the staff file as approved.
+    const page = await (await fetch(`${base}/documents/booking`, { headers: { cookie: cust } })).text();
+    assert.equal(rowStatus(page.split('<h3>')[1], 'Microchip'), 'approved'); assert.match(page, /added by Companion Travel/);
+    // The replaced file can't be replaced again.
+    const fd2 = new FormData(); fd2.append('file', new Blob([PDF]), 'x.pdf');
+    assert.equal((await fetch(`${base}/admin/documents/${orig.id}/replace`, { method: 'POST', redirect: 'manual', headers: { cookie: admin }, body: fd2 })).status, 400);
+    // Customers can't use it.
+    const fd3 = new FormData(); fd3.append('file', new Blob([PDF]), 'x.pdf');
+    assert.equal((await fetch(`${base}/admin/documents/${repl.id}/replace`, { method: 'POST', redirect: 'manual', headers: { cookie: cust }, body: fd3 })).status, 303);
+    assert.equal(db.prepare('SELECT count(*) n FROM pet_documents').get().n, 2);
   } finally { server.close(); }
 });

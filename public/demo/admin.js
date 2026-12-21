@@ -244,9 +244,16 @@
   function docRow(b, d) {
     const esc = D().esc;
     return `<li><div><strong>${esc(typeLabel(d.type))}</strong> · ${esc(petName(b, d.pet))}<br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small>${d.note ? `<br><small>Note: ${esc(d.note)}</small>` : ''}</div>
-      <div class="dadm-doc">${d.replacedBy ? badge('replaced', 'Replaced') : badge(d.status, DOC_LABEL[d.status] || d.status)}${d.status === 'pending' && !d.replacedBy ? `
-        <button class="btn btn-small" data-doc="${d.id}" data-ref="${b.ref}" data-act="approved">Approve</button>
-        <button class="btn btn-small btn-light" data-doc="${d.id}" data-ref="${b.ref}" data-act="rejected">Reject</button>` : ''}</div></li>`;
+      <div class="dadm-doc">${d.replacedBy ? badge('replaced', 'Replaced') : badge(d.status, DOC_LABEL[d.status] || d.status)}${docActions(b, d)}</div></li>`;
+  }
+  // Approve / reject a pending file; change a decision later (or send it back to pending);
+  // or replace the customer's file with one of your own (e.g. a better scan sent by email).
+  function docActions(b, d) {
+    if (d.replacedBy) return '';
+    const btn = (act, label, light) => `<button class="btn btn-small${light ? ' btn-light' : ''}" data-doc="${d.id}" data-ref="${b.ref}" data-act="${act}">${label}</button>`;
+    const decide = d.status === 'pending' ? btn('approved', 'Approve') + btn('rejected', 'Reject', true)
+      : `<small>Change to:</small> ${d.status === 'approved' ? btn('rejected', 'Reject', true) : btn('approved', 'Approve')}${btn('pending', 'Pending', true)}`;
+    return `${decide}<label class="btn btn-small btn-light">Replace file<input type="file" class="doc-replace" data-doc="${d.id}" data-ref="${b.ref}" accept="image/*,application/pdf" hidden></label>`;
   }
   function wireDocs(after) {
     on('[data-doc]', 'click', (e) => {
@@ -258,7 +265,17 @@
         if (!note) return;
         d.note = note;
       }
+      if (el.dataset.act !== 'rejected' && el.dataset.act !== d.status) d.note = '';
       d.status = el.dataset.act; D().save(); after();
+    });
+    on('.doc-replace', 'change', (e) => {
+      const el = e.currentTarget, file = el.files && el.files[0];
+      const b = D().db.bookings.find((x) => x.ref === el.dataset.ref), d = b && b.docs.find((x) => String(x.id) === el.dataset.doc);
+      if (!file || !d) return;
+      // Only the name is kept in the demo. Staff files are approved straight away.
+      const doc = { id: Date.now(), req: d.req, type: d.type, pet: d.pet, file: file.name, status: 'approved', uploaded: new Date().toISOString(), by: 'admin', note: 'Added by Companion Travel' };
+      b.docs.forEach((x) => { if (!x.replacedBy && (x === d || (d.req && x.req === d.req && x.pet === d.pet))) x.replacedBy = doc.id; });
+      b.docs.push(doc); D().save(); after();
     });
   }
 
@@ -310,8 +327,7 @@
         <td data-label="Customer">${esc(b.name)}</td><td data-label="Pet">${esc(pet)}</td>
         <td data-label="Document"><strong>${esc(typeLabel(d.type))}</strong><br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small></td>
         <td data-label="Status">${d.replacedBy ? badge('replaced', 'Replaced') : badge(d.status, DOC_LABEL[d.status] || d.status)}</td>
-        <td data-label="">${d.status === 'pending' && !d.replacedBy ? `<button class="btn btn-small" data-doc="${d.id}" data-ref="${b.ref}" data-act="approved">Approve</button>
-          <button class="btn btn-small btn-light" data-doc="${d.id}" data-ref="${b.ref}" data-act="rejected">Reject</button>` : ''}</td></tr>`;
+        <td data-label="" class="doc-acts">${docActions(b, d)}</td></tr>`;
     }).join('');
     shell('documents', 'Documents', `<h1>Pet documents</h1>
       <nav class="dadm-tabs">${['pending', 'approved', 'rejected', 'all'].map((s) => `<a href="${link({ status: s })}"${s === status ? ' aria-current="page"' : ''}>${s[0].toUpperCase() + s.slice(1)}</a>`).join('')}</nav>

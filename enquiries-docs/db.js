@@ -69,6 +69,7 @@ function migrate(db) {
     // Set when the customer uploads a newer file on the same checklist row for the
     // same pet: the old file is kept for the record but no longer counts.
     superseded_by: 'INTEGER',
+    uploaded_by: "TEXT NOT NULL DEFAULT 'customer'", // 'customer' or 'admin' (staff replaced the file)
   };
   for (const [c, type] of Object.entries(indexCols)) if (!docCols.includes(c)) db.exec(`ALTER TABLE pet_documents ADD COLUMN ${c} ${type}`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_pet_docs_travel ON pet_documents(travel_date);

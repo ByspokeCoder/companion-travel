@@ -101,3 +101,7 @@
 tr.group th { text-align: left; background: #eef1e4; padding: 8px 10px; font-size: 0.95rem; }
 @media (max-width: 700px) { table.stack tr.group, table.stack tr.group th { display: block; } }
 .ed .badge.replaced { background: #ececec; color: #555; }
+.ed .notice { background: var(--warn-bg); color: var(--warn); padding: 10px 14px; border-radius: var(--radius); }
+.ed .notice.ok { background: var(--ok-bg); color: var(--ok); }
+.ed label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+.ed label.check input { width: auto; }

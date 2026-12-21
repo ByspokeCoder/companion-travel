@@ -283,7 +283,7 @@ module.exports = function createEnquiriesDocsRouter({
         For each item, tap Upload and choose a photo or scan of the proof, or take a photo with your phone. Your pet's passport often shows several items,
         so the same page can count more than once. We check every document before the journey, and your boarding pass is issued once everything is approved.</p>`;
     const rows = docs.map((d) => `<tr>
-        <td data-label="File" class="file"><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
+        <td data-label="File" class="file"><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a>${d.uploaded_by === 'admin' ? ' <small class="muted">(added by Companion Travel)</small>' : ''}</td>
         <td data-label="Type">${esc(docLabel(d))}</td><td data-label="Pet">${esc(dogName(d.booking_dog_id))}</td>
         <td data-label="Status">${d.superseded_by ? '<span class="badge replaced">Replaced</span>' : statusBadge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
     return `<section class="ed-docs" id="ed-docs">
@@ -339,6 +339,20 @@ module.exports = function createEnquiriesDocsRouter({
     });
   });
 
+  // Mark older files on the same checklist row (same booking, pet and row) as replaced by newId.
+  // `also` is a specific document to replace even when it has no row (staff replacing an extra file).
+  function supersede(row, newId, actor, also = null) {
+    const older = row.requirement_key
+      ? db.prepare(`SELECT id FROM pet_documents WHERE booking_id = ? AND booking_dog_id IS ? AND requirement_key = ? AND id <> ? AND superseded_by IS NULL`)
+        .all(row.booking_id, row.booking_dog_id, row.requirement_key, newId).map((o) => o.id)
+      : [];
+    if (also && !older.includes(also)) older.push(also);
+    for (const oid of older) {
+      db.prepare('UPDATE pet_documents SET superseded_by = ? WHERE id = ?').run(newId, oid);
+      q.event.run(oid, actor, 'replaced', `by document ${newId}`);
+    }
+  }
+
   function handleUpload(booking, req, res) {
     const b = req.body || {};
     const errs = [];
@@ -372,14 +386,7 @@ module.exports = function createEnquiriesDocsRouter({
     const id = Number(r.lastInsertRowid);
     // Uploaded on a checklist row: this file replaces earlier ones on the same row for the same pet
     // (kept for the record, marked replaced, out of the review queue). Extra files (vet letters) just add up.
-    if (requirementKey) {
-      const older = db.prepare(`SELECT id FROM pet_documents WHERE booking_id = ? AND booking_dog_id IS ? AND requirement_key = ? AND id <> ? AND superseded_by IS NULL`)
-        .all(booking.id, dogId, requirementKey, id);
-      for (const o of older) {
-        db.prepare('UPDATE pet_documents SET superseded_by = ? WHERE id = ?').run(id, o.id);
-        q.event.run(o.id, `customer:${booking.customer_email}`, 'replaced', `by document ${id}`);
-      }
-    }
+    if (requirementKey) supersede({ booking_id: booking.id, booking_dog_id: dogId, requirement_key: requirementKey }, id, `customer:${booking.customer_email}`);
     refreshIndex(booking.id);
     q.event.run(id, `customer:${booking.customer_email}`, 'uploaded', null);
     notify('document.uploaded', { id, booking: booking.reference, type: docType });
@@ -498,21 +505,34 @@ module.exports = function createEnquiriesDocsRouter({
     res.set('Cache-Control', 'no-store').send(page('Review document', `
       <p><a href="/admin/documents">&larr; All pending</a></p>
       <h1>${esc(docLabel(d))} ${d.superseded_by ? '<span class="badge replaced">Replaced</span>' : badge(d.status)}</h1>
-      ${d.superseded_by ? `<p class="notice">The customer has uploaded a newer file for this, so this one no longer counts. <a href="/admin/documents/${d.superseded_by}">Open the newer file</a></p>` : ''}
+      ${d.superseded_by ? `<p class="notice">A newer file has replaced this one, so it no longer counts. <a href="/admin/documents/${d.superseded_by}">Open the newer file</a></p>` : ''}
+      ${req.query.done ? `<p class="notice ok">${esc({ replaced: 'Your file has replaced the customer\'s one.', approved: 'Approved.', rejected: 'Rejected. The customer will be asked to upload it again.', pending: 'Moved back to pending review.' }[req.query.done] || 'Saved.')}</p>` : ''}
       <dl class="meta">
         <dt>Booking</dt><dd>${esc(d.reference)} · ${esc(d.customer_name)} · <a href="mailto:${esc(d.customer_email)}">${esc(d.customer_email)}</a></dd>
         <dt>Pet</dt><dd>${esc(d.dog_name || 'All pets on booking')}</dd>
         <dt>Travel day</dt><dd>${esc(d.travel_date || 'Not known')}${d.from_stop ? ` · ${esc(d.from_stop)} to ${esc(d.to_stop)}` : ''}${d.trip_code ? ` · ${esc(d.trip_code)}` : ''}</dd>
         <dt>File</dt><dd><a href="${fileUrl}" download="${esc(friendlyName(d))}">${esc(friendlyName(d))}</a> · ${(d.size_bytes / 1024).toFixed(0)} KB${d.encrypted ? ' · stored encrypted' : ''}<br><small class="muted">Sent as ${esc(d.original_name)} · filed at ${esc(d.stored_name)}</small></dd>
         <dt>Expires</dt><dd class="${expired ? 'expired' : ''}">${esc(d.expires_on || 'Not given')}${expired ? ' (expired)' : ''}</dd>
-        <dt>Customer note</dt><dd>${esc(d.customer_note || '-')}</dd>
+        <dt>Uploaded by</dt><dd>${d.uploaded_by === 'admin' ? 'Companion Travel staff' : 'The customer'} · ${esc(d.uploaded_at)}</dd>
+        <dt>${d.uploaded_by === 'admin' ? 'Staff note' : 'Customer note'}</dt><dd>${esc(d.customer_note || '-')}</dd>
         <dt>SHA-256</dt><dd class="mono">${esc(d.sha256)}</dd>
       </dl>
       ${preview}
       ${d.superseded_by ? '' : `<form method="post" action="/admin/documents/${d.id}/review" class="card">
+        <h2>${d.status === 'pending' ? 'Decision' : `Change decision <small class="muted">(currently ${esc(d.status)})</small>`}</h2>
         <label>Note to customer (required when rejecting)<textarea name="review_note" maxlength="1000" rows="3">${esc(d.review_note)}</textarea></label>
-        <div class="buttons"><button name="decision" value="approved">Approve</button>
-        <button name="decision" value="rejected" class="danger">Reject</button></div>
+        <div class="buttons">${d.status !== 'approved' ? '<button name="decision" value="approved" class="btn">Approve</button>' : ''}
+        ${d.status !== 'rejected' ? '<button name="decision" value="rejected" class="btn danger">Reject</button>' : ''}
+        ${d.status !== 'pending' ? '<button name="decision" value="pending" class="btn">Back to pending review</button>' : ''}</div>
+      </form>
+      <form method="post" action="/admin/documents/${d.id}/replace" enctype="multipart/form-data" class="card">
+        <h2>Replace with your own file</h2>
+        <p class="muted">For example a clearer scan the customer emailed you. Your file takes this one's place for ${esc(d.dog_name || 'all pets on the booking')}; this one is kept as Replaced.</p>
+        <label>File (PDF, JPG, PNG or HEIC, up to 10 MB)<input type="file" name="file" required accept="${ACCEPT}"></label>
+        <label>Expiry date (if it has one)<input type="date" name="expires_on" value="${esc(d.expires_on)}"></label>
+        <label>Note (staff only)<input name="note" maxlength="500"></label>
+        <label class="check"><input type="checkbox" name="approve" value="1" checked> Approve it straight away</label>
+        <div class="buttons"><button type="submit" class="btn">Upload and replace</button></div>
       </form>`}
       <h2>History</h2><ul class="events">${q.events.all(d.id).map((e) => `<li>${esc(e.at)} · ${esc(e.actor)} · ${esc(e.action)}${e.note ? `: ${esc(e.note)}` : ''}</li>`).join('')}</ul>`, { admin: true }));
   });
@@ -529,13 +549,47 @@ module.exports = function createEnquiriesDocsRouter({
     if (!d) return res.status(404).send('Not found.');
     const decision = req.body?.decision;
     const note = trim(req.body?.review_note, 1000);
-    if (!['approved', 'rejected'].includes(decision)) return res.status(400).send('Choose approve or reject.');
-    if (d.superseded_by) return res.status(409).send(page('Replaced', `${errors(['The customer has uploaded a newer file for this, so review that one instead.'])}<p><a href="/admin/documents/${d.superseded_by}">Open the newer file</a></p>`, { admin: true }));
+    if (!['approved', 'rejected', 'pending'].includes(decision)) return res.status(400).send('Choose approve, reject or back to pending.');
+    if (d.superseded_by) return res.status(409).send(page('Replaced', `${errors(['A newer file has replaced this one, so review that one instead.'])}<p><a href="/admin/documents/${d.superseded_by}">Open the newer file</a></p>`, { admin: true }));
     if (decision === 'rejected' && !note) return res.status(400).send(page('Note needed', `${errors(['Please add a note telling the customer why the document was rejected.'])}<p><a href="/admin/documents/${d.id}">Back</a></p>`, { admin: true }));
-    q.review.run(decision, note || null, d.id);
-    q.event.run(d.id, 'admin', decision, note || null);
-    notify(`document.${decision}`, { id: d.id, booking: d.reference, email: d.customer_email, note });
-    res.redirect(303, '/admin/documents');
+    // Any decision can be changed later (approved <-> rejected, or back to pending); the history keeps every step.
+    if (decision === 'pending') db.prepare(`UPDATE pet_documents SET status = 'pending', reviewed_at = NULL WHERE id = ?`).run(d.id);
+    else q.review.run(decision, note || null, d.id);
+    q.event.run(d.id, 'admin', d.status === 'pending' ? decision : `changed from ${d.status} to ${decision}`, note || null);
+    if (decision !== 'pending') notify(`document.${decision}`, { id: d.id, booking: d.reference, email: d.customer_email, note });
+    res.redirect(303, d.status === 'pending' ? '/admin/documents' : `/admin/documents/${d.id}?done=${decision}`);
+  });
+
+  // Staff upload a file that replaces this one (e.g. a better scan sent by email).
+  router.post('/admin/documents/:id/replace', requireAdmin, (req, res, next) => {
+    const d = q.doc.get(Number(req.params.id));
+    if (!d) return res.status(404).send('Not found.');
+    const fail = (msg) => res.status(400).send(page('Not replaced', `${errors([msg])}<p><a href="/admin/documents/${d.id}">Back</a></p>`, { admin: true }));
+    if (d.superseded_by) return fail('A newer file has already replaced this one. Open that one to replace it.');
+    upload.single('file')(req, res, (err) => {
+      if (err) return fail(err.code === 'LIMIT_FILE_SIZE' ? 'That file is larger than 10 MB.' : 'The upload failed. Please try again.');
+      try {
+        const file = req.file;
+        const mime = file ? sec.sniffMime(file.buffer) : null;
+        if (!file || !file.size) return fail('Please choose a file.');
+        if (!mime || !ALLOWED_TYPES[mime]) return fail('Please upload a PDF, JPG, PNG or HEIC file.');
+        const expires = trim(req.body?.expires_on, 10);
+        if (expires && !DATE_RE.test(expires)) return fail('Please enter the expiry date as YYYY-MM-DD.');
+        const approve = req.body?.approve === '1';
+        const stored = store.save(file.buffer, { reference: d.reference, petId: d.booking_dog_id, petName: d.dog_name, docType: d.requirement_key || d.doc_type, ext: ALLOWED_TYPES[mime] });
+        const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
+        const original = path.basename(file.originalname || 'document').replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'document';
+        const r = q.insertDoc.run(d.booking_id, d.booking_dog_id, d.doc_type, original, stored, mime, file.size, sha, expires || null, trim(req.body?.note, 500) || null, d.requirement_key);
+        const id = Number(r.lastInsertRowid);
+        db.prepare(`UPDATE pet_documents SET uploaded_by = 'admin' WHERE id = ?`).run(id);
+        q.event.run(id, 'admin', 'uploaded', `replacing document ${d.id}`);
+        if (approve) { q.review.run('approved', null, id); q.event.run(id, 'admin', 'approved', null); }
+        supersede(d, id, 'admin', d.id);
+        refreshIndex(d.booking_id);
+        if (approve) notify('document.approved', { id, booking: d.reference, email: d.customer_email, note: null });
+        res.redirect(303, `/admin/documents/${id}?done=replaced`);
+      } catch (e) { next(e); }
+    });
   });
 
   router.get('/admin/enquiries', requireAdmin, (req, res) => {
