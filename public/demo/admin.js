@@ -318,7 +318,7 @@
         <p class="adm-note">${NO_PROVIDER}</p></div>` : ''}
       <div class="card" id="emails"><h2>Emails</h2>
         ${(() => { const enq = (db.enquiries || []).filter((e) => e.ref === b.ref); return enq.length ? `<p>Enquiries: ${enq.map((e) => `<a href="#/admin/enquiry/${e.id}">${e.ref} from ${D().fmtDate(e.created.slice(0, 10))}</a> (${ENQ_LABEL[e.status]})`).join(', ')}</p>` : ''; })()}
-        ${threadHtml(emailsFor(b.ref))}
+        ${emailsFor(b.ref).length ? threadHtml(emailsFor(b.ref)) : `<p class="hint">No emails about ${b.ref} yet. Any email with ${b.ref} in the subject, from the customer or from you in Outlook, appears here.</p>`}
         ${replyHtml(b.ref, b.email, (emailsFor(b.ref).slice(-1)[0] || {}).subject)}</div>`);
     wireReply(b.ref, (db.enquiries || []).filter((e) => e.ref === b.ref).slice(-1)[0], (msg) => viewBooking(b.ref, msg));
     const save = (msg) => { D().save(); viewBooking(b.ref, msg); };

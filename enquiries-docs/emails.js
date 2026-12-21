@@ -254,7 +254,7 @@ function createEmails({ db, mailbox = null, log = (...a) => console.log('[emails
     const back = `/admin/bookings/${b.reference}`;
     return `<div class="card" id="emails"><h2>Emails</h2>
       ${enq.length ? `<p>Enquiries: ${enq.map((x) => `<a href="/admin/enquiries/${x.id}">${esc(x.reference)} from ${esc(String(x.created_at).slice(0, 10))}</a> (${esc(ENQUIRY_STATUS[x.status] || x.status)})`).join(', ')}</p>` : ''}
-      ${thread(rows)}
+      ${rows.length ? thread(rows) : `<p class="muted">No emails about ${esc(b.reference)} yet. Any email with ${esc(b.reference)} in the subject, from the customer or from you in Outlook, appears here.</p>`}
       ${replyForm({ ref: b.reference, to: b.customer_email, subject: rows.length ? rows[rows.length - 1].subject : `Your booking ${b.reference}`, back })}</div>`;
   }
   const lastEmail = (enquiryId) => db.prepare('SELECT direction, sent_at FROM email_messages WHERE enquiry_id = ? AND internal = 0 ORDER BY sent_at DESC, id DESC LIMIT 1').get(enquiryId);
