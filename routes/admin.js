@@ -196,9 +196,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
     const c = REQ.bookingChecklist(db, b);
     const back = `/admin/bookings/${b.reference}`;
     return html`<div class="card" id="checklist"><h2>Requirements checklist</h2>
-      <p>${c.issuedAt ? html`Boarding passes issued ${fmtDateTime(c.issuedAt)}.` : c.ready ? 'Complete. Boarding passes are being issued.'
-        : html`${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done. This only shows status: passport checks are marked in Passengers and hotel bookings in Hotels.`}
-        Travels ${fmtDate(c.travelDate + 'T12:00:00Z')}.</p>
+      ${c.issuedAt ? html`<p class="req-issued">Passes issued ${fmtDateTime(c.issuedAt)}</p>` : ''}
       <table class="tbl req-tbl"><colgroup><col class="c-mark"><col class="c-req"><col class="c-who"><col class="c-status"><col class="c-notes"></colgroup>
         <thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
         ${c.groups.map(g => html`<tr class="req-group"><th colspan="5">${g.title}</th></tr>${g.items.map(i => {
@@ -214,8 +212,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
         })}`)}
       </tbody></table>
       ${c.customerTodo.length ? html`<form method="post" action="${back}/remind" class="inline">
-        <p>${b.last_reminder_at ? `Last reminder emailed ${fmtDateTime(b.last_reminder_at)}. ` : 'No reminder sent yet. '}Automatic reminders go from ${REQ.REMINDER_FROM_DAYS} days before travel, weekly, then every ${REQ.REMINDER_LAST_WEEK_EVERY_DAYS} days in the last week.
-        <button class="btn btn-light btn-small">Email a reminder now</button></p></form>` : ''}
+        <p>Last reminder: ${b.last_reminder_at ? fmtDateTime(b.last_reminder_at) : 'none'} <button class="btn btn-light btn-small">Email a reminder now</button></p></form>` : ''}
       ${req_flash(b)}
     </div>`;
   }
@@ -254,7 +251,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
     const tab = (v, label) => html`<a href="/admin/outstanding${v ? `?who=${v}` : ''}"${who === v ? raw(' aria-current="page"') : ''}>${label}</a>`;
     res.send(page('Outstanding', html`
       <h1>Outstanding</h1>
-      <p>Upcoming bookings that still need something before their boarding passes can be issued, soonest first.</p>
       <p>${tab('', 'All')} · ${tab('customer', 'Waiting on the customer')} · ${tab('staff', 'Waiting on us')}</p>
       ${list.length ? html`<table class="tbl"><thead><tr><th>Travels</th><th>Booking</th><th>Customer</th><th>Waiting on the customer</th><th>Waiting on us</th><th>Last reminder</th></tr></thead><tbody>
         ${list.map(({ b, c }) => html`<tr>
@@ -326,7 +322,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
       ${added !== null ? html`<div class="alert alert-ok">Weekly timetable saved. ${added ? `${added} new trip${added === 1 ? '' : 's'} added.` : 'No trips were missing.'}</div>` : ''}
       ${(() => { const w = W.settings(db); return html`<form method="post" action="/admin/schedule/weekly" class="card" id="weekly">
         <h2>Weekly timetable</h2>
-        <p class="hint">Both directions every week: ${w.firstOrigin} to ${w.firstOrigin === 'Malaga' ? 'Maidstone' : 'Malaga'} leaves on the weekday of the first journey, then after a rest day the coach comes back. New trips copy the stops, times and prices of the latest trip from the same place. You can still change or cancel any single trip below.</p>
         <div class="grid2">
           <label class="check"><input type="checkbox" name="enabled" value="1" ${w.enabled ? raw('checked') : ''}> <span>Repeat every week</span></label><span></span>
           <label>First weekly journey<input type="date" name="first_date" value="${w.firstDate}" required></label>
@@ -338,7 +333,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
       </form>`; })()}
       <details class="card" id="add"${err ? raw(' open') : ''}><summary><strong>Add an extra trip</strong> <small>outside the weekly timetable</small></summary>
       <form method="post" action="/admin/schedule/new">
-        <p class="hint">Starts from the stops and times of the latest trip from the same place. You can change any stop, date or time on the next page.</p>
         <div class="grid3">
           <label>Route<select name="route">${Object.entries(ROUTES).map(([k, v]) => html`<option value="${k}">${v.label}</option>`)}</select></label>
           <label>First day<input type="date" name="start" required min="${todayIso()}"></label>
@@ -405,7 +399,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
     return html`<div class="card" id="calendar">
       <h2>Calendar</h2>
       <p class="cal-nav"><a href="/admin/schedule?month=${addMonths(ym, -1)}#calendar">← ${monthName(addMonths(ym, -1))}</a> <strong>${monthName(ym)}</strong> <a href="/admin/schedule?month=${addMonths(ym, 1)}#calendar">${monthName(addMonths(ym, 1))} →</a></p>
-      <p class="hint">Each departure shows where it starts and how many bookings it has. Click a day to cancel or reopen a departure, add an extra one, or take the coach out of service.</p>
       <div class="tbl-wrap"><table class="tbl cal"><thead><tr>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => html`<th>${d}</th>`)}</tr></thead><tbody>
       ${weeks.map(days => html`<tr>${days.map(day => {
         const off = brks.find(b => b.from_date <= day && b.to_date >= day);
@@ -445,7 +438,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
       <div class="alert" role="alert">${intro}</div>
       <h2>Customers affected (${list.length})</h2>
       ${affectedTable(list)}
-      <p class="hint">Their bookings are not changed or refunded automatically. Contact each customer, then move, cancel or refund the booking from its page.</p>
       <form method="post" action="${action}">
         ${Object.entries(fields).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}
         <input type="hidden" name="confirm" value="1">
@@ -484,7 +476,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
       <details class="card"${trips.length ? '' : raw(' open')}><summary><strong>Add an extra departure on this day</strong></summary>
         <form method="post" action="/admin/schedule/new">
           <input type="hidden" name="start" value="${day}">
-          <p class="hint">Starts with the stops and times of the latest departure from the same place. You can change them on the next page.</p>
           <div class="grid2">
             <label>Route<select name="route">${Object.entries(ROUTES).map(([k, v]) => html`<option value="${k}">${v.label}</option>`)}</select></label>
             <label>Status<select name="status"><option value="open">Open for booking</option><option value="closed">Closed (not bookable yet)</option></select></label>
@@ -493,7 +484,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
         </form></details>
       <details class="card"><summary><strong>Take the coach out of service</strong> <small>repairs, private hire and so on</small></summary>
         <form method="post" action="/admin/schedule/breaks">
-          <p class="hint">Every departure on the road during these days is cancelled and hidden from customers, and the weekly timetable won't add any. If any have bookings you'll see the customers first.</p>
           <div class="grid2">
             <label>First day<input type="date" name="from" value="${day}" required></label>
             <label>Last day<input type="date" name="to" value="${itin.addDays(day, 6)}" required></label>
@@ -533,14 +523,13 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
     res.status(status).send(page(`Schedule ${trip.code}`, html`
       <p><a href="/admin/schedule/day/${trip.depart_at.slice(0, 10)}">← ${longDay(trip.depart_at.slice(0, 10))}</a> · <a href="/admin/schedule?month=${trip.depart_at.slice(0, 7)}#calendar">Calendar</a></p>
       <h1>${trip.origin} → ${trip.destination} ${badge(trip.status)}</h1>
-      <p class="hint">${trip.code}${booked.length ? ` · ${booked.length} booking${booked.length === 1 ? '' : 's'} on this trip: if you change a time, let those customers know.` : ''}</p>
+      <p class="hint">${trip.code}${booked.length ? ` · ${booked.length} booking${booked.length === 1 ? '' : 's'} on this trip` : ''}</p>
       ${notice ? html`<div class="alert alert-ok">${notice}</div>` : ''}
       ${error ? html`<div class="alert" role="alert">${error}</div>` : ''}
       ${affected && affected.length ? html`<h2>Customers affected (${affected.length})</h2>${affectedTable(affected)}
         <p class="hint">Nothing was saved. These customers join or leave at a stop you took out. Contact them and move or cancel their bookings first, or keep that stop on this departure. You can still remove it from later weeks with no bookings: edit one of those and tick the box at the bottom.</p>` : ''}
       ${skipped && skipped.length ? html`<div class="alert">Not changed because they already have bookings: ${skipped.map((t, i) => html`${i ? ', ' : ''}<a href="/admin/schedule/${t.code}">${fmtDate(t.depart_at.slice(0, 10))}</a>`)}. Edit those one at a time if their customers aren't affected.</div>` : ''}
       <form method="post" action="/admin/schedule/${trip.code}" class="card" id="sched-form">
-        <p class="hint">One line per stop, in the order the coach calls. "Time" is when the coach arrives (or departs, for the first stop of a day); "Until" is when it leaves after a break. An overnight stay is two lines: arriving in the evening, then departing from the same place next morning. Customers can join and leave at any stop. Use "+ Add a stop" to add one and "Remove" to take one out.</p>
         <div class="tbl-wrap"><table class="tbl sched-edit"><thead><tr><th>Date</th><th>Time</th><th>Until</th><th>Place</th><th>What happens</th><th></th></tr></thead><tbody id="sched-rows">
           ${all.map(r => html`<tr>
             <td class="c-date" data-label="Date"><input type="date" name="date" value="${r.date}" aria-label="Date"></td>
@@ -775,7 +764,6 @@ ${isNew ? html`        <label>Itinerary <small>one stop per line as "time | acti
       <p><a href="/admin/trips">← Trips</a></p>
       <h1>${trip.origin} → ${trip.destination}</h1>
       <p>${fmtDate(trip.depart_at)}, ${fmtTime(trip.depart_at)} · ${pax.length} passenger${pax.length === 1 ? '' : 's'} · ${dogs.length} pet${dogs.length === 1 ? '' : 's'} · ${checked} checked in</p>
-      <p class="hint">Print this page for a paper manifest. Scan a boarding pass QR code with your phone camera to check a passenger in.</p>
       <h2>Upper deck: passengers</h2>
       <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Seat</th><th>Passenger</th><th>ID</th><th>Joins → leaves</th><th>Pets</th><th>Booking</th><th>Phone</th><th>Checked in</th></tr></thead><tbody>
         ${pax.map(p => html`<tr><td>${p.seat_label}</td><td>${p.name}</td><td>${idText(p)}</td>

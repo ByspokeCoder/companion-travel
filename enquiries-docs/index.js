@@ -511,8 +511,7 @@ module.exports = function createEnquiriesDocsRouter({
         <div class="buttons"><button type="submit" class="btn">Filter</button>${day || type || find ? ' <a href="/admin/documents?status=' + status + '">Clear</a>' : ''}</div>
       </form>
       ${rows.length ? `<div class="table-wrap"><table class="stack tbl"><thead><tr><th>Booking</th><th>Customer</th><th>Pet</th><th>Document</th><th>Status</th><th>Expires</th><th>Uploaded</th></tr></thead><tbody>
-      ${body}</tbody></table></div>` : '<p class="muted">Nothing here.</p>'}
-      <p class="muted">Files are stored encrypted, filed by booking and pet. Grouped by the day each customer boards the coach.</p>`, { admin: true }));
+      ${body}</tbody></table></div>` : '<p class="muted">Nothing here.</p>'}`, { admin: true }));
   });
 
   router.get('/admin/documents/:id', requireAdmin, (req, res) => {
@@ -551,7 +550,6 @@ module.exports = function createEnquiriesDocsRouter({
       </form>
       <form method="post" action="/admin/documents/${d.id}/replace" enctype="multipart/form-data" class="card">
         <h2>Replace with your own file</h2>
-        <p class="muted">For example a clearer scan the customer emailed you. Your file takes this one's place for ${esc(d.dog_name || 'all pets on the booking')}; this one is kept as Replaced.</p>
         <label>File (PDF, JPG, PNG or HEIC, up to 10 MB)<input type="file" name="file" required accept="${ACCEPT}"></label>
         <label>Expiry date (if it has one)<input type="date" name="expires_on" value="${esc(d.expires_on)}"></label>
         <label>Note (staff only)<input name="note" maxlength="500"></label>

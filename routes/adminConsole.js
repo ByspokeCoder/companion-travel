@@ -25,7 +25,7 @@ const money = B.formatMoney;
 const STATUS_LABEL = { reserved: 'awaiting payment', deposit_paid: 'deposit paid', paid: 'paid', cancelled: 'cancelled' };
 const badge = (s, label) => html`<span class="badge badge-${s}">${label || STATUS_LABEL[s] || R.STATUS_LABEL[s] || s}</span>`;
 const page = (title, body) => layout({ title, body, admin: true });
-const NO_PROVIDER = 'No payment provider is connected yet, so recording a refund here does not send any money. Pay it back yourself (bank transfer or card terminal), then mark it as refunded.';
+const NO_PROVIDER = 'Recording a refund does not send any money: pay it back yourself, then mark it refunded.';
 
 /** Euro text from a form ("120", "120.50", "1,200") to cents, or NaN. */
 const toCents = (v) => Math.round(parseFloat(String(v || '').replace(/[€\s,]/g, '')) * 100);
@@ -173,7 +173,7 @@ function adminConsole({ db, requireAdmin,
         <button class="btn" type="submit">Search</button>
         <a class="btn btn-light" href="/admin/bookings.csv${qs ? `?${qs}` : ''}">Export CSV</a>
       </form>
-      <p class="hint">${rows.length} booking${rows.length === 1 ? '' : 's'}${rows.length === 500 ? ' (first 500)' : ''}. Open a booking to cancel it, take a payment or record a refund.</p>
+      <p class="hint">${rows.length} booking${rows.length === 1 ? '' : 's'}${rows.length === 500 ? ' (first 500)' : ''}</p>
       <div class="tbl-wrap"><table class="tbl tbl-cards">
         <thead><tr><th>Ref</th><th>Departure</th><th>Lead booker</th><th>Seats</th><th>Pets</th><th>Total</th><th>Status</th><th>Booked</th></tr></thead>
         <tbody>${rows.length === 0 ? raw('<tr><td colspan="8">No bookings match.</td></tr>') : rows.map(b => html`<tr>
@@ -211,7 +211,6 @@ function adminConsole({ db, requireAdmin,
     const tabs = [['', 'All'], ['to_pay', 'To pay'], ['refunded', 'Refunded'], ['withdrawn', 'Withdrawn']];
     res.send(page('Refunds', html`
       <h1>Refunds</h1>
-      <p class="adm-note">${NO_PROVIDER} To start a refund, open the booking and use "Record refund". The ${B.DEPOSIT_PERCENT}% deposit is refundable if the booking is cancelled ${B.DEPOSIT_REFUND_DAYS} or more days before the journey.</p>
       <p>To pay: <strong>${money(t.to_pay_cents)}</strong> (${t.to_pay || 0} refund${t.to_pay === 1 ? '' : 's'}). Refunded so far: ${money(t.refunded_cents)}.</p>
       <form class="filters card" method="get" action="/admin/refunds"><label>Show<select name="status" onchange="this.form.submit()">
         ${tabs.map(([v, l]) => html`<option value="${v}" ${status === v ? raw('selected') : ''}>${l}</option>`)}</select></label>
@@ -237,14 +236,12 @@ function adminConsole({ db, requireAdmin,
       <h1>Export and backup</h1>
       ${done ? html`<div class="alert alert-ok" role="status">${done}</div>` : ''}
       <section class="card"><h2>Export to Excel</h2>
-        <p>One Excel file with a sheet for each list below. Account passwords are never included.</p>
         <table class="adm-todo"><tbody>${counts}</tbody></table>
         <p><a class="btn" href="/admin/export.xlsx">Download Excel file</a></p></section>
       <section class="card"><h2>Back up</h2>
-        <p>Downloads everything (bookings, accounts, enquiries, documents and the uploaded files, refunds and the schedule) as one backup file. Keep it somewhere safe; it holds customers' personal details. Uploaded documents stay encrypted inside it, so restoring them needs the same document key the server uses now.</p>
         <p><a class="btn" href="/admin/backup">Download backup</a></p></section>
       <section class="card"><h2>Restore</h2>
-        <p>Replaces all current data with the data in a backup file. A backup of the current data is saved on the server first, so a restore can be undone.</p>
+        <p>Replaces all current data (current data is backed up first).</p>
         <form method="post" action="/admin/restore" enctype="multipart/form-data" class="inline" data-confirm="Replace all current data with this backup?">
           <label>Backup file <input type="file" name="backup" accept=".json,application/json" required></label>
           <label><input type="checkbox" name="confirm" value="yes" required> I understand this replaces the current data</label>

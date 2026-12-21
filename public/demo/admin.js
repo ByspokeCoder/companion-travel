@@ -6,7 +6,7 @@
   'use strict';
   const D = () => window.CTDemo;
   const NAV = [['', 'Dashboard'], ['bookings', 'Bookings'], ['outstanding', 'Outstanding'], ['schedule', 'Schedule'], ['documents', 'Documents'], ['enquiries', 'Enquiries'], ['refunds', 'Refunds'], ['data', 'Export and backup']];
-  const NO_PROVIDER = 'No payment provider is connected yet, so recording a refund here does not send any money. Pay it back yourself (bank transfer or card terminal), then mark it as refunded.';
+  const NO_PROVIDER = 'Recording a refund does not send any money: pay it back yourself, then mark it refunded.';
   const BOOKING_LABEL = { reserved: 'awaiting payment', deposit_paid: 'deposit paid', paid: 'paid', cancelled: 'cancelled' };
   const REFUND_LABEL = { to_pay: 'To pay', refunded: 'Refunded', withdrawn: 'Withdrawn' };
   const ENQ_LABEL = { new: 'Needs a reply', in_progress: 'Replied', closed: 'Closed' };
@@ -263,7 +263,7 @@
         <label>Departure<select name="trip">${opt('', 'All departures', trip)}${D().trips().map((t) => opt(t.code, `${D().fmtDate(t.date)} ${D().esc(t.origin)} → ${D().esc(t.destination)}`, trip)).join('')}</select></label>
         <label>Status<select name="status">${[['', 'Any'], ['reserved', 'Awaiting payment'], ['deposit_paid', 'Deposit paid'], ['overdue', 'Balance overdue'], ['paid', 'Paid'], ['cancelled', 'Cancelled']].map(([v, l]) => opt(v, l, status)).join('')}</select></label>
         <button class="btn" type="submit">Search</button></form>
-      <p class="hint">${rows.length} booking${rows.length === 1 ? '' : 's'}. Open a booking to cancel it, take a payment or record a refund.</p>
+      <p class="hint">${rows.length} booking${rows.length === 1 ? '' : 's'}</p>
       <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Ref</th><th>Departure</th><th>Lead booker</th><th>Seats</th><th>Pets</th><th>Total</th><th>Status</th></tr></thead><tbody>
       ${rows.length ? rows.map((b) => `<tr><td data-label="Ref"><a href="#/admin/booking/${b.ref}"><strong>${b.ref}</strong></a></td>
         <td data-label="Departure">${tripDate(b)}<br><small>${D().esc(b.from)} → ${D().esc(b.to)}</small></td>
@@ -299,8 +299,7 @@
     if (b.status === 'cancelled') return '';
     const esc = D().esc, c = D().issuePasses(b);
     return `<div class="card" id="checklist"><h2>Requirements checklist</h2>
-      <p>${c.issuedAt ? `Boarding passes issued ${fmtWhen(c.issuedAt)} and emailed to the customer.` : `${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done. This only shows status: passport checks are marked in Passengers and hotel bookings in Hotels.`}
-        Travels ${D().fmtDate(c.travelDate)}.</p>
+      ${c.issuedAt ? `<p class="req-issued">Passes issued ${fmtWhen(c.issuedAt)}</p>` : ''}
       <div class="tbl-wrap"><table class="tbl req-tbl"><colgroup><col class="c-mark"><col class="c-req"><col class="c-who"><col class="c-status"><col class="c-notes"></colgroup>
         <thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
         ${c.groups.map((g) => `<tr class="req-group"><th colspan="5">${esc(g.title)}</th></tr>${g.items.map((i) => {
@@ -314,8 +313,7 @@
             <form class="req-note note-form" data-key="${esc(i.key)}"><input name="note" placeholder="Add a note" maxlength="1000" aria-label="New note: ${esc(i.label)}" required><button class="btn btn-light btn-small">Save</button></form></td></tr>`;
         }).join('')}`).join('')}
       </tbody></table></div>
-      ${c.customerTodo.length ? `<p>${b.lastReminderAt ? `Last reminder emailed ${fmtWhen(b.lastReminderAt)}. ` : 'No reminder sent yet. '}Automatic reminders go from ${D().REMINDER_FROM_DAYS} days before travel, weekly, then every ${D().REMINDER_LAST_WEEK_EVERY_DAYS} days in the last week.
-        <button class="btn btn-light btn-small" id="remind">Email a reminder now</button></p>` : ''}
+      ${c.customerTodo.length ? `<p>Last reminder: ${b.lastReminderAt ? fmtWhen(b.lastReminderAt) : 'none'} <button class="btn btn-light btn-small" id="remind">Email a reminder now</button></p>` : ''}
     </div>`;
   }
   // Passport checks and hotel bookings are marked where the work happens; the checklist only shows status.
@@ -373,7 +371,6 @@
       .sort((x, y) => x.c.travelDate.localeCompare(y.c.travelDate));
     const line = (i) => `<li>${i.group === 'Payment' ? '' : esc(i.group) + ': '}${esc(i.label)}${i.who === 'customer' && i.detail ? ` <small>(${esc(i.detail)})</small>` : ''}</li>`;
     shell('outstanding', 'Outstanding', `<h1>Outstanding</h1>
-      <p>Upcoming bookings that still need something before their boarding passes can be issued, soonest first.</p>
       <nav class="dadm-tabs">${[['', 'All'], ['customer', 'Waiting on the customer'], ['staff', 'Waiting on us']].map(([v, l]) => `<a href="#/admin/outstanding${v ? '?who=' + v : ''}"${v === who ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
       ${list.length ? `<div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Travels</th><th>Booking</th><th>Customer</th><th>Waiting on the customer</th><th>Waiting on us</th><th>Last reminder</th></tr></thead><tbody>
         ${list.map(({ b, c }) => `<tr><td data-label="Travels">${D().fmtDate(c.travelDate)}</td>
@@ -410,8 +407,7 @@
       ${hotelsCard(b)}
       ${checklistCard(b)}
       ${st.lists.length ? `<div class="card"><h2>Pet documents</h2>
-        ${st.ok ? '<p>All documents are approved.</p>' : `<p>Boarding passes are issued once every document is approved. Still outstanding: ${[].concat.apply([], st.lists.map((l) => l.items.filter((i) => i.status !== 'approved').map((i) => `${esc(l.pet.name)}: ${esc(i.label)} (${D().docLabel[i.status].toLowerCase()})`))).join('; ')}.</p>`}
-        ${docs.length ? `<ul class="adm-list">${docs.map((d) => docRow(b, d)).join('')}</ul>` : '<p class="hint">Nothing uploaded yet.</p>'}</div>` : ''}
+                ${docs.length ? `<ul class="adm-list">${docs.map((d) => docRow(b, d)).join('')}</ul>` : '<p class="hint">Nothing uploaded yet.</p>'}</div>` : ''}
       <div class="card actions">
         ${b.status === 'reserved' || b.status === 'deposit_paid' ? `${b.status === 'reserved' && b.mode === 'deposit' ? '<button class="btn btn-light" id="pay-dep">Mark deposit paid</button>' : ''}<button class="btn" id="pay-full">Mark as paid in full</button>` : ''}
         ${b.status !== 'cancelled' ? `<form class="inline" id="cancel"><label>Reason<input name="reason" placeholder="optional"></label><button class="btn btn-danger" type="submit">Cancel booking and release seats and pet bays</button></form>` : '<p>This booking is cancelled. Its seats and pet bays are back on sale.</p>'}
@@ -553,8 +549,7 @@
         <label>Booking, customer or pet<input name="q" value="${esc(find)}" placeholder="CT-ABC123, name, email or pet"></label>
         <div><button class="btn" type="submit">Filter</button>${day || type || find ? ` <a href="#/admin/documents?status=${status}">Clear</a>` : ''}</div>
       </form>
-      <div class="card">${rows.length ? `<div class="tbl-wrap"><table class="tbl doc-index"><thead><tr><th>Booking</th><th>Customer</th><th>Pet</th><th>Document</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table></div>` : '<p>Nothing here.</p>'}
-      <p class="hint">Grouped by the day each customer boards the coach. In the real console every file is stored encrypted and filed by booking and pet, and you open it to check before approving. Here the uploads are only file names.</p></div>`);
+      <div class="card">${rows.length ? `<div class="tbl-wrap"><table class="tbl doc-index"><thead><tr><th>Booking</th><th>Customer</th><th>Pet</th><th>Document</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table></div>` : '<p>Nothing here.</p>'}</div>`);
     on('#doc-filters', 'submit', (e) => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
@@ -635,11 +630,10 @@
     const rows = all.filter((x) => !status || x.r.status === status).sort((a, b) => (a.r.status !== 'to_pay') - (b.r.status !== 'to_pay') || b.r.created.localeCompare(a.r.created));
     const sum = (s) => all.filter((x) => x.r.status === s).reduce((n, x) => n + x.r.amount, 0);
     shell('refunds', 'Refunds', `<h1>Refunds</h1>
-      <p class="adm-note">${NO_PROVIDER} To start a refund, open the booking and use "Record refund". The ${D().DEPOSIT_PERCENT}% deposit is refundable if the booking is cancelled ${D().REFUND_DAYS} or more days before the journey.</p>
       <p>To pay: <strong>${D().money(sum('to_pay'))}</strong>. Refunded so far: ${D().money(sum('refunded'))}.</p>
       <nav class="dadm-tabs">${[['', 'All'], ['to_pay', 'To pay'], ['refunded', 'Refunded'], ['withdrawn', 'Withdrawn']].map(([s, l]) => `<a href="#/admin/refunds${s ? '?status=' + s : ''}"${s === status ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
       <div class="card">${rows.length ? `<ul class="adm-list">${rows.map(({ r, b }) => refundRow(b, r).replace('<br><small>recorded', `<br><small><a href="#/admin/booking/${b.ref}">${b.ref}</a> · ${D().esc(b.name)} · recorded`)).join('')}</ul>`
-        : '<p>No refunds here. Try it: open a paid booking, cancel it, then record the refund.</p>'}</div>`);
+        : '<p>No refunds.</p>'}</div>`);
     wireRefunds(() => viewRefunds(q));
   }
 
@@ -689,14 +683,12 @@
       ${q.restored ? `<div class="alert alert-ok" role="status">${D().esc(q.restored)}</div>` : ''}
       <div id="data-msg"></div>
       <section class="card"><h2>Export to Excel</h2>
-        <p>One Excel file with a sheet for each list below. Account passwords are never included.</p>
         <table class="adm-todo"><tbody>${counts}</tbody></table>
         <p><button class="btn" type="button" id="dl-xlsx">Download Excel file</button></p></section>
       <section class="card"><h2>Back up</h2>
-        <p>Downloads everything (bookings, accounts, enquiries, documents, refunds and the schedule) as one backup file. Keep it somewhere safe; it holds customers' personal details.</p>
         <p><button class="btn" type="button" id="dl-backup">Download backup</button></p></section>
       <section class="card"><h2>Restore</h2>
-        <p>Replaces all current data with the data in a backup file. Download a backup first if you might want today's data back.</p>
+        <p>Replaces all current data.</p>
         <form class="inline" id="restore">
           <label>Backup file <input type="file" name="backup" accept=".json,application/json" required></label>
           <label><input type="checkbox" name="confirm" value="yes" required> I understand this replaces the current data</label>

@@ -217,7 +217,7 @@
     docStatus(b).lists.forEach((l) => groups.push({ title: `${l.pet.name} (${l.pet.species && l.pet.species !== 'other' ? l.pet.species : 'pet'}${l.pet.size === 'large' ? ', 20 kg or more' : ''})`, items: l.items.map((i) => ({
       key: `doc:${l.pet.id}:${i.key}`, label: i.label, done: i.status === 'approved', who: i.status === 'pending' ? 'staff' : 'customer',
       status: i.status === 'approved' ? 'done' : i.status === 'missing' ? 'needed' : i.status,
-      detail: { approved: 'Approved', pending: 'Uploaded, waiting for our check', rejected: 'Not accepted, please upload again', missing: 'Not uploaded yet' }[i.status] || '',
+      detail: { approved: 'Approved', pending: 'Uploaded', rejected: 'Not accepted, please upload again', missing: 'Not uploaded' }[i.status] || '',
     })) }));
     if ((b.hotels || []).length) groups.push({ title: 'Hotels', items: b.hotels.map((h, n) => manual(`hotel:${h.i != null ? h.i : n}`, `${h.hotel_name}, ${h.stop}, night of ${shortDay(h.date)} booked`, 'Mark it in Hotels')) });
     // Notes are kept, each with when it was saved (older demo data had one note per row).
