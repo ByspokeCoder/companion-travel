@@ -12,6 +12,8 @@ const { DOC_TYPES, REQUIREMENTS, SPECIES, requirementsFor, ENQUIRY_TOPICS, ALLOW
 const sec = require('./security');
 const { esc, page, options, errors, badge } = require('./views');
 const P = require('../lib/phone');
+const { createEmails, ENQUIRY_STATUS, EMAIL_TOPIC } = require('./emails');
+const { mailboxFromEnv } = require('./mailbox');
 
 // What a document is for: the checklist row it was uploaded on, else its type.
 const docLabel = (d) => REQUIREMENTS.find((r) => r.key === d.requirement_key)?.label || DOC_TYPES[d.doc_type]?.label || d.doc_type;
@@ -41,6 +43,9 @@ module.exports = function createEnquiriesDocsRouter({
   // knows the trip; this fills the document index's travel day.
   travelInfo = () => ({}),
   documentKey = process.env.DOCUMENT_KEY, // encrypts every uploaded file (storage.js)
+  // The bookings@ mailbox (mailbox.js): read for replies, used to send. null = not connected.
+  mailbox = mailboxFromEnv(),
+  mailPollMinutes = Number(process.env.MAIL_POLL_MINUTES || 2),
 } = {}) {
   if (!db) throw new Error('createEnquiriesDocsRouter needs { db }');
   if (!secret) {
@@ -49,6 +54,13 @@ module.exports = function createEnquiriesDocsRouter({
     console.warn('[enquiries-docs] SESSION_SECRET not set; using a random one (sessions reset on restart)');
   }
   migrate(db);
+  const emails = createEmails({ db, mailbox });
+  // Enquiries from before references existed get one now.
+  for (const e of db.prepare('SELECT id FROM enquiries WHERE reference IS NULL').all()) {
+    db.prepare('UPDATE enquiries SET reference = ? WHERE id = ?').run(emails.newEnquiryReference(), e.id);
+  }
+  emails.start(mailPollMinutes);
+  const topicLabel = (t) => (t === 'email' ? EMAIL_TOPIC : ENQUIRY_TOPICS[t] || t);
   const store = createDocumentStore({ uploadDir, key: loadKey({ documentKey, uploadDir, production: process.env.NODE_ENV === 'production' }) });
 
   const router = express.Router();
@@ -60,8 +72,8 @@ module.exports = function createEnquiriesDocsRouter({
   router.use(sec.sameOrigin);
 
   const q = {
-    insertEnquiry: db.prepare(`INSERT INTO enquiries (name,email,phone,pet_name,pet_species,pet_breed,pet_weight_kg,origin,destination,travel_date,topic,message)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`),
+    insertEnquiry: db.prepare(`INSERT INTO enquiries (name,email,phone,pet_name,pet_species,pet_breed,pet_weight_kg,origin,destination,travel_date,topic,message,reference,booking_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
     findBooking: db.prepare(`SELECT * FROM bookings WHERE reference = ? COLLATE NOCASE AND lower(customer_email) = lower(?)`),
     bookingById: db.prepare(`SELECT * FROM bookings WHERE id = ?`),
     bookingByRef: db.prepare(`SELECT * FROM bookings WHERE reference = ? COLLATE NOCASE`),
@@ -152,12 +164,13 @@ module.exports = function createEnquiriesDocsRouter({
         <label>Approximate date<input type="date" name="travel_date" value="${esc(v.travel_date)}"></label>
       </fieldset>
       <label>What's it about? *<select name="topic" required>${options(ENQUIRY_TOPICS, v.topic)}</select></label>
+      <label>Booking reference, if you've already booked<input name="booking_ref" maxlength="12" placeholder="CT-ABC123" value="${esc(v.booking_ref)}" autocapitalize="characters"></label>
       <label>Your message *<textarea name="message" required maxlength="4000" rows="6">${esc(v.message)}</textarea></label>
       <label class="hp" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
       <button type="submit">Send enquiry</button>
     </form>`);
 
-  router.get('/enquire', (req, res) => res.send(enquiryForm({ topic: req.query.topic })));
+  router.get('/enquire', (req, res) => res.send(enquiryForm({ topic: req.query.topic, booking_ref: trim(req.query.ref, 12).toUpperCase() })));
 
   router.post('/enquire', slow, form, (req, res) => {
     const b = req.body || {};
@@ -166,7 +179,7 @@ module.exports = function createEnquiriesDocsRouter({
       name: trim(b.name, 120), email: trim(b.email, 200).toLowerCase(), phone: trim(b.phone, 40), phone_cc: trim(b.phone_cc, 5),
       pet_name: trim(b.pet_name, 80), pet_species: SPECIES[trim(b.pet_species, 10)] ? trim(b.pet_species, 10) : '', pet_breed: trim(b.pet_breed, 80), pet_weight_kg: trim(b.pet_weight_kg, 10),
       origin: trim(b.origin, 120), destination: trim(b.destination, 120), travel_date: trim(b.travel_date, 10),
-      topic: trim(b.topic, 20), message: trim(b.message, 4000),
+      topic: trim(b.topic, 20), message: trim(b.message, 4000), booking_ref: trim(b.booking_ref, 12).toUpperCase(),
     };
     const errs = [];
     const tel = P.normalize(v.phone_cc, v.phone);
@@ -178,16 +191,27 @@ module.exports = function createEnquiriesDocsRouter({
     if (v.travel_date && !DATE_RE.test(v.travel_date)) errs.push('Please enter the date as YYYY-MM-DD.');
     const weight = v.pet_weight_kg === '' ? null : Number(v.pet_weight_kg);
     if (weight !== null && !(weight >= 0 && weight <= 120)) errs.push('Please enter a weight between 0 and 120 kg.');
+    // A booking reference that matches the customer's email becomes the enquiry's reference,
+    // so the conversation is filed on the booking too. Otherwise the enquiry gets its own.
+    const booking = v.booking_ref ? q.findBooking.get(v.booking_ref, v.email) : null;
+    if (v.booking_ref && !booking) errs.push(`We couldn't find booking ${v.booking_ref} for ${v.email}. Please check the reference, use the email you booked with, or leave the reference empty.`);
     if (errs.length) return res.status(400).send(enquiryForm(v, errs));
+    const reference = booking ? booking.reference : emails.newEnquiryReference();
     const r = q.insertEnquiry.run(v.name, v.email, tel.value || null, v.pet_name || null, v.pet_species || null, v.pet_breed || null, weight,
-      v.origin || null, v.destination || null, v.travel_date || null, v.topic, v.message);
-    notify('enquiry.created', { id: Number(r.lastInsertRowid), email: v.email, topic: v.topic });
-    res.redirect(303, '/enquire/thanks');
+      v.origin || null, v.destination || null, v.travel_date || null, v.topic, v.message, reference, booking ? booking.id : null);
+    const id = Number(r.lastInsertRowid);
+    notify('enquiry.created', { id, reference, email: v.email, topic: v.topic });
+    emails.enquiryReceived(q.enquiry.get(id), ENQUIRY_TOPICS[v.topic]).catch((e) => console.warn('[enquiries-docs]', e.message));
+    res.redirect(303, `/enquire/thanks?ref=${encodeURIComponent(reference)}`);
   });
 
-  router.get('/enquire/thanks', (req, res) => res.send(page('Thank you', `
+  router.get('/enquire/thanks', (req, res) => {
+    const ref = emails.findReference(req.query.ref);
+    res.send(page('Thank you', `
     <h1>Thank you</h1><p class="lead">We've received your enquiry and will be in touch soon.</p>
-    <p><a href="/">Back to the home page</a></p>`)));
+    ${ref ? `<p>Your reference is <strong>${esc(ref)}</strong>.${emails.mailbox ? " We've emailed you a copy." : ''} If you write to us about it, please keep ${esc(ref)} in the subject line.</p>` : ''}
+    <p><a href="/">Back to the home page</a></p>`));
+  });
 
   // ---------- Customer document uploads ----------
 
@@ -592,20 +616,62 @@ module.exports = function createEnquiriesDocsRouter({
     });
   });
 
+  const ENQ_TABS = (current) => `<nav class="tabs">${[['new', ENQUIRY_STATUS.new], ['in_progress', ENQUIRY_STATUS.in_progress], ['closed', ENQUIRY_STATUS.closed], ['all', 'All'], ['unmatched', `Unmatched emails (${emails.unmatched().length})`]]
+    .map(([k, l]) => `<a href="/admin/enquiries?status=${k}"${k === current ? ' aria-current="page"' : ''}>${esc(l)}</a>`).join('')}</nav>`;
+  const done = (req) => (req.query.done ? `<div class="alert ok" role="status">${esc(String(req.query.done).slice(0, 200))}</div>` : '');
+  const backTo = (v, fallback) => (/^\/admin\/[\w\-/?=&%.]*$/.test(String(v || '')) ? String(v) : fallback);
+  const withDone = (url, msg) => `${url}${url.includes('?') ? '&' : '?'}done=${encodeURIComponent(msg)}`;
+
   router.get('/admin/enquiries', requireAdmin, (req, res) => {
-    const status = ['new', 'in_progress', 'closed', 'all'].includes(req.query.status) ? req.query.status : 'new';
-    const rows = q.enquiries.all(status, status);
-    res.set('Cache-Control', 'no-store').send(page('Enquiries', `
-      <h1>Enquiries</h1>${STATUS_TABS('/admin/enquiries', status, ['new', 'in_progress', 'closed', 'all'])}
-      ${rows.length ? rows.map((e) => `<article class="card">
-        <div class="row"><h3>${esc(e.name)} · ${esc(ENQUIRY_TOPICS[e.topic] || e.topic)}</h3>${badge(e.status)}</div>
-        <p class="muted">${esc(e.created_at)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a>${e.phone ? ` · ${esc(e.phone)}` : ''}</p>
-        <p class="muted">${[e.pet_name, e.pet_species && SPECIES[e.pet_species], e.pet_breed, e.pet_weight_kg != null ? `${e.pet_weight_kg} kg` : '', e.origin && `from ${e.origin}`, e.destination && `to ${e.destination}`, e.travel_date && `on ${e.travel_date}`].filter(Boolean).map(esc).join(' · ')}</p>
-        <p class="message">${esc(e.message)}</p>
-        <form method="post" action="/admin/enquiries/${e.id}" class="inline">
-          <select name="status">${options({ new: 'New', in_progress: 'In progress', closed: 'Closed' }, e.status)}</select>
-          <input name="admin_note" maxlength="1000" placeholder="Private note" value="${esc(e.admin_note)}">
-          <button>Save</button></form></article>`).join('') : '<p class="muted">Nothing here.</p>'}`, { admin: true }));
+    const status = ['new', 'in_progress', 'closed', 'all', 'unmatched'].includes(req.query.status) ? req.query.status : 'new';
+    const back = `/admin/enquiries?status=${status}`;
+    let body;
+    if (status === 'unmatched') {
+      const rows = emails.unmatched();
+      body = `<p class="muted">Emails to bookings@ with no booking or enquiry reference in the subject. File one under a reference (CT-… or EQ-…), start a new enquiry from it, or dismiss it if it isn't from a customer.</p>
+        ${rows.length ? `<table><thead><tr><th>Received</th><th>From</th><th>Subject and message</th><th></th></tr></thead><tbody>${rows.map((m) => `<tr>
+          <td data-label="Received">${emails.when(m.sent_at)}</td><td data-label="From">${esc(m.from_name || '')}<br><a href="mailto:${esc(m.from_addr)}">${esc(m.from_addr)}</a></td>
+          <td data-label="Message"><strong>${esc(m.subject)}</strong><br><span class="muted">${esc(String(m.body || '').slice(0, 300))}</span></td>
+          <td data-label="">
+            <form method="post" action="/admin/emails/${m.id}/file" class="inline"><input name="ref" required maxlength="12" placeholder="CT-ABC123"><button>File</button></form>
+            <form method="post" action="/admin/emails/${m.id}/enquiry" class="inline"><button>New enquiry</button></form>
+            <form method="post" action="/admin/emails/${m.id}/dismiss" class="inline"><button class="link">Dismiss</button></form></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nothing here.</p>'}`;
+    } else {
+      const rows = q.enquiries.all(status, status);
+      body = rows.length ? `<table><thead><tr><th>Reference</th><th>From</th><th>About</th><th>Received</th><th>Last email</th><th>Status</th></tr></thead><tbody>${rows.map((e) => {
+        const last = emails.lastEmail(e.id), n = emails.countFor(e.id);
+        return `<tr><td data-label="Reference"><a href="/admin/enquiries/${e.id}">${esc(e.reference)}</a></td>
+          <td data-label="From">${esc(e.name)}<br><small>${esc(e.email)}</small></td><td data-label="About">${esc(topicLabel(e.topic))}</td>
+          <td data-label="Received">${emails.when(String(e.created_at).replace(' ', 'T') + 'Z')}</td>
+          <td data-label="Last email">${last ? `${last.direction === 'in' ? 'Customer' : 'Us'}, ${emails.when(last.sent_at)} <small>(${n})</small>` : '-'}</td>
+          <td data-label="Status">${esc(ENQUIRY_STATUS[e.status] || e.status)}</td></tr>`;
+      }).join('')}</tbody></table>` : '<p class="muted">Nothing here.</p>';
+    }
+    res.set('Cache-Control', 'no-store').send(page('Enquiries', `<h1>Enquiries</h1>${done(req)}${ENQ_TABS(status)}${emails.mailboxLine(back)}${body}`, { admin: true }));
+  });
+
+  router.get('/admin/enquiries/:id', requireAdmin, (req, res) => {
+    const e = q.enquiry.get(Number(req.params.id));
+    if (!e) return res.status(404).send(page('Not found', '<h1>Enquiry not found</h1><p><a href="/admin/enquiries">All enquiries</a></p>', { admin: true }));
+    const b = e.booking_id ? q.bookingById.get(e.booking_id) : null;
+    const back = `/admin/enquiries/${e.id}`;
+    res.set('Cache-Control', 'no-store').send(page(`Enquiry ${e.reference}`, `
+      <p><a href="/admin/enquiries?status=${esc(e.status)}">← Enquiries</a></p>
+      <h1>${esc(e.reference)} · ${esc(e.name)}</h1>${done(req)}
+      <table class="kv"><tbody>
+        <tr><th>Status</th><td>${esc(ENQUIRY_STATUS[e.status] || e.status)}</td></tr>
+        <tr><th>About</th><td>${esc(topicLabel(e.topic))}</td></tr>
+        <tr><th>Customer</th><td>${esc(e.name)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a>${e.phone ? ` · ${esc(e.phone)}` : ''}</td></tr>
+        ${b ? `<tr><th>Booking</th><td><a href="/admin/bookings/${esc(b.reference)}">${esc(b.reference)}</a> · ${esc(b.customer_name)}</td></tr>` : ''}
+        ${[e.pet_name, e.pet_species && SPECIES[e.pet_species], e.pet_breed, e.pet_weight_kg != null ? `${e.pet_weight_kg} kg` : ''].filter(Boolean).length ? `<tr><th>Pet</th><td>${[e.pet_name, e.pet_species && SPECIES[e.pet_species], e.pet_breed, e.pet_weight_kg != null ? `${e.pet_weight_kg} kg` : ''].filter(Boolean).map(esc).join(' · ')}</td></tr>` : ''}
+        ${e.origin || e.destination || e.travel_date ? `<tr><th>Trip</th><td>${[e.origin && `from ${e.origin}`, e.destination && `to ${e.destination}`, e.travel_date && `on ${e.travel_date}`].filter(Boolean).map(esc).join(' ')}</td></tr>` : ''}
+        <tr><th>Received</th><td>${emails.when(String(e.created_at).replace(' ', 'T') + 'Z')}</td></tr>
+      </tbody></table>
+      <form method="post" action="/admin/enquiries/${e.id}" class="inline">
+        <label>Status <select name="status">${options(ENQUIRY_STATUS, e.status)}</select></label>
+        <label>Private note <input name="admin_note" maxlength="1000" value="${esc(e.admin_note)}"></label>
+        <button>Save</button></form>
+      ${emails.enquiryPanel(e, back)}`, { admin: true }));
   });
 
   router.post('/admin/enquiries/:id', requireAdmin, form, (req, res) => {
@@ -613,10 +679,42 @@ module.exports = function createEnquiriesDocsRouter({
     const status = req.body?.status;
     if (!e || !['new', 'in_progress', 'closed'].includes(status)) return res.status(400).send('Invalid update.');
     q.updateEnquiry.run(status, trim(req.body?.admin_note, 1000) || null, e.id);
-    res.redirect(303, `/admin/enquiries?status=${e.status}`);
+    res.redirect(303, withDone(`/admin/enquiries/${e.id}`, 'Saved.'));
+  });
+
+  // ---------- Emails (emails.js) ----------
+  router.post('/admin/emails/check', requireAdmin, form, async (req, res, next) => {
+    try {
+      const r = await emails.sync();
+      res.redirect(303, withDone(backTo(req.body?.back, '/admin/enquiries'), r.error ? `Mailbox check failed: ${r.error}` : `Mailbox checked: ${r.added} new email${r.added === 1 ? '' : 's'} filed.`));
+    } catch (e) { next(e); }
+  });
+  router.post('/admin/emails/send', requireAdmin, form, async (req, res, next) => {
+    const back = backTo(req.body?.back, '/admin/enquiries');
+    const to = trim(req.body?.to, 200), subject = trim(req.body?.subject, 250), text = String(req.body?.text || '').slice(0, 20000);
+    const ref = emails.findReference(req.body?.ref);
+    if (!ref || !EMAIL_RE.test(to) || !subject || !text.trim()) return res.redirect(303, withDone(back, 'Please fill in the address, subject and message.'));
+    try {
+      const sent = await emails.send({ to, subject, text, ref });
+      res.redirect(303, withDone(back, sent ? `Sent to ${to}.` : 'Not sent: the mailbox is not connected. Use "Reply in Outlook".'));
+    } catch (e) { console.warn('[emails] send failed', e.message); res.redirect(303, withDone(back, `Not sent: ${e.message}`)); }
+  });
+  router.post('/admin/emails/:id/file', requireAdmin, form, (req, res) => {
+    const r = emails.fileUnder(Number(req.params.id), req.body?.ref);
+    res.redirect(303, withDone('/admin/enquiries?status=unmatched', r ? `Filed under ${r.ref}.` : `No booking or enquiry ${trim(req.body?.ref, 12)} found.`));
+  });
+  router.post('/admin/emails/:id/enquiry', requireAdmin, (req, res) => {
+    const e = emails.startEnquiry(Number(req.params.id));
+    res.redirect(303, e ? withDone(`/admin/enquiries/${e.id}`, `Started enquiry ${e.reference}. Reply with the reference in the subject so the conversation stays together.`) : '/admin/enquiries?status=unmatched');
+  });
+  router.post('/admin/emails/:id/dismiss', requireAdmin, (req, res) => {
+    emails.dismiss(Number(req.params.id));
+    res.redirect(303, withDone('/admin/enquiries?status=unmatched', 'Dismissed.'));
   });
 
   router.requireAdmin = requireAdmin; // so other modules can reuse the same admin sign-in
+  // Email conversations: the booking page shows router.emails.bookingPanel(booking).
+  router.emails = emails;
   // { cleared, outstanding }: boarding passes are only issued once cleared.
   router.documentStatus = (booking) => documentStatus(db, booking, travelDirection(booking));
   // For the My account booking page: the same checklist and upload form.

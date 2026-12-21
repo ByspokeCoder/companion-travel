@@ -32,7 +32,7 @@ const money = B.formatMoney;
 const badge = (s) => html`<span class="badge badge-${s}">${s}</span>`;
 const dogText = (d) => `${d.name}${d.breed ? ` (${d.breed})` : ''}, ${d.kennel_label} ${d.kennel_size}${d.weight_kg ? `, ${d.weight_kg} kg` : ''}`;
 
-module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
+module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel = () => '' }) {
   if (typeof requireAdmin !== 'function') throw new Error('adminRoutes needs requireAdmin');
   const r = express.Router();
   const form = express.urlencoded({ extended: false, limit: '50kb' });
@@ -144,7 +144,8 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
           <label>Reason<input name="reason" placeholder="optional"></label>
           <button class="btn btn-danger" type="submit">Cancel booking and release seats and pet bays</button></form>` : ''}
       </div>
-      ${refundCard(db, b)}`));
+      ${refundCard(db, b)}
+      ${raw(emailsPanel(b) || '')}`));
   });
 
   // Staff can print a paid booking's passes even before documents are approved,

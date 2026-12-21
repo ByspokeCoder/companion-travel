@@ -103,3 +103,16 @@
 .adm-plain .cal-trip { font-size: 12px; margin-top: 4px; }
 .adm-plain .cal-trip.cal-cancelled a { text-decoration: line-through; }
 .adm-plain .sched-edit .c-rm { width: 1%; white-space: nowrap; }
+
+/* Email conversations on an enquiry or booking (enquiries-docs/emails.js, demo admin.js) */
+.email-thread { list-style: none; padding: 0; margin: 8px 0 16px; }
+.email-thread .email { border: 1px solid var(--adm-line, #ddd); border-left: 3px solid #888; padding: 8px 10px; margin: 0 0 8px; }
+.email-thread .email-out { border-left-color: #2e7d32; margin-left: 24px; }
+.email-thread .email-head { margin: 0; font-size: 13px; color: #555; overflow-wrap: anywhere; }
+.email-thread .email-subject { margin: 2px 0 6px; font-weight: 600; }
+.email-thread .email-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.email-thread details { margin-top: 6px; font-size: 13px; }
+.email-reply label { display: block; margin: 6px 0; }
+.email-reply input, .email-reply textarea { width: 100%; max-width: 640px; box-sizing: border-box; }
+table.kv th { text-align: left; width: 120px; vertical-align: top; }
+@media (max-width: 600px) { .email-thread .email-out { margin-left: 10px; } }

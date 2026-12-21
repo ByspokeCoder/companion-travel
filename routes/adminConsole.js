@@ -89,7 +89,7 @@ function adminConsole({ db, requireAdmin,
     const trips = db.prepare(`SELECT * FROM trips WHERE depart_at >= ? AND status != 'cancelled' ORDER BY depart_at LIMIT 6`).all(now.slice(0, 10));
     const recent = db.prepare(`SELECT b.reference, b.customer_name, b.status, b.total_cents, b.created_at, t.origin, t.destination, t.depart_at
       FROM bookings b JOIN trips t ON t.id = b.trip_id ORDER BY b.created_at DESC, b.id DESC LIMIT 6`).all();
-    const enquiries = has('enquiries') ? db.prepare(`SELECT id, name, topic, created_at FROM enquiries WHERE status = 'new' ORDER BY created_at DESC LIMIT 6`).all() : [];
+    const enquiries = has('enquiries') ? db.prepare(`SELECT id, reference, name, topic, created_at FROM enquiries WHERE status = 'new' ORDER BY updated_at DESC, id DESC LIMIT 6`).all() : [];
     const docs = has('pet_documents') ? db.prepare(`SELECT d.id, d.doc_type, d.uploaded_at, b.reference, g.name AS pet FROM pet_documents d
       JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.status = 'pending' AND d.superseded_by IS NULL ORDER BY d.uploaded_at LIMIT 6`).all() : [];
     const todo = (href, label, n, note) => html`<tr class="${n ? '' : 'zero'}"><td class="num">${n}</td><td><a href="${href}">${label}</a>${note ? html` <small>${note}</small>` : ''}</td></tr>`;
@@ -101,7 +101,8 @@ function adminConsole({ db, requireAdmin,
       <h1>Dashboard</h1>
       <table class="adm-todo"><tbody>
         ${todo('/admin/documents', 'Pet documents to review', docsPending)}
-        ${todo('/admin/enquiries', 'New enquiries', enqNew)}
+        ${todo('/admin/enquiries', 'Enquiries needing a reply', enqNew)}
+        ${has('email_messages') ? todo('/admin/enquiries?status=unmatched', 'Emails not filed under a booking or enquiry', count(`SELECT COUNT(*) AS n FROM email_messages WHERE direction = 'in' AND enquiry_id IS NULL AND booking_id IS NULL AND dismissed = 0 AND internal = 0`)) : ''}
         ${todo('/admin/refunds?status=to_pay', 'Refunds to pay', rt.to_pay || 0, rt.to_pay ? money(rt.to_pay_cents) : '')}
         ${todo('/admin/bookings?status=overdue', 'Balances overdue', overdue.length)}
         ${todo('/admin/bookings?status=reserved', 'Bookings awaiting payment', unpaid)}
@@ -121,8 +122,8 @@ function adminConsole({ db, requireAdmin,
         <section class="card"><h2>Documents waiting</h2>
           ${list(['Document', 'Booking', 'Pet', 'Uploaded'], docs.map(d => html`<tr><td><a href="/admin/documents/${d.id}">${d.doc_type.replace(/_/g, ' ')}</a></td><td>${d.reference}</td><td>${d.pet || 'all pets'}</td><td>${fmtDate(d.uploaded_at)}</td></tr>`), 'Nothing waiting for review.')}
           <p><a href="/admin/documents">All documents</a></p></section>
-        <section class="card"><h2>New enquiries</h2>
-          ${list(['From', 'Topic', 'Received'], enquiries.map(e => html`<tr><td>${e.name}</td><td>${String(e.topic || '').replace(/_/g, ' ')}</td><td>${fmtDate(e.created_at)}</td></tr>`), 'No new enquiries.')}
+        <section class="card"><h2>Enquiries needing a reply</h2>
+          ${list(['Ref', 'From', 'Topic', 'Received'], enquiries.map(e => html`<tr><td><a href="/admin/enquiries/${e.id}">${e.reference || e.id}</a></td><td>${e.name}</td><td>${String(e.topic || '').replace(/_/g, ' ')}</td><td>${fmtDate(e.created_at)}</td></tr>`), 'Nothing waiting.')}
           <p><a href="/admin/enquiries">All enquiries</a></p></section>
         ${overdue.length ? html`<section class="card"><h2>Overdue balances</h2>
           ${list(['Ref', 'Lead booker', 'Due', 'Balance'], overdue.map(b => html`<tr><td><a href="/admin/bookings/${b.reference}">${b.reference}</a></td><td>${b.customer_name}</td><td>${fmtDateTime(b.balance_due_at)}</td><td class="num">${money(b.total_cents - b.deposit_cents)}</td></tr>`), '')}</section>` : ''}

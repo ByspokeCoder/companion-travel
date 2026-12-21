@@ -9,7 +9,8 @@
   const NO_PROVIDER = 'No payment provider is connected yet, so recording a refund here does not send any money. Pay it back yourself (bank transfer or card terminal), then mark it as refunded.';
   const BOOKING_LABEL = { reserved: 'awaiting payment', deposit_paid: 'deposit paid', paid: 'paid', cancelled: 'cancelled' };
   const REFUND_LABEL = { to_pay: 'To pay', refunded: 'Refunded', withdrawn: 'Withdrawn' };
-  const ENQ_LABEL = { new: 'New', in_progress: 'In progress', closed: 'Closed' };
+  const ENQ_LABEL = { new: 'Needs a reply', in_progress: 'Replied', closed: 'Closed' };
+  const MAILBOX = 'bookings@companiontravel.co.uk';
   const DOC_LABEL = { pending: 'Pending review', approved: 'Approved', rejected: 'Rejected' };
   const badge = (cls, label) => `<span class="badge badge-${cls}">${D().esc(label)}</span>`;
   const bBadge = (b) => badge(b.status, BOOKING_LABEL[b.status]);
@@ -55,13 +56,110 @@
       const items = [].concat.apply([], D().docStatus(bk).lists.map((l) => l.items)).slice(0, n);
       items.forEach((i, k) => bk.docs.push({ id: now + Math.random(), req: i.key, type: i.type, pet: i.pet, file: `${i.type.replace(/_/g, '-')}-${k + 1}.pdf`, status: 'pending', uploaded: ago(5 + k) }));
     });
-    db.enquiries = [
+    db.enquiries = (db.enquiries || []).concat([
       { id: 1, name: 'Maria Lopez', email: 'maria@example.com', topic: 'Booking a seat and pet bay', message: 'Can my two cats share one bay, or do they need a bay each?', status: 'new', created: ago(3), note: '' },
       { id: 2, name: 'Peter Hughes', email: 'peter@example.com', topic: 'Pet documents', message: 'My dog has an EU pet passport issued in Spain. Is that enough to travel into the UK?', status: 'new', created: ago(26), note: '' },
       { id: 3, name: 'Sofia Rossi', email: 'sofia@example.com', topic: 'Group or private hire', message: 'We are a group of 8 with 5 pets travelling in September. Can we book the whole lower deck?', status: 'in_progress', created: ago(80), note: 'Sent group rates' },
-    ];
+    ]);
     db.samples = true;
     D().save();
+  }
+
+  // ---------- Email conversations (enquiries-docs/emails.js on the real server) ----------
+  // Every enquiry has a reference (its booking's CT-… or its own EQ-…). Emails carry it in the
+  // subject, and the server reads the bookings@ Inbox and Sent folders and files each email under it.
+  const REF_RE = /\b(CT|EQ)-([A-HJ-NP-Z2-9]{6})\b/i;
+  const findRef = (t) => { const m = REF_RE.exec(String(t || '')); return m ? `${m[1]}-${m[2]}`.toUpperCase() : null; };
+  function newEqRef() {
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let r;
+    do { r = 'EQ-' + Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => A[x % A.length]).join(''); } while ((D().db.enquiries || []).some((e) => e.ref === r));
+    return r;
+  }
+  const subjectFor = (e) => `${/^CT-/.test(e.ref) ? 'Your booking' : 'Your enquiry'} ${e.ref}: ${e.topic}`;
+  const ack = (e) => `Dear ${e.name},\n\nThank you for getting in touch. Your reference is ${e.ref}. If you reply, please keep it in the subject line so your messages stay together.\n\nWe usually reply within one working day.\n\nCompanion Travel\n${MAILBOX}`;
+  let mailId = 0;
+  const addEmail = (m) => { const db = D().db; db.emails = db.emails || []; m.id = Date.now() + (++mailId); db.emails.push(m); return m; };
+  // Gives older demo data references and a few sample conversations, once.
+  function seedEmails() {
+    const db = D().db, now = Date.now(), ago = (h) => new Date(now - h * 3600e3).toISOString();
+    db.enquiries = db.enquiries || [];
+    db.enquiries.forEach((e) => { if (!e.ref) e.ref = newEqRef(); });
+    if (db.emailsSeeded) return;
+    db.emails = db.emails || [];
+    db.enquiries.filter((e) => e.id === 1 || e.id === 2 || e.id === 3).forEach((e) => {
+      addEmail({ ref: e.ref, dir: 'out', from: MAILBOX, to: e.email, subject: subjectFor(e), body: ack(e), at: e.created, auto: true });
+    });
+    const sofia = db.enquiries.find((e) => e.id === 3);
+    if (sofia) {
+      addEmail({ ref: sofia.ref, dir: 'out', from: MAILBOX, to: sofia.email, subject: `RE: ${subjectFor(sofia)}`, at: ago(60),
+        body: 'Hi Sofia,\n\nYes, a group can book the whole lower deck. For 8 people and 5 pets in September the group rate is attached.\n\nBest wishes,\nAndrew' });
+    }
+    const javier = db.bookings.find((b) => b.sample && b.name === 'Javier Ruiz');
+    if (javier) {
+      const e = { id: 4, ref: javier.ref, booking: javier.ref, name: 'Javier Ruiz', email: javier.email, topic: 'Email about a booking', fromEmail: true,
+        message: 'Hello, can I pay the balance by bank transfer?', status: 'in_progress', created: ago(28), note: '' };
+      db.enquiries.push(e);
+      addEmail({ ref: e.ref, dir: 'in', from: e.email, fromName: e.name, to: MAILBOX, subject: `Balance for ${javier.ref}`, body: e.message, at: ago(28) });
+      addEmail({ ref: e.ref, dir: 'out', from: MAILBOX, to: e.email, subject: `RE: Balance for ${javier.ref}`, at: ago(25),
+        body: 'Hi Javier,\n\nYes, bank transfer is fine. Please put your booking reference as the payment reference.\n\nBest wishes,\nAndrew\n\nOn Sun, Javier Ruiz wrote:\n> Hello, can I pay the balance by bank transfer?' });
+    }
+    addEmail({ ref: null, dir: 'in', from: 'lucy@example.com', fromName: 'Lucy Brown', to: MAILBOX, subject: 'Rabbits?', at: ago(4),
+      body: 'Hi, do you take rabbits on the coach? We are moving from Valencia to Kent in July.' });
+    db.emailsSeeded = true;
+    D().save();
+  }
+  const emailsFor = (ref) => (D().db.emails || []).filter((m) => m.ref === ref).sort((a, b) => a.at.localeCompare(b.at));
+  const unmatched = () => (D().db.emails || []).filter((m) => !m.ref && !m.dismissed && m.dir === 'in');
+  function splitQuoted(text) {
+    const s = String(text || '').trim();
+    const m = /^(On .{5,200}wrote:\s*$|-{2,}\s*Original Message\s*-{2,}|From: .+$|_{8,}|>.*$)/im.exec(s);
+    return !m || m.index === 0 ? { main: s, quoted: '' } : { main: s.slice(0, m.index).trim(), quoted: s.slice(m.index).trim() };
+  }
+  function threadHtml(rows, opening) {
+    const esc = D().esc;
+    const items = rows.map((m) => {
+      const { main, quoted } = splitQuoted(m.body);
+      return `<li class="email email-${m.dir}"><p class="email-head"><strong>${m.dir === 'in' ? 'Customer' : 'Us'}</strong> · ${fmtWhen(m.at)} · ${m.dir === 'in' ? `From ${esc(m.fromName ? `${m.fromName} <${m.from}>` : m.from)}` : `From us to ${esc(m.to)}`}${m.auto ? ' · sent automatically' : ''}</p>
+        <p class="email-subject">${esc(m.subject)}</p><div class="email-body">${esc(main || '(no text)')}</div>
+        ${quoted ? `<details><summary>Earlier messages quoted in this email</summary><div class="email-body hint">${esc(quoted)}</div></details>` : ''}</li>`;
+    });
+    if (opening) items.unshift(`<li class="email email-in"><p class="email-head"><strong>Customer</strong> · ${fmtWhen(opening.created)} · sent with the website enquiry form</p><div class="email-body">${D().esc(opening.message)}</div></li>`);
+    return items.length ? `<ol class="email-thread">${items.join('')}</ol>` : '<p class="hint">No emails yet.</p>';
+  }
+  function replyHtml(ref, to, lastSubject) {
+    const esc = D().esc;
+    let subj = /^re:/i.test(lastSubject || '') ? lastSubject : `Re: ${lastSubject || `Your booking ${ref}`}`;
+    if (!findRef(subj)) subj += ` [${ref}]`;
+    return `<h3>Reply</h3>
+      <form class="email-reply" id="reply" data-ref="${esc(ref)}"><label>To<input name="to" type="email" required value="${esc(to)}"></label>
+        <label>Subject<input name="subject" required value="${esc(subj)}"></label>
+        <label>Message<textarea name="text" rows="6" required></textarea></label>
+        <button class="btn" type="submit">Send from ${MAILBOX}</button></form>
+      <p><a href="mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}">Reply in Outlook</a> <span class="hint">(opens a new email with ${esc(ref)} in the subject. Keep the reference in the subject and the reply is filed here automatically.)</span></p>
+      <p class="adm-note">Demo: nothing is emailed. On the real server, a reply sent here goes from ${MAILBOX} and is copied to its Sent folder, so it shows in Outlook too. Replies you write in Outlook, and the customer's answers, are read from the mailbox every couple of minutes and filed under the reference in the subject.
+        <button type="button" class="dadm-link" id="sim-reply">Pretend the customer replies</button></p>`;
+  }
+  // Wires the reply form and the demo "customer replies" button; after() redraws the page.
+  function wireReply(ref, enquiry, after) {
+    const f = document.getElementById('reply');
+    if (f) f.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const d = new FormData(f); let subject = String(d.get('subject'));
+      if (!findRef(subject)) subject += ` [${ref}]`;
+      addEmail({ ref, dir: 'out', from: MAILBOX, to: d.get('to'), subject, body: d.get('text'), at: new Date().toISOString() });
+      if (enquiry && enquiry.status === 'new') enquiry.status = 'in_progress';
+      D().save(); after(`Sent to ${d.get('to')} (demo: not really emailed).`);
+    });
+    const sim = document.getElementById('sim-reply');
+    if (sim) sim.addEventListener('click', () => {
+      const rows = emailsFor(ref), last = rows[rows.length - 1];
+      const who = enquiry || {}, b = D().db.bookings.find((x) => x.ref === ref) || {};
+      addEmail({ ref, dir: 'in', from: who.email || b.email, fromName: who.name || b.name, to: MAILBOX, at: new Date().toISOString(),
+        subject: last ? (/^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject}`) : `About ${ref}`,
+        body: `Thank you, that's really helpful.\n\nOn ${fmtWhen(last ? last.at : new Date().toISOString())}, Companion Travel wrote:\n> ${String(last ? splitQuoted(last.body).main : '').split('\n').join('\n> ')}` });
+      if (enquiry) enquiry.status = 'new';
+      D().save(); after('A customer reply arrived and was filed by the reference in its subject. The enquiry is back to "Needs a reply".');
+    });
   }
 
   // ---------- Layout ----------
@@ -105,7 +203,8 @@
     shell('', 'Dashboard', `<h1>Dashboard</h1>
       <table class="adm-todo"><tbody>
         ${todo('#/admin/documents', 'Pet documents to review', docsPending.length)}
-        ${todo('#/admin/enquiries', 'New enquiries', enqNew.length)}
+        ${todo('#/admin/enquiries', 'Enquiries needing a reply', enqNew.length)}
+        ${todo('#/admin/enquiries?status=unmatched', 'Emails not filed under a booking or enquiry', unmatched().length)}
         ${todo('#/admin/refunds?status=to_pay', 'Refunds to pay', refundsToPay.length, refundsToPay.length ? m(refundsToPay.reduce((s, r) => s + r.amount, 0)) : '')}
         ${todo('#/admin/bookings?status=overdue', 'Balances overdue', late.length)}
         ${todo('#/admin/bookings?status=reserved', 'Bookings awaiting payment', unpaid.length)}
@@ -126,8 +225,8 @@
         <section class="card"><h2>Documents waiting</h2>
           ${list(['Document', 'Booking', 'Pet', 'Uploaded'], docsPending.slice(0, 6).map(({ d, b }) => `<tr><td><a href="#/admin/booking/${b.ref}">${esc(typeLabel(d.type))}</a></td><td>${b.ref}</td><td>${esc(petName(b, d.pet))}</td><td>${fmtWhen(d.uploaded)}</td></tr>`), 'Nothing waiting for review.')}
           <p><a href="#/admin/documents">All documents</a></p></section>
-        <section class="card"><h2>New enquiries</h2>
-          ${list(['From', 'Topic', 'Received'], enqNew.slice(0, 6).map((e) => `<tr><td>${esc(e.name)}</td><td>${esc(e.topic)}</td><td>${fmtWhen(e.created)}</td></tr>`), 'No new enquiries.')}
+        <section class="card"><h2>Enquiries needing a reply</h2>
+          ${list(['Ref', 'From', 'Topic', 'Received'], enqNew.slice(0, 6).map((e) => `<tr><td><a href="#/admin/enquiry/${e.id}">${esc(e.ref || '')}</a></td><td>${esc(e.name)}</td><td>${esc(e.topic)}</td><td>${fmtWhen(e.created)}</td></tr>`), 'Nothing waiting.')}
           <p><a href="#/admin/enquiries">All enquiries</a></p></section>
       </div>`);
     document.getElementById('dash-find').addEventListener('submit', (e) => { e.preventDefault(); D().go(`/admin/bookings?q=${encodeURIComponent(new FormData(e.target).get('q'))}`); });
@@ -216,7 +315,12 @@
         ${s.left > 0 ? `<form class="inline" id="refund"><label>Amount (€)<input name="amount" type="number" step="0.01" min="0.01" max="${(s.left / 100).toFixed(2)}" value="${(s.cents / 100).toFixed(2)}" required></label>
           <label>Reason<input name="reason" value="${b.status === 'cancelled' ? 'Booking cancelled' : ''}" placeholder="e.g. booking cancelled"></label><button class="btn" type="submit">Record refund</button></form>
           <p class="hint">${s.why}</p>` : ''}
-        <p class="adm-note">${NO_PROVIDER}</p></div>` : ''}`);
+        <p class="adm-note">${NO_PROVIDER}</p></div>` : ''}
+      <div class="card" id="emails"><h2>Emails</h2>
+        ${(() => { const enq = (db.enquiries || []).filter((e) => e.ref === b.ref); return enq.length ? `<p>Enquiries: ${enq.map((e) => `<a href="#/admin/enquiry/${e.id}">${e.ref} from ${D().fmtDate(e.created.slice(0, 10))}</a> (${ENQ_LABEL[e.status]})`).join(', ')}</p>` : ''; })()}
+        ${threadHtml(emailsFor(b.ref))}
+        ${replyHtml(b.ref, b.email, (emailsFor(b.ref).slice(-1)[0] || {}).subject)}</div>`);
+    wireReply(b.ref, (db.enquiries || []).filter((e) => e.ref === b.ref).slice(-1)[0], (msg) => viewBooking(b.ref, msg));
     const save = (msg) => { D().save(); viewBooking(b.ref, msg); };
     const pd = document.getElementById('pay-dep');
     if (pd) pd.addEventListener('click', () => { b.status = 'deposit_paid'; b.depositPaidAt = new Date().toISOString(); b.holdUntil = null; save('Deposit marked as paid.'); });
@@ -348,21 +452,68 @@
   }
 
   // ---------- Enquiries ----------
-  function viewEnquiries(q) {
-    const status = ['new', 'in_progress', 'closed', 'all'].includes(q.status) ? q.status : 'new';
-    const list = (D().db.enquiries || []).filter((e) => status === 'all' || e.status === status);
-    const esc = D().esc;
-    shell('enquiries', 'Enquiries', `<h1>Enquiries</h1>
-      <nav class="dadm-tabs">${['new', 'in_progress', 'closed', 'all'].map((s) => `<a href="#/admin/enquiries?status=${s}"${s === status ? ' aria-current="page"' : ''}>${ENQ_LABEL[s] || 'All'}</a>`).join('')}</nav>
-      ${list.length ? list.map((e) => `<article class="card"><h3>${esc(e.name)} · ${esc(e.topic)} ${badge(e.status === 'new' ? 'new' : e.status === 'closed' ? 'closed' : 'pending', ENQ_LABEL[e.status])}</h3>
-        <p class="hint">${fmtWhen(e.created)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a></p><p>${esc(e.message)}</p>
-        <form class="inline" data-enq="${e.id}"><label>Status<select name="status">${Object.entries(ENQ_LABEL).map(([k, l]) => `<option value="${k}"${k === e.status ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-          <label style="flex:1">Private note<input name="note" value="${esc(e.note)}" maxlength="1000"></label><button class="btn" type="submit">Save</button></form></article>`).join('') : '<div class="card"><p>Nothing here.</p></div>'}`);
-    on('form[data-enq]', 'submit', (ev) => {
+  function viewEnquiries(q, notice) {
+    const status = ['new', 'in_progress', 'closed', 'all', 'unmatched'].includes(q.status) ? q.status : 'new';
+    const esc = D().esc, db = D().db;
+    const tabs = `<nav class="dadm-tabs">${['new', 'in_progress', 'closed', 'all'].map((s) => `<a href="#/admin/enquiries?status=${s}"${s === status ? ' aria-current="page"' : ''}>${ENQ_LABEL[s] || 'All'}</a>`).join('')}<a href="#/admin/enquiries?status=unmatched"${status === 'unmatched' ? ' aria-current="page"' : ''}>Unmatched emails (${unmatched().length})</a></nav>`;
+    const mailboxLine = `<p class="hint">Mailbox ${MAILBOX} · on the real server it's checked every couple of minutes. Each email is filed under the CT-… or EQ-… reference in its subject.</p>`;
+    let body;
+    if (status === 'unmatched') {
+      const rows = unmatched();
+      body = `<p class="hint">Emails to bookings@ with no booking or enquiry reference in the subject. File one under a reference, start a new enquiry from it, or dismiss it if it isn't from a customer.</p>
+        ${rows.length ? `<div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Received</th><th>From</th><th>Subject and message</th><th></th></tr></thead><tbody>${rows.map((m) => `<tr>
+          <td data-label="Received">${fmtWhen(m.at)}</td><td data-label="From">${esc(m.fromName || '')}<br><small>${esc(m.from)}</small></td>
+          <td data-label="Message"><strong>${esc(m.subject)}</strong><br><small>${esc(String(m.body).slice(0, 300))}</small></td>
+          <td data-label=""><form class="inline" data-file="${m.id}"><input name="ref" required maxlength="12" placeholder="CT-ABC123" aria-label="Reference"><button class="btn btn-small" type="submit">File</button></form>
+            <button class="btn btn-small btn-light" data-new="${m.id}">New enquiry</button> <button class="dadm-link" data-dismiss="${m.id}">Dismiss</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="card"><p>Nothing here.</p></div>'}`;
+    } else {
+      const list = (db.enquiries || []).filter((e) => status === 'all' || e.status === status).sort((a, b) => b.created.localeCompare(a.created));
+      body = list.length ? `<div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Reference</th><th>From</th><th>About</th><th>Received</th><th>Last email</th><th>Status</th></tr></thead><tbody>${list.map((e) => {
+        const ems = emailsFor(e.ref), last = ems[ems.length - 1];
+        return `<tr><td data-label="Reference"><a href="#/admin/enquiry/${e.id}"><strong>${esc(e.ref)}</strong></a></td><td data-label="From">${esc(e.name)}<br><small>${esc(e.email)}</small></td>
+          <td data-label="About">${esc(e.topic)}</td><td data-label="Received">${fmtWhen(e.created)}</td>
+          <td data-label="Last email">${last ? `${last.dir === 'in' ? 'Customer' : 'Us'}, ${fmtWhen(last.at)} <small>(${ems.length})</small>` : '-'}</td><td data-label="Status">${esc(ENQ_LABEL[e.status])}</td></tr>`;
+      }).join('')}</tbody></table></div>` : '<div class="card"><p>Nothing here.</p></div>';
+    }
+    shell('enquiries', 'Enquiries', `<h1>Enquiries</h1>${notice ? `<div class="alert alert-ok" role="status">${esc(notice)}</div>` : ''}${tabs}${mailboxLine}${body}`);
+    const find = (id) => db.emails.find((m) => String(m.id) === String(id));
+    on('form[data-file]', 'submit', (ev) => {
       ev.preventDefault();
-      const f = ev.currentTarget, e = D().db.enquiries.find((x) => String(x.id) === f.dataset.enq), d = new FormData(f);
-      e.status = d.get('status'); e.note = d.get('note'); D().save(); viewEnquiries(q);
+      const m = find(ev.currentTarget.dataset.file), ref = findRef(new FormData(ev.currentTarget).get('ref'));
+      const known = ref && ((db.enquiries || []).some((e) => e.ref === ref) || db.bookings.some((b) => b.ref === ref));
+      if (!known) return viewEnquiries(q, `No booking or enquiry ${ref || ''} found.`);
+      m.ref = ref; const e = (db.enquiries || []).filter((x) => x.ref === ref).slice(-1)[0]; if (e) e.status = 'new';
+      D().save(); viewEnquiries(q, `Filed under ${ref}.`);
     });
+    on('[data-new]', 'click', (ev) => {
+      const m = find(ev.currentTarget.dataset.new);
+      const e = { id: Date.now(), ref: newEqRef(), name: m.fromName || m.from, email: m.from, topic: 'Email', fromEmail: true, message: m.body, status: 'new', created: m.at, note: '' };
+      db.enquiries.push(e); m.ref = e.ref; D().save();
+      D().go(`/admin/enquiry/${e.id}`);
+    });
+    on('[data-dismiss]', 'click', (ev) => { find(ev.currentTarget.dataset.dismiss).dismissed = true; D().save(); viewEnquiries(q, 'Dismissed.'); });
+  }
+
+  function viewEnquiry(id, notice) {
+    const db = D().db, esc = D().esc, e = (db.enquiries || []).find((x) => String(x.id) === String(id));
+    if (!e) return shell('enquiries', 'Not found', '<h1>Enquiry not found</h1><p><a href="#/admin/enquiries">← Enquiries</a></p>');
+    const b = db.bookings.find((x) => x.ref === e.ref);
+    const rows = emailsFor(e.ref);
+    shell('enquiries', `Enquiry ${e.ref}`, `<p><a href="#/admin/enquiries?status=${e.status}">← Enquiries</a></p>
+      <h1>${esc(e.ref)} · ${esc(e.name)}</h1>${notice ? `<div class="alert alert-ok" role="status">${esc(notice)}</div>` : ''}
+      <div class="card"><table class="kv"><tbody>
+        <tr><th>Status</th><td>${esc(ENQ_LABEL[e.status])}</td></tr><tr><th>About</th><td>${esc(e.topic)}</td></tr>
+        <tr><th>Customer</th><td>${esc(e.name)} · <a href="mailto:${esc(e.email)}">${esc(e.email)}</a></td></tr>
+        ${b ? `<tr><th>Booking</th><td><a href="#/admin/booking/${b.ref}">${b.ref}</a> · ${esc(b.name)}</td></tr>` : ''}
+        <tr><th>Received</th><td>${fmtWhen(e.created)}</td></tr></tbody></table>
+      <form class="inline" id="enq-status"><label>Status<select name="status">${Object.entries(ENQ_LABEL).map(([k, l]) => `<option value="${k}"${k === e.status ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label style="flex:1">Private note<input name="note" value="${esc(e.note)}" maxlength="1000"></label><button class="btn" type="submit">Save</button></form></div>
+      <div class="card"><h2>Emails</h2>${threadHtml(rows, e.fromEmail ? null : e)}${replyHtml(e.ref, e.email, (rows.slice(-1)[0] || {}).subject || subjectFor(e))}</div>`);
+    document.getElementById('enq-status').addEventListener('submit', (ev) => {
+      ev.preventDefault(); const d = new FormData(ev.target);
+      e.status = d.get('status'); e.note = d.get('note'); D().save(); viewEnquiry(id, 'Saved.');
+    });
+    wireReply(e.ref, e, (msg) => viewEnquiry(id, msg));
   }
 
   // ---------- Refunds ----------
@@ -398,8 +549,10 @@
         .concat([].concat.apply([], pass.map(({ b, p }) => p.pets.map((d) => [b.ref, D().tripBy(b.trip).date, d.name, d.species || 'pet', d.breed, d.size, d.kennel, d.kennelSize, p.name, b.status === 'cancelled' ? 'no' : 'yes'])))) },
       { name: 'Accounts', rows: [['Name', 'Email', 'Phone', 'Bookings']]
         .concat((db.accounts || []).map((a) => [a.name, a.email, a.phone, bk.filter((b) => String(b.email).toLowerCase() === String(a.email).toLowerCase()).length])) },
-      { name: 'Enquiries', rows: [['Received', 'Status', 'Name', 'Email', 'Topic', 'Message', 'Staff note']]
-        .concat((db.enquiries || []).map((e) => [e.created, ENQ_LABEL[e.status] || e.status, e.name, e.email, e.topic, e.message, e.note])) },
+      { name: 'Enquiries', rows: [['Reference', 'Received', 'Status', 'Name', 'Email', 'Topic', 'Message', 'Staff note']]
+        .concat((db.enquiries || []).map((e) => [e.ref, e.created, ENQ_LABEL[e.status] || e.status, e.name, e.email, e.topic, e.message, e.note])) },
+      { name: 'Emails', rows: [['Reference', 'Date', 'Direction', 'From', 'To', 'Subject', 'Message']]
+        .concat((db.emails || []).filter((m) => !m.dismissed).map((m) => [m.ref || '(not filed)', m.at, m.dir === 'in' ? 'From customer' : 'From us', m.from, m.to, m.subject, m.body])) },
       { name: 'Documents', rows: [['Booking', 'Pet', 'Document', 'File', 'Uploaded', 'Status', 'Note']]
         .concat(allDocs().map(({ d, b }) => [b.ref, petName(b, d.pet), typeLabel(d.type), d.file, d.uploaded, d.replacedBy ? 'Replaced' : DOC_LABEL[d.status] || d.status, d.note])) },
       { name: 'Refunds', rows: [['Booking', 'Customer', 'Amount (EUR)', 'Reason', 'Status', 'Recorded', 'How paid']]
@@ -467,11 +620,13 @@
 
   window.CTDemoAdmin = function (parts, q) {
     seed();
+    seedEmails();
     switch (parts[0]) {
       case 'bookings': return viewBookings(q);
       case 'booking': return viewBooking(parts[1]);
       case 'documents': return viewDocuments(q);
       case 'enquiries': return viewEnquiries(q);
+      case 'enquiry': return viewEnquiry(parts[1]);
       case 'refunds': return viewRefunds(q);
       case 'data': return viewData(q);
       case 'schedule': return viewScheduleFallback();

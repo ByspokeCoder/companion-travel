@@ -29,6 +29,7 @@ npm test
 ```
 Booking details, settings and assumptions: `docs/booking.md`.
 Putting it live (Render): `docs/hosting.md`.
+Enquiry emails filed by booking or enquiry reference (bookings@ mailbox over IMAP/SMTP): `docs/email.md`.
 
 ## Placeholders
 Some details on the site (fares, contact details, some coach features and FAQ answers) were written as placeholders. They are not highlighted on the site; `docs/placeholders.md` lists them so they can be confirmed or replaced.

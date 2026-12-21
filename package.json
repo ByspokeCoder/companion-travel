@@ -4,7 +4,9 @@
   "private": true,
   "description": "Companion Travel website and booking backend",
   "main": "server.js",
-  "engines": { "node": ">=22.5" },
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "start": "node --no-warnings=ExperimentalWarning server.js",
     "dev": "node --no-warnings=ExperimentalWarning --watch server.js",
@@ -12,7 +14,10 @@
   },
   "dependencies": {
     "express": "^5.1.0",
+    "imapflow": "^2.15.1",
+    "mailparser": "^3.15.7",
     "multer": "^2.0.2",
+    "nodemailer": "^10.6.10",
     "pdfkit": "^0.17.1",
     "qrcode": "^1.5.4"
   }

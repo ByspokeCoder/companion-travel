@@ -35,3 +35,8 @@ services:
         generateValue: true  # encrypts uploaded pet documents: copy it from Render into a password manager
       - key: ADMIN_PASSWORD
         sync: false        # Render asks you to type this when you create the service
+      # Enquiry emails (docs/email.md): the bookings@ mailbox on Namecheap Private Email
+      - key: MAIL_USER
+        value: bookings@companiontravel.co.uk
+      - key: MAIL_PASSWORD
+        sync: false        # Render asks you to type the mailbox password

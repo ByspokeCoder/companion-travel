@@ -8,7 +8,7 @@ const express = require('express');
 const createRouter = require('../enquiries-docs');
 
 // Stub of the booking module's tables, matching its agreed schema.
-function setup({ travelDirection, currentBookings } = {}) {
+function setup({ travelDirection, currentBookings, mailbox = null } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT UNIQUE, trip_id INTEGER, customer_name TEXT, customer_email TEXT,
       customer_phone TEXT, status TEXT, payment_mode TEXT, total_pence INTEGER, created_at TEXT, hold_expires_at TEXT, paid_at TEXT);
@@ -18,7 +18,7 @@ function setup({ travelDirection, currentBookings } = {}) {
   const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
   const events = [];
   const app = express();
-  app.use(createRouter({ db, uploadDir, secret: 'test-secret', adminPassword: 'pw', travelDirection, currentBookings, notify: (e, d) => events.push([e, d]) }));
+  app.use(createRouter({ db, uploadDir, secret: 'test-secret', adminPassword: 'pw', travelDirection, currentBookings, mailbox, notify: (e, d) => events.push([e, d]) }));
   return new Promise((resolve) => { const server = app.listen(0, () => resolve({ db, uploadDir, events, server, base: `http://127.0.0.1:${server.address().port}` })); });
 }
 
@@ -562,5 +562,92 @@ test('admin can replace a customer file and change a decision', async () => {
     const fd3 = new FormData(); fd3.append('file', new Blob([PDF]), 'x.pdf');
     assert.equal((await fetch(`${base}/admin/documents/${repl.id}/replace`, { method: 'POST', redirect: 'manual', headers: { cookie: cust }, body: fd3 })).status, 303);
     assert.equal(db.prepare('SELECT count(*) n FROM pet_documents').get().n, 2);
+  } finally { server.close(); }
+});
+
+// A stand-in for the bookings@ IMAP/SMTP mailbox (mailbox.js).
+function fakeMailbox() {
+  const box = { address: 'bookings@companiontravel.co.uk', sent: [], folders: { inbox: [], sent: [] }, n: 0 };
+  box.send = async (m) => { const messageId = `<out-${++box.n}@test>`; box.sent.push({ ...m, messageId }); return { messageId }; };
+  box.fetchFolder = async (folder, { lastUid }) => {
+    const list = box.folders[folder].filter((m) => m.uid > lastUid);
+    return { uidValidity: '1', lastUid: Math.max(lastUid, ...list.map((m) => m.uid)), messages: list };
+  };
+  let clock = Date.now();
+  box.deliver = (folder, m) => box.folders[folder].push({ uid: box.folders[folder].length + 1, date: new Date(clock += 60e3).toISOString(), cc: '', inReplyTo: null, ...m });
+  return box;
+}
+
+test('emails: enquiry reference in the subject files the conversation, Outlook replies included', async () => {
+  const mailbox = fakeMailbox();
+  const { base, db, server } = await setup({ mailbox });
+  try {
+    // A wrong booking reference for this email is refused; the right one links the enquiry to the booking.
+    let r = await post(`${base}/enquire`, { name: 'Jo', email: 'jo@example.com', topic: 'booking', message: 'Can Biscuit sit with me?', booking_ref: 'CT-ZZZ999' });
+    assert.equal(r.status, 400);
+    r = await post(`${base}/enquire`, { name: 'Jo', email: 'jo@example.com', topic: 'booking', message: 'Can Biscuit sit with me?', booking_ref: 'ct-abc123' });
+    assert.equal(r.status, 303); assert.match(r.headers.get('location'), /ref=CT-ABC123/);
+    r = await post(`${base}/enquire`, { name: 'Ann', email: 'ann@example.com', topic: 'coaching', message: 'Do you coach nervous cats?' });
+    const ann = db.prepare("SELECT * FROM enquiries WHERE email = 'ann@example.com'").get();
+    assert.match(ann.reference, /^EQ-[A-Z2-9]{6}$/);
+    await new Promise((ok) => setTimeout(ok, 20));
+    // Each enquiry: an acknowledgement to the customer and an alert to bookings@, both with the reference.
+    assert.equal(mailbox.sent.length, 4);
+    const ack = mailbox.sent.find((m) => m.to === 'ann@example.com');
+    assert.ok(ack.subject.includes(ann.reference)); assert.match(ack.text, new RegExp(ann.reference));
+    const alert = mailbox.sent.find((m) => m.to === mailbox.address && m.replyTo === 'ann@example.com');
+    assert.ok(alert);
+
+    const emails = require('../enquiries-docs/emails');
+    assert.equal(emails.findReference('Re: Your enquiry eq-' + ann.reference.slice(3).toLowerCase()), ann.reference);
+
+    // Andrew replies in Outlook (Sent folder), the customer answers (Inbox), plus a stray email and our own alert coming back.
+    mailbox.deliver('sent', { messageId: '<o1@outlook>', from: { address: mailbox.address, name: 'Andrew' }, to: 'ann@example.com', subject: `RE: ${ack.subject}`, text: 'Yes we do!' });
+    mailbox.deliver('inbox', { messageId: '<c1@mail>', from: { address: 'ann@example.com', name: 'Ann' }, to: mailbox.address, subject: `Re: ${ack.subject}`, text: 'Great, thanks.\n\nOn Mon, Andrew wrote:\n> Yes we do!' });
+    mailbox.deliver('inbox', { messageId: alert.messageId, from: { address: mailbox.address }, to: mailbox.address, subject: alert.subject, text: alert.text });
+    mailbox.deliver('inbox', { messageId: '<x1@mail>', from: { address: 'someone@example.com', name: 'Someone' }, to: mailbox.address, subject: 'Hello', text: 'Do you go to Lyon?' });
+    // A customer writes about their booking with the reference: filed on the existing booking enquiry.
+    mailbox.deliver('inbox', { messageId: '<c2@mail>', from: { address: 'sam@example.com', name: 'Sam' }, to: mailbox.address, subject: 'Question about CT-ZZZ999', text: 'Is Rex ok on the top deck?' });
+
+    const admin = cookieOf(await post(`${base}/admin/login`, { password: 'pw', next: '/admin/enquiries' }));
+    r = await post(`${base}/admin/emails/check`, { back: '/admin/enquiries' }, admin);
+    assert.match(decodeURIComponent(r.headers.get('location')), /4 new emails filed/);
+    const rows = db.prepare('SELECT * FROM email_messages WHERE enquiry_id = ? AND internal = 0 ORDER BY sent_at, id').all(ann.id);
+    assert.deepEqual(rows.map((m) => m.direction), ['out', 'out', 'in']); // acknowledgement, Outlook reply, customer reply
+    assert.equal(db.prepare('SELECT status FROM enquiries WHERE id = ?').get(ann.id).status, 'new'); // the customer replied last
+    const sam = db.prepare("SELECT * FROM enquiries WHERE reference = 'CT-ZZZ999'").get();
+    assert.equal(sam.booking_id, 2); assert.equal(sam.topic, 'email');
+    // Checking again files nothing twice.
+    r = await post(`${base}/admin/emails/check`, { back: '/admin/enquiries' }, admin);
+    assert.match(decodeURIComponent(r.headers.get('location')), /0 new emails/);
+
+    const page = await (await fetch(`${base}/admin/enquiries/${ann.id}`, { headers: { cookie: admin } })).text();
+    assert.match(page, /Yes we do!/); assert.match(page, /Great, thanks\./); assert.match(page, /Earlier messages quoted/);
+    assert.match(page, new RegExp(`mailto:ann%40example.com\\?subject=[^"]*${ann.reference}`));
+
+    // Reply from the console: sent from bookings@, threaded, filed, status Replied.
+    r = await post(`${base}/admin/emails/send`, { ref: ann.reference, to: 'ann@example.com', subject: 'Re: hello', text: 'See you in June.', back: `/admin/enquiries/${ann.id}` }, admin);
+    const last = mailbox.sent[mailbox.sent.length - 1];
+    assert.ok(last.subject.includes(ann.reference)); assert.equal(last.inReplyTo, '<c1@mail>');
+    assert.equal(db.prepare('SELECT status FROM enquiries WHERE id = ?').get(ann.id).status, 'in_progress');
+
+    // The stray email waits in Unmatched until staff file it.
+    const stray = db.prepare("SELECT id FROM email_messages WHERE message_id = '<x1@mail>'").get();
+    assert.match(await (await fetch(`${base}/admin/enquiries?status=unmatched`, { headers: { cookie: admin } })).text(), /Do you go to Lyon/);
+    r = await post(`${base}/admin/emails/${stray.id}/enquiry`, {}, admin);
+    assert.match(r.headers.get('location'), /^\/admin\/enquiries\/\d+/);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM enquiries WHERE email = 'someone@example.com'").get().n, 1);
+  } finally { server.close(); }
+});
+
+test('emails: without a mailbox nothing is sent, and staff are told to reply in Outlook', async () => {
+  const { base, db, server } = await setup();
+  try {
+    await post(`${base}/enquire`, { name: 'Ann', email: 'ann@example.com', topic: 'coaching', message: 'Do you coach nervous cats?' });
+    const e = db.prepare('SELECT * FROM enquiries').get();
+    const admin = cookieOf(await post(`${base}/admin/login`, { password: 'pw', next: '/admin/enquiries' }));
+    const html = await (await fetch(`${base}/admin/enquiries/${e.id}`, { headers: { cookie: admin } })).text();
+    assert.match(html, /isn't connected yet/); assert.match(html, /Reply in Outlook/); assert.doesNotMatch(html, /action="\/admin\/emails\/send"/);
+    assert.match(html, /Do you coach nervous cats/);
   } finally { server.close(); }
 });

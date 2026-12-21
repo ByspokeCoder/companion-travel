@@ -65,7 +65,7 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
   app.use(account.router);
   app.use(require('./routes/booking')({ db, baseUrl, account }));
   app.use(require('./routes/adminConsole')({ db, requireAdmin, ...(opts.enquiriesDocs && opts.enquiriesDocs.uploadDir ? { uploadDir: opts.enquiriesDocs.uploadDir } : {}), ...(opts.backupDir ? { backupDir: opts.backupDir } : {}) }));
-  app.use(require('./routes/admin')({ db, requireAdmin, baseUrl }));
+  app.use(require('./routes/admin')({ db, requireAdmin, baseUrl, emailsPanel: (b) => enquiriesDocs?.emails?.bookingPanel(b) }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use((req, res) => res.status(404).sendFile(path.join(__dirname, 'public', '404.html'), (err) => err && res.send('Page not found')));

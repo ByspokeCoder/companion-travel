@@ -72,6 +72,37 @@ function migrate(db) {
     uploaded_by: "TEXT NOT NULL DEFAULT 'customer'", // 'customer' or 'admin' (staff replaced the file)
   };
   for (const [c, type] of Object.entries(indexCols)) if (!docCols.includes(c)) db.exec(`ALTER TABLE pet_documents ADD COLUMN ${c} ${type}`);
+  // Email conversations (Andrew, 2026-12-21): every enquiry has a reference (EQ-XXXXXX, or the
+  // customer's booking reference CT-XXXXXX), which goes in each email's subject so emails read
+  // from the bookings@ mailbox (emails.js) can be filed against the enquiry and the booking.
+  const enqCols = db.prepare(`SELECT name FROM pragma_table_info('enquiries')`).all().map((c) => c.name);
+  if (!enqCols.includes('reference')) db.exec('ALTER TABLE enquiries ADD COLUMN reference TEXT');
+  if (!enqCols.includes('booking_id')) db.exec('ALTER TABLE enquiries ADD COLUMN booking_id INTEGER');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_enquiries_ref ON enquiries(reference);
+    CREATE TABLE IF NOT EXISTS email_messages (
+      id INTEGER PRIMARY KEY,
+      message_id TEXT UNIQUE,              -- the email's Message-ID header, so nothing is filed twice
+      direction TEXT NOT NULL CHECK (direction IN ('in','out')),
+      reference TEXT,                      -- CT-XXXXXX or EQ-XXXXXX found in the subject (or body)
+      enquiry_id INTEGER,
+      booking_id INTEGER,
+      from_addr TEXT, from_name TEXT, to_addr TEXT, cc_addr TEXT,
+      subject TEXT, body TEXT,
+      in_reply_to TEXT,
+      sent_at TEXT NOT NULL,
+      source TEXT NOT NULL,                -- 'mailbox' (read from Inbox/Sent), 'console' (sent from the console), 'system', 'webhook'
+      internal INTEGER NOT NULL DEFAULT 0, -- staff alert copies: kept for de-duplication, not shown in the conversation
+      dismissed INTEGER NOT NULL DEFAULT 0,-- unmatched emails staff chose to ignore
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_ref ON email_messages(reference);
+    CREATE INDEX IF NOT EXISTS idx_email_enq ON email_messages(enquiry_id);
+    CREATE INDEX IF NOT EXISTS idx_email_booking ON email_messages(booking_id);
+    -- Where the mailbox reader got to in each folder (IMAP UIDs).
+    CREATE TABLE IF NOT EXISTS email_sync (folder TEXT PRIMARY KEY, uid_validity TEXT, last_uid INTEGER NOT NULL DEFAULT 0,
+      checked_at TEXT, error TEXT);`);
+
   db.exec(`CREATE INDEX IF NOT EXISTS idx_pet_docs_travel ON pet_documents(travel_date);
     CREATE INDEX IF NOT EXISTS idx_pet_docs_pet ON pet_documents(booking_dog_id);`);
 }
