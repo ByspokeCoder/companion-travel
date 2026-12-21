@@ -285,7 +285,7 @@ module.exports = function createEnquiriesDocsRouter({
     const rows = docs.map((d) => `<tr>
         <td data-label="File" class="file"><a href="/documents/file/${d.id}" target="_blank" rel="noopener">${esc(d.original_name)}</a></td>
         <td data-label="Type">${esc(docLabel(d))}</td><td data-label="Pet">${esc(dogName(d.booking_dog_id))}</td>
-        <td data-label="Status">${statusBadge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
+        <td data-label="Status">${d.superseded_by ? '<span class="badge replaced">Replaced</span>' : statusBadge(d.status)}${d.review_note ? `<div class="note">${esc(d.review_note)}</div>` : ''}</td></tr>`).join('');
     return `<section class="ed-docs" id="ed-docs">
       <h2>Pet documents</h2>
       ${intro}
@@ -370,6 +370,16 @@ module.exports = function createEnquiriesDocsRouter({
     const original = path.basename(file.originalname || 'document').replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'document';
     const r = q.insertDoc.run(booking.id, dogId, docType, original, stored, mime, file.size, sha, expires || null, trim(b.customer_note, 500) || null, requirementKey);
     const id = Number(r.lastInsertRowid);
+    // Uploaded on a checklist row: this file replaces earlier ones on the same row for the same pet
+    // (kept for the record, marked replaced, out of the review queue). Extra files (vet letters) just add up.
+    if (requirementKey) {
+      const older = db.prepare(`SELECT id FROM pet_documents WHERE booking_id = ? AND booking_dog_id IS ? AND requirement_key = ? AND id <> ? AND superseded_by IS NULL`)
+        .all(booking.id, dogId, requirementKey, id);
+      for (const o of older) {
+        db.prepare('UPDATE pet_documents SET superseded_by = ? WHERE id = ?').run(id, o.id);
+        q.event.run(o.id, `customer:${booking.customer_email}`, 'replaced', `by document ${id}`);
+      }
+    }
     refreshIndex(booking.id);
     q.event.run(id, `customer:${booking.customer_email}`, 'uploaded', null);
     notify('document.uploaded', { id, booking: booking.reference, type: docType });
@@ -441,7 +451,7 @@ module.exports = function createEnquiriesDocsRouter({
     const like = `%${find.toLowerCase()}%`;
     const rows = db.prepare(`SELECT d.*, b.reference, coalesce(d.customer_name, b.customer_name) AS customer_name, g.name AS dog_name FROM pet_documents d
       JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id
-      WHERE (? = 'all' OR d.status = ?) AND (? = '' OR d.travel_date = ?) AND (? = '' OR d.doc_type = ?)
+      WHERE (? = 'all' OR (d.status = ? AND d.superseded_by IS NULL)) AND (? = '' OR d.travel_date = ?) AND (? = '' OR d.doc_type = ?)
         AND (? = '' OR lower(b.reference) LIKE ? OR lower(coalesce(d.customer_name, '')) LIKE ? OR lower(coalesce(d.customer_email, '')) LIKE ? OR lower(coalesce(d.pet_name, '')) LIKE ?)
       ORDER BY d.travel_date IS NULL, d.travel_date, b.reference, d.pet_name IS NULL, d.pet_name, d.uploaded_at, d.id LIMIT 500`)
       .all(status, status, day, day, type, type, find, like, like, like, like);
@@ -456,7 +466,7 @@ module.exports = function createEnquiriesDocsRouter({
       return `${head}<tr><td data-label="Booking"><a href="/admin/documents?${esc(new URLSearchParams({ status: 'all', q: d.reference }))}">${esc(d.reference)}</a>${d.from_stop ? `<br><small>${esc(d.from_stop)} to ${esc(d.to_stop)}</small>` : ''}</td>
         <td data-label="Customer">${esc(d.customer_name)}</td><td data-label="Pet">${esc(d.pet_name || d.dog_name || 'All pets')}</td>
         <td data-label="Document" class="primary"><a href="/admin/documents/${d.id}">${esc(docLabel(d))}</a></td>
-        <td data-label="Status">${badge(d.status)}</td>
+        <td data-label="Status">${d.superseded_by ? '<span class="badge replaced">Replaced</span>' : badge(d.status)}</td>
         <td data-label="Expires" class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '-')}</td>
         <td data-label="Uploaded">${esc(String(d.uploaded_at).slice(0, 16))}</td></tr>`;
     }).join('');
@@ -487,7 +497,8 @@ module.exports = function createEnquiriesDocsRouter({
     const expired = d.expires_on && d.expires_on < today();
     res.set('Cache-Control', 'no-store').send(page('Review document', `
       <p><a href="/admin/documents">&larr; All pending</a></p>
-      <h1>${esc(docLabel(d))} ${badge(d.status)}</h1>
+      <h1>${esc(docLabel(d))} ${d.superseded_by ? '<span class="badge replaced">Replaced</span>' : badge(d.status)}</h1>
+      ${d.superseded_by ? `<p class="notice">The customer has uploaded a newer file for this, so this one no longer counts. <a href="/admin/documents/${d.superseded_by}">Open the newer file</a></p>` : ''}
       <dl class="meta">
         <dt>Booking</dt><dd>${esc(d.reference)} · ${esc(d.customer_name)} · <a href="mailto:${esc(d.customer_email)}">${esc(d.customer_email)}</a></dd>
         <dt>Pet</dt><dd>${esc(d.dog_name || 'All pets on booking')}</dd>
@@ -498,11 +509,11 @@ module.exports = function createEnquiriesDocsRouter({
         <dt>SHA-256</dt><dd class="mono">${esc(d.sha256)}</dd>
       </dl>
       ${preview}
-      <form method="post" action="/admin/documents/${d.id}/review" class="card">
+      ${d.superseded_by ? '' : `<form method="post" action="/admin/documents/${d.id}/review" class="card">
         <label>Note to customer (required when rejecting)<textarea name="review_note" maxlength="1000" rows="3">${esc(d.review_note)}</textarea></label>
         <div class="buttons"><button name="decision" value="approved">Approve</button>
         <button name="decision" value="rejected" class="danger">Reject</button></div>
-      </form>
+      </form>`}
       <h2>History</h2><ul class="events">${q.events.all(d.id).map((e) => `<li>${esc(e.at)} · ${esc(e.actor)} · ${esc(e.action)}${e.note ? `: ${esc(e.note)}` : ''}</li>`).join('')}</ul>`, { admin: true }));
   });
 
@@ -519,6 +530,7 @@ module.exports = function createEnquiriesDocsRouter({
     const decision = req.body?.decision;
     const note = trim(req.body?.review_note, 1000);
     if (!['approved', 'rejected'].includes(decision)) return res.status(400).send('Choose approve or reject.');
+    if (d.superseded_by) return res.status(409).send(page('Replaced', `${errors(['The customer has uploaded a newer file for this, so review that one instead.'])}<p><a href="/admin/documents/${d.superseded_by}">Open the newer file</a></p>`, { admin: true }));
     if (decision === 'rejected' && !note) return res.status(400).send(page('Note needed', `${errors(['Please add a note telling the customer why the document was rejected.'])}<p><a href="/admin/documents/${d.id}">Back</a></p>`, { admin: true }));
     q.review.run(decision, note || null, d.id);
     q.event.run(d.id, 'admin', decision, note || null);

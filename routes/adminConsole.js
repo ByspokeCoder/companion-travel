@@ -76,7 +76,7 @@ function adminConsole({ db, requireAdmin,
     if (req.query.q || req.query.trip || req.query.status) return res.redirect(302, `/admin/bookings?${new URLSearchParams(req.query)}`);
     B.releaseExpiredHolds(db);
     const now = new Date().toISOString();
-    const docsPending = has('pet_documents') ? count(`SELECT COUNT(*) AS n FROM pet_documents WHERE status = 'pending'`) : 0;
+    const docsPending = has('pet_documents') ? count(`SELECT COUNT(*) AS n FROM pet_documents WHERE status = 'pending' AND superseded_by IS NULL`) : 0;
     const enqNew = has('enquiries') ? count(`SELECT COUNT(*) AS n FROM enquiries WHERE status = 'new'`) : 0;
     const overdue = db.prepare(`SELECT b.reference, b.customer_name, b.total_cents, b.deposit_cents, b.balance_due_at FROM bookings b
       WHERE b.status = 'deposit_paid' AND b.balance_due_at < ? ORDER BY b.balance_due_at`).all(now);
@@ -91,7 +91,7 @@ function adminConsole({ db, requireAdmin,
       FROM bookings b JOIN trips t ON t.id = b.trip_id ORDER BY b.created_at DESC, b.id DESC LIMIT 6`).all();
     const enquiries = has('enquiries') ? db.prepare(`SELECT id, name, topic, created_at FROM enquiries WHERE status = 'new' ORDER BY created_at DESC LIMIT 6`).all() : [];
     const docs = has('pet_documents') ? db.prepare(`SELECT d.id, d.doc_type, d.uploaded_at, b.reference, g.name AS pet FROM pet_documents d
-      JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.status = 'pending' ORDER BY d.uploaded_at LIMIT 6`).all() : [];
+      JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.status = 'pending' AND d.superseded_by IS NULL ORDER BY d.uploaded_at LIMIT 6`).all() : [];
     const todo = (href, label, n, note) => html`<tr class="${n ? '' : 'zero'}"><td class="num">${n}</td><td><a href="${href}">${label}</a>${note ? html` <small>${note}</small>` : ''}</td></tr>`;
     const list = (head, rows, empty) => rows.length
       ? html`<div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr>${head.map(h => html`<th>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`

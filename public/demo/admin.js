@@ -85,7 +85,7 @@
   // ---------- Dashboard ----------
   function viewDashboard() {
     const db = D().db, bk = db.bookings;
-    const docsPending = allDocs().filter((x) => x.d.status === 'pending');
+    const docsPending = allDocs().filter((x) => x.d.status === 'pending' && !x.d.replacedBy);
     const enqNew = (db.enquiries || []).filter((e) => e.status === 'new');
     const refundsToPay = [].concat.apply([], bk.map((b) => (b.refunds || []).filter((r) => r.status === 'to_pay')));
     const refunded = [].concat.apply([], bk.map((b) => (b.refunds || []).filter((r) => r.status === 'refunded'))).reduce((s, r) => s + r.amount, 0);
@@ -244,7 +244,7 @@
   function docRow(b, d) {
     const esc = D().esc;
     return `<li><div><strong>${esc(typeLabel(d.type))}</strong> · ${esc(petName(b, d.pet))}<br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small>${d.note ? `<br><small>Note: ${esc(d.note)}</small>` : ''}</div>
-      <div class="dadm-doc">${badge(d.status, DOC_LABEL[d.status] || d.status)}${d.status === 'pending' ? `
+      <div class="dadm-doc">${d.replacedBy ? badge('replaced', 'Replaced') : badge(d.status, DOC_LABEL[d.status] || d.status)}${d.status === 'pending' && !d.replacedBy ? `
         <button class="btn btn-small" data-doc="${d.id}" data-ref="${b.ref}" data-act="approved">Approve</button>
         <button class="btn btn-small btn-light" data-doc="${d.id}" data-ref="${b.ref}" data-act="rejected">Reject</button>` : ''}</div></li>`;
   }
@@ -295,7 +295,7 @@
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const travelDay = (b) => { try { return iso(D().legStart(D().tripBy(b.trip), b.from)); } catch (e) { return ''; } };
     const all = allDocs().map((x) => Object.assign(x, { day: travelDay(x.b), pet: petName(x.b, x.d.pet) }));
-    const rows = all.filter((x) => (status === 'all' || x.d.status === status) && (!day || x.day === day) && (!type || x.d.type === type)
+    const rows = all.filter((x) => (status === 'all' || (x.d.status === status && !x.d.replacedBy)) && (!day || x.day === day) && (!type || x.d.type === type)
       && (!find || [x.b.ref, x.b.name, x.b.email, x.pet].some((v) => String(v || '').toLowerCase().includes(find))))
       .sort((x, y) => (x.day || '9').localeCompare(y.day || '9') || x.b.ref.localeCompare(y.b.ref) || x.pet.localeCompare(y.pet) || String(x.d.uploaded || '').localeCompare(String(y.d.uploaded || '')));
     const days = [...new Set(all.map((x) => x.day).filter(Boolean))].sort();
@@ -309,8 +309,8 @@
       return `${head}<tr><td data-label="Booking"><a href="#/admin/booking/${b.ref}">${b.ref}</a><br><small>${esc(b.from)} to ${esc(b.to)}</small></td>
         <td data-label="Customer">${esc(b.name)}</td><td data-label="Pet">${esc(pet)}</td>
         <td data-label="Document"><strong>${esc(typeLabel(d.type))}</strong><br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small></td>
-        <td data-label="Status">${badge(d.status, DOC_LABEL[d.status] || d.status)}</td>
-        <td data-label="">${d.status === 'pending' ? `<button class="btn btn-small" data-doc="${d.id}" data-ref="${b.ref}" data-act="approved">Approve</button>
+        <td data-label="Status">${d.replacedBy ? badge('replaced', 'Replaced') : badge(d.status, DOC_LABEL[d.status] || d.status)}</td>
+        <td data-label="">${d.status === 'pending' && !d.replacedBy ? `<button class="btn btn-small" data-doc="${d.id}" data-ref="${b.ref}" data-act="approved">Approve</button>
           <button class="btn btn-small btn-light" data-doc="${d.id}" data-ref="${b.ref}" data-act="rejected">Reject</button>` : ''}</td></tr>`;
     }).join('');
     shell('documents', 'Documents', `<h1>Pet documents</h1>

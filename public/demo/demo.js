@@ -169,7 +169,8 @@
     const lists = pets.map((pet) => ({
       pet,
       items: reqsFor(dir, pet.species).map((r) => {
-        const forPet = b.docs.filter((d) => d.pet == null || d.pet === pet.id);
+        // A file replaced by a newer upload on the same row no longer counts.
+        const forPet = b.docs.filter((d) => !d.replacedBy && (d.pet == null || d.pet === pet.id));
         // Its own uploads (older demo uploads have no row: match those by document type).
         const own = forPet.filter((d) => d.req ? d.req === r.key : r.accepts.includes(d.type));
         const viaPassport = PASSPORT_COVERS.includes(r.key) ? forPet.filter((d) => d.req === 'eu_passport' && d.status === 'approved') : [];
@@ -922,7 +923,7 @@
         </li>`).join('')}</ul>`).join('')}
         <p class="hint">PDF or photo. On a phone you can take a picture or choose a file.</p>
       </div>
-      ${b.docs.some((d) => d.status === 'pending') ? `<div class="card demo-admin"><h2>Demo only: our document check</h2>
+      ${b.docs.some((d) => d.status === 'pending' && !d.replacedBy) ? `<div class="card demo-admin"><h2>Demo only: our document check</h2>
         <p class="hint">In the real service, Companion Travel checks each document and approves it. Here you can play that part.</p>
         <button class="btn btn-light" id="approve">Approve the uploaded documents</button></div>` : ''}` : ''}
       <div class="card"><h2>Boarding passes</h2>
@@ -932,11 +933,14 @@
       const file = inp.files && inp.files[0];
       if (!file) return;
       // Only the file's name is kept: the demo doesn't store your documents.
-      b.docs.push({ id: Date.now(), req: inp.dataset.req, type: inp.dataset.type, pet: Number(inp.dataset.pet), file: file.name, status: 'pending' });
+      const doc = { id: Date.now(), req: inp.dataset.req, type: inp.dataset.type, pet: Number(inp.dataset.pet), file: file.name, status: 'pending', uploaded: new Date().toISOString() };
+      // The new file replaces earlier ones on the same row for the same pet (kept, marked replaced).
+      b.docs.forEach((d) => { if (!d.replacedBy && d.req === doc.req && d.pet === doc.pet) d.replacedBy = doc.id; });
+      b.docs.push(doc);
       save(); viewBooking(ref, 'Thanks, your document is uploaded and waiting for review.');
     }));
     const ap = document.getElementById('approve');
-    if (ap) ap.addEventListener('click', () => { b.docs.forEach((d) => { if (d.status === 'pending') d.status = 'approved'; }); save(); viewBooking(ref, 'Documents approved.'); });
+    if (ap) ap.addEventListener('click', () => { b.docs.forEach((d) => { if (d.status === 'pending' && !d.replacedBy) d.status = 'approved'; }); save(); viewBooking(ref, 'Documents approved.'); });
   }
 
   // ---------- Boarding passes ----------

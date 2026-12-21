@@ -12,12 +12,15 @@ function petsFor(db, bookingId) {
 // For each pet, the best status among the documents that satisfy each
 // requirement. A document uploaded without a specific pet counts for every pet.
 // A booking with no pets (a passenger travelling alone) has nothing to check.
-function checklist(pets, docs, direction) {
+function checklist(pets, allDocs, direction) {
+  // A file replaced by a newer upload on the same row no longer counts.
+  const docs = allDocs.filter((d) => d.superseded_by == null);
   return pets.map((pet) => ({
     pet,
     items: requirementsFor(direction, pet.species).map((r) => {
       // Uploaded on this row, or a document type that covers it (a passport
       // also covers microchip and rabies). Best status wins, newest first.
+      // (Only one file per row counts: a new upload on a row replaces the old one.)
       const best = docs.filter((d) => (d.requirement_key === r.key || r.accepts.includes(d.doc_type)) && (d.booking_dog_id == null || d.booking_dog_id === pet.id))
         .sort((a, b) => (RANK[b.status] || 0) - (RANK[a.status] || 0) || b.id - a.id)[0];
       return { key: r.key, label: r.label, hint: r.hint, proof: r.proof, status: best ? best.status : 'missing', doc: best || null };

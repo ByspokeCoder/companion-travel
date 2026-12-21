@@ -47,7 +47,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl }) {
   // Document review status per dog, if the documents module is installed.
   function docSummary(dogId) {
     try {
-      const rows = db.prepare('SELECT status, COUNT(*) AS n FROM pet_documents WHERE booking_dog_id = ? GROUP BY status').all(dogId);
+      const rows = db.prepare('SELECT status, COUNT(*) AS n FROM pet_documents WHERE booking_dog_id = ? AND superseded_by IS NULL GROUP BY status').all(dogId);
       if (!rows.length) return 'no documents';
       return rows.map(r => `${r.n} ${r.status}`).join(', ');
     } catch { return null; }
