@@ -100,3 +100,4 @@
 .filters .buttons { flex: 0 0 auto; }
 tr.group th { text-align: left; background: #eef1e4; padding: 8px 10px; font-size: 0.95rem; }
 @media (max-width: 700px) { table.stack tr.group, table.stack tr.group th { display: block; } }
+.ed .badge.replaced { background: #ececec; color: #555; }

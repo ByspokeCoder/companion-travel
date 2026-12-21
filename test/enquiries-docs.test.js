@@ -485,3 +485,35 @@ test('document store: key rules', () => {
   assert.deepEqual(loadKey({ uploadDir: path.join(dir, 'uploads') }), k1); // the local key is kept
   assert.equal(fs.statSync(path.join(dir, 'document.key')).mode & 0o777, 0o600);
 });
+
+test('a new upload on a checklist row replaces the older file', async () => {
+  const { base, db, server } = await setup({ travelDirection: () => 'to_gb' });
+  try {
+    const cust = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-ABC123', email: 'jo@example.com' }));
+    const admin = cookieOf(await post(`${base}/admin/login`, { password: 'pw' }));
+    await uploadDoc(base, cust, { requirement: 'rabies', booking_dog_id: '1' }, PDF, 'old-rabies.pdf');
+    const first = db.prepare('SELECT * FROM pet_documents ORDER BY id DESC').get();
+    await post(`${base}/admin/documents/${first.id}/review`, { decision: 'approved' }, admin);
+    // Another pet's rabies row and an extra vet letter are not touched.
+    await uploadDoc(base, cust, { requirement: 'rabies', booking_dog_id: '2' }, PDF, 'pepper.pdf');
+    await uploadDoc(base, cust, { doc_type: 'vet_letter', booking_dog_id: '1' }, PDF, 'letter.pdf');
+    await uploadDoc(base, cust, { requirement: 'rabies', booking_dog_id: '1' }, PDF, 'new-rabies.pdf');
+    const rows = db.prepare('SELECT id, original_name, superseded_by FROM pet_documents ORDER BY id').all();
+    const newest = rows.find((r) => r.original_name === 'new-rabies.pdf');
+    assert.equal(rows.find((r) => r.original_name === 'old-rabies.pdf').superseded_by, newest.id);
+    assert.equal(rows.find((r) => r.original_name === 'pepper.pdf').superseded_by, null);
+    assert.equal(rows.find((r) => r.original_name === 'letter.pdf').superseded_by, null);
+    // The newer file now decides the row, even though the old one was approved.
+    const page = await (await fetch(`${base}/documents/booking`, { headers: { cookie: cust } })).text();
+    const biscuit = page.split('<h3>')[1];
+    assert.equal(rowStatus(biscuit, 'Rabies vaccination'), 'pending'); assert.match(biscuit, /new-rabies\.pdf/);
+    assert.match(page, /badge replaced">Replaced/);
+    // Out of the review queue, shown as replaced, and can't be reviewed.
+    const queue = await (await fetch(`${base}/admin/documents`, { headers: { cookie: admin } })).text();
+    assert.match(queue, /new-rabies|Rabies/); assert.doesNotMatch(queue, new RegExp(`/admin/documents/${first.id}"`));
+    const detail = await (await fetch(`${base}/admin/documents/${first.id}`, { headers: { cookie: admin } })).text();
+    assert.match(detail, /uploaded a newer file/); assert.doesNotMatch(detail, /name="decision"/);
+    assert.equal((await post(`${base}/admin/documents/${first.id}/review`, { decision: 'approved' }, admin)).status, 409);
+    assert.ok(db.prepare(`SELECT 1 FROM pet_document_events WHERE document_id = ? AND action = 'replaced'`).get(first.id));
+  } finally { server.close(); }
+});
