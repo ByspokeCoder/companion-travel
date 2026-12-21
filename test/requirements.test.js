@@ -127,7 +127,7 @@ test('admin: checklist on the booking page, ticks and the Outstanding list', asy
   let text = await res.text();
   assert.match(text, /Requirements checklist/);
   assert.match(text, /Passport checked by us/);
-  assert.match(text, /Tick as done/);
+  assert.match(text, /Mark it in Passengers/);
   res = await get('/admin/outstanding');
   text = await res.text();
   assert.match(text, new RegExp(b.reference));
@@ -138,14 +138,19 @@ test('admin: checklist on the booking page, ticks and the Outstanding list', asy
   assert.ok(REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === key).done);
   res = await post(`${base}/admin/bookings/${b.reference}/notes`, { key: 'payment', note: 'Paying by bank transfer on Friday' }, cookie);
   assert.equal(res.status, 303);
-  assert.equal(REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === 'payment').staffNote, 'Paying by bank transfer on Friday');
+  await post(`${base}/admin/bookings/${b.reference}/notes`, { key: 'payment', note: 'Paid by transfer, waiting to clear' }, cookie);
+  assert.deepEqual(REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === 'payment').notes.map(n => n.note),
+    ['Paying by bank transfer on Friday', 'Paid by transfer, waiting to clear'], 'notes are kept, newest added below');
   res = await post(`${base}/admin/bookings/${b.reference}/remind`, {}, cookie);
   assert.equal(res.status, 303);
   res = await get(`/admin/bookings/${b.reference}`);
   text = await res.text();
   assert.match(text, /Reminder not sent|Reminder emailed/);
   assert.match(text, /Activity log/);
-  assert.match(text, /value="Paying by bank transfer on Friday"/);
+  assert.match(text, /req-note-line"><span>[^<]+<\/span> Paying by bank transfer on Friday/);
+  assert.match(text, /Mark passport checked/);
+  assert.match(text, /id="hotels"/);
+  assert.doesNotMatch(text, /req-tick/);
   assert.match(text, /Note on Paid in full: Paying by bank transfer on Friday/);
   assert.match(text, /Booking received: 2 people, 1 pet/);
   assert.match(text, /Ticked: Sam Walker: Passport checked by us \(seen\)/);

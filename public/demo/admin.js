@@ -299,48 +299,68 @@
     if (b.status === 'cancelled') return '';
     const esc = D().esc, c = D().issuePasses(b);
     return `<div class="card" id="checklist"><h2>Requirements checklist</h2>
-      <p>${c.issuedAt ? `Boarding passes issued ${fmtWhen(c.issuedAt)} and emailed to the customer.` : `${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done. Rows update themselves; tick the boxes for passport checks and hotels.`}
+      <p>${c.issuedAt ? `Boarding passes issued ${fmtWhen(c.issuedAt)} and emailed to the customer.` : `${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done. This only shows status: passport checks are marked in Passengers and hotel bookings in Hotels.`}
         Travels ${D().fmtDate(c.travelDate)}.</p>
-      <div class="tbl-wrap"><table class="tbl req-tbl"><thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl req-tbl"><colgroup><col class="c-mark"><col class="c-req"><col class="c-who"><col class="c-status"><col class="c-notes"></colgroup>
+        <thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
         ${c.groups.map((g) => `<tr class="req-group"><th colspan="5">${esc(g.title)}</th></tr>${g.items.map((i) => {
-          const extra = [i.status !== 'done' || (i.key.indexOf('doc:') !== 0 && !i.manual) ? i.detail : '', i.doneAt ? fmtWhen(i.doneAt) : ''].filter(Boolean).join(' · ');
+          const extra = [i.status !== 'done' || i.key.indexOf('doc:') !== 0 ? i.detail : '', i.doneAt ? fmtWhen(i.doneAt) : ''].filter(Boolean).join(' · ');
+          const link = i.done ? '' : i.key.indexOf('doc:') === 0 ? `#/admin/documents?q=${b.ref}` : i.key.indexOf('id_check:') === 0 ? 'passengers' : i.key.indexOf('hotel:') === 0 ? 'hotels' : '';
           return `<tr>
-          <td class="req-mark">${i.manual ? `<form class="check-form" data-key="${esc(i.key)}" data-done="${i.done ? '0' : '1'}"><input type="checkbox" class="req-tick" title="${i.done ? 'Untick' : 'Tick as done'}" aria-label="${esc(i.label)}"${i.done ? ' checked' : ''}></form>` : i.done ? '✓' : '✗'}</td>
+          <td class="req-mark">${i.done ? '✓' : '✗'}</td>
           <td>${esc(i.label)}</td><td>${i.done ? '' : WHO[i.who]}</td>
-          <td>${STATE[i.status] || i.status}${extra ? ` <i class="req-detail">${i.key.indexOf('doc:') === 0 && !i.done ? `<a href="#/admin/documents?q=${b.ref}">${esc(extra)}</a>` : esc(extra)}</i>` : ''}</td>
-          <td><form class="req-note note-form" data-key="${esc(i.key)}"><input name="note" value="${esc(i.staffNote || '')}" placeholder="Add a note" maxlength="500" aria-label="Note: ${esc(i.label)}"${i.staffNoteAt ? ` title="Saved ${fmtWhen(i.staffNoteAt)}"` : ''}></form></td></tr>`;
+          <td>${STATE[i.status] || i.status}${extra ? ` <i class="req-detail">${link ? (link[0] === '#' ? `<a href="${link}">${esc(extra)}</a>` : `<a href="#" data-jump="${link}">${esc(extra)}</a>`) : esc(extra)}</i>` : ''}</td>
+          <td>${(i.notes || []).map((n) => `<div class="req-note-line"><span>${fmtWhen(n.at)}</span> ${esc(n.note)}</div>`).join('')}
+            <form class="req-note note-form" data-key="${esc(i.key)}"><input name="note" placeholder="Add a note" maxlength="1000" aria-label="New note: ${esc(i.label)}" required><button class="btn btn-light btn-small">Save</button></form></td></tr>`;
         }).join('')}`).join('')}
       </tbody></table></div>
       ${c.customerTodo.length ? `<p>${b.lastReminderAt ? `Last reminder emailed ${fmtWhen(b.lastReminderAt)}. ` : 'No reminder sent yet. '}Automatic reminders go from ${D().REMINDER_FROM_DAYS} days before travel, weekly, then every ${D().REMINDER_LAST_WEEK_EVERY_DAYS} days in the last week.
         <button class="btn btn-light btn-small" id="remind">Email a reminder now</button></p>` : ''}
     </div>`;
   }
+  // Passport checks and hotel bookings are marked where the work happens; the checklist only shows status.
+  function idCheckCell(b, i) {
+    const item = D().checklist(b).items.find((x) => x.key === `id_check:${i}`);
+    if (b.status === 'cancelled') return '-';
+    if (!item) return '<small>Not needed on this journey</small>';
+    return item.done ? `Checked <small>${fmtWhen(item.doneAt)}</small> <button class="btn btn-light btn-small" data-check="${item.key}" data-done="0">Undo</button>`
+      : `<button class="btn btn-small" data-check="${item.key}" data-done="1">Mark passport checked</button>`;
+  }
+  function hotelsCard(b) {
+    if (!(b.hotels || []).length || b.status === 'cancelled') return '';
+    const esc = D().esc, items = D().checklist(b).items;
+    return `<div class="card" id="hotels"><h2>Hotels</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Night</th><th>Hotel</th><th>Rooms</th><th>Booked with the hotel</th></tr></thead><tbody>
+      ${b.hotels.map((h, n) => {
+        const item = items.find((x) => x.key === `hotel:${h.i != null ? h.i : n}`) || {};
+        return `<tr><td data-label="Night">${D().fmtDate(h.date)}</td><td data-label="Hotel">${esc(h.hotel_name)}, ${esc(h.stop)}</td><td data-label="Rooms">${h.single != null ? esc(CTHotels.roomsText(h)) : '-'}</td>
+          <td data-label="Booked">${item.done ? `Booked${item.note ? `, ref <strong>${esc(item.note)}</strong>` : ''} <small>${fmtWhen(item.doneAt)}</small> <button class="btn btn-light btn-small" data-check="${item.key}" data-done="0">Undo</button>`
+            : `<input class="input-small" placeholder="Confirmation number" data-ref-for="${item.key}"> <button class="btn btn-small" data-check="${item.key}" data-done="1">Mark booked</button>`}</td></tr>`;
+      }).join('')}</tbody></table></div></div>`;
+  }
   function wireChecklist(b, after) {
-    document.querySelectorAll('.check-form .req-tick').forEach((box) => box.addEventListener('change', () => {
-      const f = box.form, done = f.dataset.done === '1';
+    document.querySelectorAll('[data-check]').forEach((btn) => btn.addEventListener('click', () => {
+      const key = btn.dataset.check, done = btn.dataset.done === '1';
+      const refEl = document.querySelector(`[data-ref-for="${key}"]`), note = refEl ? refEl.value.trim() : '';
+      const item = D().checklist(b).items.find((i) => i.key === key) || { label: key };
       b.checks = b.checks || {};
-      const item = D().checklist(b).items.find((i) => i.key === f.dataset.key) || { label: f.dataset.key };
-      const note = '';
-      if (done) b.checks[f.dataset.key] = { at: new Date().toISOString(), note };
-      else delete b.checks[f.dataset.key];
+      if (done) b.checks[key] = { at: new Date().toISOString(), note }; else delete b.checks[key];
       D().logEvent(b, `${done ? 'Ticked' : 'Unticked'}: ${item.group ? item.group + ': ' : ''}${item.label}${done && note ? ` (${note})` : ''}`, 'Staff');
       D().save();
-      const issued = !b.passesIssuedAt && D().issuePasses(b).issuedAt;
-      after(issued ? 'Ticked. Everything is done, so the boarding passes were issued and emailed to the customer (demo: see Emails below).' : done ? 'Ticked as done.' : 'Unticked.');
+      const issued = done && !b.passesIssuedAt && D().issuePasses(b).issuedAt;
+      after(issued ? 'Done. Everything on the checklist is complete, so the boarding passes were issued and emailed to the customer (demo: see Emails below).'
+        : done ? (key.indexOf('hotel:') === 0 ? 'Hotel marked as booked.' : 'Passport marked as checked.') : 'Undone.');
     }));
-    const saveNote = (f) => {
+    document.querySelectorAll('[data-jump]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const el = document.getElementById(a.dataset.jump); if (el) el.scrollIntoView(); }));
+    document.querySelectorAll('.note-form').forEach((f) => f.addEventListener('submit', (e) => {
+      e.preventDefault();
       const item = D().checklist(b).items.find((i) => i.key === f.dataset.key) || { label: f.dataset.key };
-      const note = String(new FormData(f).get('note') || '').trim().slice(0, 500);
-      if (note === (item.staffNote || '')) return;
-      b.notes = b.notes || {};
-      if (note) b.notes[f.dataset.key] = { note, at: new Date().toISOString() }; else delete b.notes[f.dataset.key];
-      D().logEvent(b, `Note on ${item.group && item.group !== 'Payment' ? item.group + ': ' : ''}${item.label}: ${note || '(removed)'}`, 'Staff');
+      const note = String(new FormData(f).get('note') || '').trim().slice(0, 1000);
+      if (!note) return;
+      b.noteLog = b.noteLog || {};
+      (b.noteLog[f.dataset.key] = b.noteLog[f.dataset.key] || []).push({ note, at: new Date().toISOString() });
+      D().logEvent(b, `Note on ${item.group && item.group !== 'Payment' ? item.group + ': ' : ''}${item.label}: ${note}`, 'Staff');
       D().save(); after('Note saved.');
-    };
-    document.querySelectorAll('.note-form').forEach((f) => {
-      f.addEventListener('submit', (e) => { e.preventDefault(); saveNote(f); });
-      f.querySelector('input').addEventListener('change', () => saveNote(f));
-    });
+    }));
     const r = document.getElementById('remind');
     if (r) r.addEventListener('click', () => { D().sendReminder(b, true); after('Reminder emailed (demo: not really sent, see Emails below).'); });
   }
@@ -383,10 +403,11 @@
         <div class="card"><h2>Journey</h2><p>${esc(b.from)} → ${esc(b.to)}<br>${D().dayDate(t, from.day)}, ${from.time}</p>
           <p><small>${esc(t.origin)} to ${esc(t.destination)} coach, ${D().fmtDate(t.date)}</small></p><p class="total">${m(b.total)}</p></div>
       </div>
-      <div class="card"><h2>Passengers</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Name</th><th>ID</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
-        ${b.passengers.map((p) => `<tr><td data-label="Name">${esc(p.name)}</td><td data-label="ID">${p.id_type ? esc([CTCountries.idLabel(p.id_type) + (p.id_number ? ' ' + p.id_number : ''), p.id_country, p.id_expiry ? 'expires ' + D().fmtDate(p.id_expiry, { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(', ')) : '-'}</td><td data-label="Seat">${p.seat}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</td>
+      <div class="card" id="passengers"><h2>Passengers</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Name</th><th>ID</th><th>ID check</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
+        ${b.passengers.map((p, pi) => `<tr><td data-label="Name">${esc(p.name)}</td><td data-label="ID">${p.id_type ? esc([CTCountries.idLabel(p.id_type) + (p.id_number ? ' ' + p.id_number : ''), p.id_country, p.id_expiry ? 'expires ' + D().fmtDate(p.id_expiry, { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(', ')) : '-'}</td><td data-label="ID check">${idCheckCell(b, pi)}</td><td data-label="Seat">${p.seat}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</td>
           <td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)} (${esc(d.species || 'pet')}): <strong>${d.kennel}</strong> ${d.kennelSize || ''}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</div>`).join('') : '-'}</td></tr>`).join('')}
       </tbody></table></div></div>
+      ${hotelsCard(b)}
       ${checklistCard(b)}
       ${st.lists.length ? `<div class="card"><h2>Pet documents</h2>
         ${st.ok ? '<p>All documents are approved.</p>' : `<p>Boarding passes are issued once every document is approved. Still outstanding: ${[].concat.apply([], st.lists.map((l) => l.items.filter((i) => i.status !== 'approved').map((i) => `${esc(l.pet.name)}: ${esc(i.label)} (${D().docLabel[i.status].toLowerCase()})`))).join('; ')}.</p>`}

@@ -23,6 +23,7 @@ const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/htm
 const { documentStatus } = require('../lib/documentsGate');
 const { renderBoardingPasses } = require('../lib/boardingPass');
 const REQ = require('../lib/requirements');
+const HOTELS = require('../public/js/hotels');
 const { activityFor } = require('../lib/activity');
 const { refundCard } = require('./adminConsole');
 
@@ -122,14 +123,15 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
           <p class="total">${money(b.total_cents)}</p>
         </div>
       </div>
-      <div class="card">
+      <div class="card" id="passengers">
         <h2>Passengers</h2>
-        <table class="tbl"><thead><tr><th>Name</th><th>ID</th><th>Seat</th><th>Pets</th><th>Checked in</th></tr></thead><tbody>
-          ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${idText(p)}</td><td>${p.seat_label}${p.active ? '' : raw(' <small>(released)</small>')}</td>
+        <table class="tbl"><thead><tr><th>Name</th><th>ID</th><th>ID check</th><th>Seat</th><th>Pets</th><th>Checked in</th></tr></thead><tbody>
+          ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${idText(p)}</td><td>${idCheckCell(b, p)}</td><td>${p.seat_label}${p.active ? '' : raw(' <small>(released)</small>')}</td>
             <td>${p.dogs.length ? p.dogs.map(d => html`<div>${dogText(d)}${docSummary(d.id) ? html` <small>· ${docSummary(d.id)}</small>` : ''}</div>`) : '-'}</td>
             <td>${p.checked_in_at ? fmtDateTime(p.checked_in_at) : '-'}</td></tr>`)}
         </tbody></table>
       </div>
+      ${hotelsCard(b)}
       ${checklistCard(b)}
       ${docs ? html`<div class="card"><h2>Documents</h2>${docs.length === 0 ? html`<p>None uploaded yet.</p>` : html`<ul>${docs.map(d => html`<li><a href="/admin/documents/${d.id}">${d.doc_type}</a>: ${d.original_name} ${badge(d.status)}</li>`)}</ul>`}</div>` : ''}
       <div class="card actions">
@@ -157,6 +159,34 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
     res.send(pdf);
   });
 
+  // Passport checks and hotel bookings are marked where the work happens (Andrew, 21 Dec 2026); the
+  // checklist only shows their status. Both are stored as booking_checks rows (REQ.setCheck).
+  function checkForm(b, key, done, label, back, withRef) {
+    return html`<form method="post" action="/admin/bookings/${b.reference}/checks" class="inline"><input type="hidden" name="key" value="${key}">
+      <input type="hidden" name="done" value="${done ? '0' : '1'}"><input type="hidden" name="back" value="${back}">
+      ${withRef && !done ? html`<input name="note" placeholder="Confirmation number" class="input-small"> ` : ''}<button class="btn ${done ? 'btn-light ' : ''}btn-small">${label}</button></form>`;
+  }
+  function idCheckCell(b, p) {
+    if (!p.active) return '-';
+    const item = REQ.bookingChecklist(db, b).items.find(i => i.key === `id_check:${p.id}`);
+    if (!item) return html`<small>Not needed on this journey</small>`;
+    return item.done ? html`Checked <small>${fmtDateTime(item.doneAt)}</small> ${checkForm(b, item.key, true, 'Undo', 'passengers')}`
+      : checkForm(b, item.key, false, 'Mark passport checked', 'passengers');
+  }
+  function hotelsCard(b) {
+    if (!b.hotels || !b.hotels.length || b.status === 'cancelled') return '';
+    const items = REQ.bookingChecklist(db, b).items.filter(i => i.key.startsWith('hotel:'));
+    return html`<div class="card" id="hotels"><h2>Hotels</h2>
+      <table class="tbl"><thead><tr><th>Night</th><th>Hotel</th><th>Rooms</th><th>Booked with the hotel</th></tr></thead><tbody>
+        ${b.hotels.map((h, n) => {
+          const item = items.find(i => i.key === `hotel:${h.i ?? n}`) || {};
+          return html`<tr><td>${fmtDate(h.date + 'T12:00:00Z')}</td><td>${h.hotel_name}, ${h.stop}</td><td>${h.single != null ? HOTELS.roomsText(h) : '-'}</td>
+            <td>${item.done ? html`Booked${item.note ? html`, ref <strong>${item.note}</strong>` : ''} <small>${fmtDateTime(item.doneAt)}</small> ${checkForm(b, item.key, true, 'Undo', 'hotels')}`
+              : checkForm(b, item.key, false, 'Mark booked', 'hotels', true)}</td></tr>`;
+        })}
+      </tbody></table></div>`;
+  }
+
   // ---------- Requirements checklist (Andrew, 21 Dec 2026) ----------
   // lib/requirements.js decides what each booking needs; staff tick their own items here.
   const WHO = { customer: 'Customer', staff: 'Us' };
@@ -167,18 +197,20 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
     const back = `/admin/bookings/${b.reference}`;
     return html`<div class="card" id="checklist"><h2>Requirements checklist</h2>
       <p>${c.issuedAt ? html`Boarding passes issued ${fmtDateTime(c.issuedAt)}.` : c.ready ? 'Complete. Boarding passes are being issued.'
-        : html`${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done. Rows update themselves; tick the boxes for passport checks and hotels.`}
+        : html`${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done. This only shows status: passport checks are marked in Passengers and hotel bookings in Hotels.`}
         Travels ${fmtDate(c.travelDate + 'T12:00:00Z')}.</p>
-      <table class="tbl req-tbl"><thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+      <table class="tbl req-tbl"><colgroup><col class="c-mark"><col class="c-req"><col class="c-who"><col class="c-status"><col class="c-notes"></colgroup>
+        <thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
         ${c.groups.map(g => html`<tr class="req-group"><th colspan="5">${g.title}</th></tr>${g.items.map(i => {
-          const extra = [i.status !== 'done' || (!i.key.startsWith('doc:') && !i.manual) ? i.detail : '', i.doneAt ? fmtDateTime(i.doneAt) : ''].filter(Boolean).join(' · ');
+          const extra = [i.status !== 'done' || !i.key.startsWith('doc:') ? i.detail : '', i.doneAt ? fmtDateTime(i.doneAt) : ''].filter(Boolean).join(' · ');
           return html`<tr>
-          <td class="req-mark">${i.manual ? html`<form method="post" action="${back}/checks"><input type="hidden" name="key" value="${i.key}"><input type="hidden" name="done" value="${i.done ? '0' : '1'}">
-            <input type="checkbox" class="req-tick" title="${i.done ? 'Untick' : 'Tick as done'}" aria-label="${i.label}"${i.done ? raw(' checked') : ''}><noscript><button>Save</button></noscript></form>` : i.done ? '✓' : '✗'}</td>
+          <td class="req-mark">${i.done ? '✓' : '✗'}</td>
           <td>${i.label}</td><td>${i.done ? '' : WHO[i.who]}</td>
-          <td>${STATE[i.status] || i.status}${extra ? html` <i class="req-detail">${i.key.startsWith('doc:') && !i.done ? html`<a href="/admin/documents?q=${b.reference}">${extra}</a>` : extra}</i>` : ''}</td>
-          <td><form method="post" action="${back}/notes" class="req-note"><input type="hidden" name="key" value="${i.key}">
-            <input name="note" value="${i.staffNote}" placeholder="Add a note" maxlength="500" aria-label="Note: ${i.label}"${i.staffNoteAt ? raw(` title="Saved ${fmtDateTime(i.staffNoteAt)}"`) : ''}></form></td></tr>`;
+          <td>${STATE[i.status] || i.status}${extra ? html` <i class="req-detail">${i.key.startsWith('doc:') && !i.done ? html`<a href="/admin/documents?q=${b.reference}">${extra}</a>`
+            : i.key.startsWith('id_check:') && !i.done ? html`<a href="#passengers">${extra}</a>` : i.key.startsWith('hotel:') && !i.done ? html`<a href="#hotels">${extra}</a>` : extra}</i>` : ''}</td>
+          <td>${i.notes.map(n => html`<div class="req-note-line"><span>${fmtDateTime(n.at)}</span> ${n.note}</div>`)}
+            <form method="post" action="${back}/notes" class="req-note"><input type="hidden" name="key" value="${i.key}">
+            <input name="note" placeholder="Add a note" maxlength="1000" aria-label="New note: ${i.label}" required><button class="btn btn-light btn-small">Save</button></form></td></tr>`;
         })}`)}
       </tbody></table>
       ${c.customerTodo.length ? html`<form method="post" action="${back}/remind" class="inline">
@@ -200,10 +232,11 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
   r.post('/admin/bookings/:ref/checks', loadBooking, form, async (req, res) => {
     REQ.setCheck(db, req.booking, String(req.body.key || ''), req.body.done === '1', req.body.note);
     await afterChange();
-    res.redirect(303, `/admin/bookings/${req.booking.reference}#checklist`);
+    const back = ['passengers', 'hotels'].includes(req.body.back) ? req.body.back : 'checklist';
+    res.redirect(303, `/admin/bookings/${req.booking.reference}#${back}`);
   });
   r.post('/admin/bookings/:ref/notes', loadBooking, form, (req, res) => {
-    REQ.setNote(db, req.booking, String(req.body.key || ''), req.body.note);
+    REQ.addNote(db, req.booking, String(req.body.key || ''), req.body.note);
     res.redirect(303, `/admin/bookings/${req.booking.reference}#checklist`);
   });
   r.post('/admin/bookings/:ref/remind', loadBooking, form, async (req, res) => {

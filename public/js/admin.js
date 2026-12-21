@@ -20,10 +20,6 @@
     });
   });
 
-  // Requirements checklist: a tick box or a note saves as soon as it changes.
-  document.querySelectorAll('.req-tick').forEach(function (box) { box.addEventListener('change', function () { box.form.submit(); }); });
-  document.querySelectorAll('.req-note input[name="note"]').forEach(function (inp) { inp.addEventListener('change', function () { inp.form.submit(); }); });
-
   // Ask before cancelling a booking or similar.
   document.querySelectorAll('form[data-confirm]').forEach(function (f) {
     f.addEventListener('submit', function (e) { if (!window.confirm(f.getAttribute('data-confirm'))) e.preventDefault(); });

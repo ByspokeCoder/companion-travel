@@ -124,6 +124,13 @@ table.kv th { text-align: left; width: 120px; vertical-align: top; }
 .req-tbl form { margin: 0; display: inline; }
 .req-tbl .req-tick { width: 1em; height: 1em; margin: 0; cursor: pointer; }
 .req-tbl .req-detail { font-size: .82em; color: #666; margin-left: 4px; }
-.req-tbl .req-note { display: block; }
-.req-tbl .req-note input { width: 100%; min-width: 10em; margin: 0; padding: 1px 4px; font: inherit; font-size: .88em; border: 1px solid transparent; background: transparent; box-shadow: none; }
-.req-tbl .req-note input:hover, .req-tbl .req-note input:focus { border-color: #bbb; background: #fff; }
+.req-tbl { table-layout: fixed; width: 100%; }
+.req-tbl .c-mark { width: 2em; } .req-tbl .c-req { width: 19%; } .req-tbl .c-who { width: 6.5em; } .req-tbl .c-status { width: 21%; } .req-tbl .c-notes { width: auto; }
+.req-tbl td { overflow-wrap: anywhere; }
+.req-tbl .req-note { display: flex; gap: 4px; align-items: center; }
+.req-tbl .req-note input { flex: 1; min-width: 6em; margin: 0; padding: 1px 4px; font: inherit; font-size: .88em; height: auto; }
+.req-tbl .req-note .btn { padding: 1px 8px; font-size: .82em; margin: 0; }
+.req-tbl .req-note-line { font-size: .88em; padding: 1px 0; border-bottom: 1px dotted #ddd; }
+.req-tbl .req-note-line span { color: #777; font-size: .9em; margin-right: 4px; }
+.input-small { width: 10em; padding: 2px 4px; font-size: .88em; }
+@media (max-width: 700px) { .req-tbl { table-layout: auto; min-width: 640px; } }

@@ -195,7 +195,7 @@
   function checklist(b) {
     const { t, from, to } = legOf(b), dir = legDirection(b.from, b.to), ticks = b.checks || {};
     const start = addDays(t.date, ((from && from.day) || 1) - 1), arrive = addDays(t.date, ((to && (to.arriveDay || to.day)) || 1) - 1);
-    const manual = (key, label, detail) => ({ key, label, who: 'staff', manual: true, done: !!ticks[key], status: ticks[key] ? 'done' : 'needed', detail, note: (ticks[key] || {}).note || '', doneAt: (ticks[key] || {}).at || null });
+    const manual = (key, label, detail) => ({ key, label, who: 'staff', manual: true, done: !!ticks[key], status: ticks[key] ? 'done' : 'needed', detail: ticks[key] ? ((ticks[key] || {}).note ? `Ref ${ticks[key].note}` : '') : detail, note: (ticks[key] || {}).note || '', doneAt: (ticks[key] || {}).at || null });
     const groups = [];
     const due = amountDue(b);
     groups.push({ title: 'Payment', items: [{ key: 'payment', label: 'Paid in full', who: 'customer', done: b.status === 'paid', status: b.status === 'paid' ? 'done' : 'needed',
@@ -211,7 +211,7 @@
       groups.push({ title: p.name, items: [
         { key: `id_details:${n}`, label: `${kind} details valid for the journey`, who: 'customer', done: !problem, status: problem ? 'needed' : 'done',
           detail: problem || [p.id_number, p.id_country, `expires ${shortDay(p.id_expiry)}`].join(', ') },
-        manual(`id_check:${n}`, `${kind} checked by us`, 'Staff compare the details with the document'),
+        manual(`id_check:${n}`, `${kind} checked by us`, 'Mark it in Passengers'),
       ] });
     });
     docStatus(b).lists.forEach((l) => groups.push({ title: `${l.pet.name} (${l.pet.species && l.pet.species !== 'other' ? l.pet.species : 'pet'}${l.pet.size === 'large' ? ', 20 kg or more' : ''})`, items: l.items.map((i) => ({
@@ -219,10 +219,12 @@
       status: i.status === 'approved' ? 'done' : i.status === 'missing' ? 'needed' : i.status,
       detail: { approved: 'Approved', pending: 'Uploaded, waiting for our check', rejected: 'Not accepted, please upload again', missing: 'Not uploaded yet' }[i.status] || '',
     })) }));
-    if ((b.hotels || []).length) groups.push({ title: 'Hotels', items: b.hotels.map((h, n) => manual(`hotel:${h.i != null ? h.i : n}`, `${h.hotel_name}, ${h.stop}, night of ${shortDay(h.date)} booked`, h.single != null ? CTHotels.roomsText(h) : '')) });
-    const notes = b.notes || {};
+    if ((b.hotels || []).length) groups.push({ title: 'Hotels', items: b.hotels.map((h, n) => manual(`hotel:${h.i != null ? h.i : n}`, `${h.hotel_name}, ${h.stop}, night of ${shortDay(h.date)} booked`, 'Mark it in Hotels')) });
+    // Notes are kept, each with when it was saved (older demo data had one note per row).
+    if (b.notes && !b.noteLog) { b.noteLog = {}; Object.keys(b.notes).forEach((k) => { b.noteLog[k] = [b.notes[k]]; }); }
+    const notes = b.noteLog || {};
     if (b.status === 'paid') groups[0].items[0].doneAt = b.paidAt || null;
-    groups.forEach((g) => g.items.forEach((i) => { i.staffNote = (notes[i.key] || {}).note || ''; i.staffNoteAt = (notes[i.key] || {}).at || null; }));
+    groups.forEach((g) => g.items.forEach((i) => { i.notes = notes[i.key] || []; }));
     const items = [].concat.apply([], groups.map((g) => g.items.map((i) => Object.assign({ group: g.title }, i))));
     const outstanding = items.filter((i) => !i.done);
     return { ready: b.status === 'paid' && !outstanding.length, issuedAt: b.passesIssuedAt || null, travelDate: start, groups, items, outstanding,
