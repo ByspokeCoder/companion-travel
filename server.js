@@ -47,6 +47,15 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
         const t = db.prepare('SELECT origin, destination, travel_direction FROM trips WHERE id = ?').get(booking.trip_id);
         return t ? require('./lib/itinerary').legDirection(t, booking.from_stop, booking.to_stop) : 'domestic';
       },
+      // The document index: which coach, and the day this booking boards it (its own joining stop).
+      travelInfo: (booking) => {
+        const t = db.prepare('SELECT * FROM trips WHERE id = ?').get(booking.trip_id);
+        if (!t) return {};
+        const pts = require('./lib/itinerary').datedPoints(t);
+        const from = booking.from_stop || pts[0]?.location;
+        const to = booking.to_stop || pts[pts.length - 1]?.location;
+        return { trip_code: t.code, travel_date: pts.find((p) => p.location === from)?.date || String(t.depart_at).slice(0, 10), from_stop: from, to_stop: to };
+      },
       ...opts.enquiriesDocs,
     });
     app.use(enquiriesDocs);

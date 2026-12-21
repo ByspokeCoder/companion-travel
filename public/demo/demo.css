@@ -52,3 +52,19 @@
 .dadm-tabs a[aria-current] { background: var(--bk-ink); color: #fff; border-color: var(--bk-ink); }
 @media (max-width: 600px) { .adm-list li { flex-wrap: wrap; } .dadm-doc { justify-content: flex-start; } }
 .pass-head b { font-family: var(--logo, "Playfair Display", serif); }
+
+/* Admin document index: filters and travel-day groups */
+.doc-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 16px; }
+.doc-filters label { flex: 1 1 180px; display: flex; flex-direction: column; gap: 4px; }
+.tbl-wrap { overflow-x: auto; }
+.doc-index { width: 100%; border-collapse: collapse; }
+.doc-index th, .doc-index td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e3e3da; vertical-align: top; }
+.doc-index tr.group th { background: #eef1e4; font-weight: 600; }
+.doc-index td:last-child { white-space: nowrap; }
+@media (max-width: 700px) {
+  .doc-index thead { display: none; }
+  .doc-index, .doc-index tbody, .doc-index tr, .doc-index td, .doc-index th { display: block; width: 100%; }
+  .doc-index tr { border-bottom: 1px solid #e3e3da; padding: 6px 0; }
+  .doc-index td { border: 0; padding: 3px 10px; }
+  .doc-index td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; font-weight: 600; color: #667; }
+}

@@ -15,6 +15,8 @@ GitHub Pages can only serve the static marketing pages. Booking, enquiries, docu
 5. Add a payment card (Starter plan) and click **Apply**. The first deploy takes a few minutes.
 6. Open the `…onrender.com` address Render shows. The whole site runs from there: home page, Book a seat, Enquire, Upload documents and Admin.
 
+7. In Render, open the service, go to **Environment**, copy the value of `DOCUMENT_KEY` and keep it in a password manager. Every uploaded pet document is encrypted with it: without it, the files (and any backup of them) cannot be opened.
+
 After that, every merge to `main` redeploys on its own.
 
 ## Afterwards

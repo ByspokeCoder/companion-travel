@@ -274,13 +274,50 @@
   }
 
   // ---------- Documents ----------
+  // The document index (same as the real console): every upload by travel day, booking, customer,
+  // pet and type. In the real console files are stored encrypted, filed as
+  // bookings/<booking ref>/<pet>/<date>_<document>_<id>.pdf.enc; here an upload is only a file name.
   function viewDocuments(q) {
+    const esc = D().esc;
     const status = ['pending', 'approved', 'rejected', 'all'].includes(q.status) ? q.status : 'pending';
-    const rows = allDocs().filter((x) => status === 'all' || x.d.status === status);
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(q.day || '') ? q.day : '';
+    const type = q.type || '', find = String(q.q || '').trim().toLowerCase();
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const travelDay = (b) => { try { return iso(D().legStart(D().tripBy(b.trip), b.from)); } catch (e) { return ''; } };
+    const all = allDocs().map((x) => Object.assign(x, { day: travelDay(x.b), pet: petName(x.b, x.d.pet) }));
+    const rows = all.filter((x) => (status === 'all' || x.d.status === status) && (!day || x.day === day) && (!type || x.d.type === type)
+      && (!find || [x.b.ref, x.b.name, x.b.email, x.pet].some((v) => String(v || '').toLowerCase().includes(find))))
+      .sort((x, y) => (x.day || '9').localeCompare(y.day || '9') || x.b.ref.localeCompare(y.b.ref) || x.pet.localeCompare(y.pet) || String(x.d.uploaded || '').localeCompare(String(y.d.uploaded || '')));
+    const days = [...new Set(all.map((x) => x.day).filter(Boolean))].sort();
+    const types = [...new Set(all.map((x) => x.d.type))].sort();
+    const link = (extra) => '#/admin/documents?' + new URLSearchParams(Object.assign({ status }, day && { day }, type && { type }, find && { q: find }, extra));
+    const niceDay = (d) => d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'No travel day';
+    let last = null;
+    const body = rows.map(({ d, b, day: dd, pet }) => {
+      const head = dd !== last ? `<tr class="group"><th colspan="6" scope="colgroup">${esc(niceDay(dd))} · ${esc(b.trip)}</th></tr>` : '';
+      last = dd;
+      return `${head}<tr><td data-label="Booking"><a href="#/admin/booking/${b.ref}">${b.ref}</a><br><small>${esc(b.from)} to ${esc(b.to)}</small></td>
+        <td data-label="Customer">${esc(b.name)}</td><td data-label="Pet">${esc(pet)}</td>
+        <td data-label="Document"><strong>${esc(typeLabel(d.type))}</strong><br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small></td>
+        <td data-label="Status">${badge(d.status, DOC_LABEL[d.status] || d.status)}</td>
+        <td data-label="">${d.status === 'pending' ? `<button class="btn btn-small" data-doc="${d.id}" data-ref="${b.ref}" data-act="approved">Approve</button>
+          <button class="btn btn-small btn-light" data-doc="${d.id}" data-ref="${b.ref}" data-act="rejected">Reject</button>` : ''}</td></tr>`;
+    }).join('');
     shell('documents', 'Documents', `<h1>Pet documents</h1>
-      <nav class="dadm-tabs">${['pending', 'approved', 'rejected', 'all'].map((s) => `<a href="#/admin/documents?status=${s}"${s === status ? ' aria-current="page"' : ''}>${s[0].toUpperCase() + s.slice(1)}</a>`).join('')}</nav>
-      <div class="card">${rows.length ? `<ul class="adm-list">${rows.map(({ d, b }) => docRow(b, d).replace('</strong> ·', `</strong> · <a href="#/admin/booking/${b.ref}">${b.ref}</a> ·`)).join('')}</ul>` : '<p>Nothing here.</p>'}
-      <p class="hint">In the real console you open each file to check it before approving. Here the uploads are only file names.</p></div>`);
+      <nav class="dadm-tabs">${['pending', 'approved', 'rejected', 'all'].map((s) => `<a href="${link({ status: s })}"${s === status ? ' aria-current="page"' : ''}>${s[0].toUpperCase() + s.slice(1)}</a>`).join('')}</nav>
+      <form class="card doc-filters" id="doc-filters">
+        <label>Travel day<select name="day"><option value="">All days</option>${days.map((x) => `<option value="${x}"${x === day ? ' selected' : ''}>${esc(niceDay(x))} (${all.filter((y) => y.day === x).length})</option>`).join('')}</select></label>
+        <label>Document<select name="type"><option value="">All types</option>${types.map((t) => `<option value="${esc(t)}"${t === type ? ' selected' : ''}>${esc(typeLabel(t))}</option>`).join('')}</select></label>
+        <label>Booking, customer or pet<input name="q" value="${esc(find)}" placeholder="CT-ABC123, name, email or pet"></label>
+        <div><button class="btn" type="submit">Filter</button>${day || type || find ? ` <a href="#/admin/documents?status=${status}">Clear</a>` : ''}</div>
+      </form>
+      <div class="card">${rows.length ? `<div class="tbl-wrap"><table class="tbl doc-index"><thead><tr><th>Booking</th><th>Customer</th><th>Pet</th><th>Document</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table></div>` : '<p>Nothing here.</p>'}
+      <p class="hint">Grouped by the day each customer boards the coach. In the real console every file is stored encrypted and filed by booking and pet, and you open it to check before approving. Here the uploads are only file names.</p></div>`);
+    on('#doc-filters', 'submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      location.hash = '#/admin/documents?' + new URLSearchParams(Object.assign({ status }, ...['day', 'type', 'q'].map((k) => (f.get(k) ? { [k]: f.get(k) } : {}))));
+    });
     wireDocs(() => viewDocuments(q));
   }
 

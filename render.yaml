@@ -31,5 +31,7 @@ services:
         generateValue: true
       - key: SESSION_SECRET
         generateValue: true
+      - key: DOCUMENT_KEY
+        generateValue: true  # encrypts uploaded pet documents: copy it from Render into a password manager
       - key: ADMIN_PASSWORD
         sync: false        # Render asks you to type this when you create the service

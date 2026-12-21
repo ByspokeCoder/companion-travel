@@ -58,6 +58,18 @@ function migrate(db) {
   // Which checklist row an upload was made for (null for older or general uploads).
   const docCols = db.prepare(`SELECT name FROM pragma_table_info('pet_documents')`).all().map((c) => c.name);
   if (!docCols.includes('requirement_key')) db.exec('ALTER TABLE pet_documents ADD COLUMN requirement_key TEXT');
+  // The document index (Andrew, 2026-12-21): who, which pet and which travel day each
+  // file is for, copied from the booking so the list can be filtered and exported.
+  // Kept up to date by refreshIndex() in index.js. encrypted = 1 once the file on
+  // disk is AES-256-GCM encrypted (storage.js).
+  const indexCols = {
+    customer_name: 'TEXT', customer_email: 'TEXT', pet_name: 'TEXT', pet_species: 'TEXT',
+    trip_code: 'TEXT', travel_date: 'TEXT', from_stop: 'TEXT', to_stop: 'TEXT', direction: 'TEXT',
+    encrypted: 'INTEGER NOT NULL DEFAULT 0',
+  };
+  for (const [c, type] of Object.entries(indexCols)) if (!docCols.includes(c)) db.exec(`ALTER TABLE pet_documents ADD COLUMN ${c} ${type}`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_pet_docs_travel ON pet_documents(travel_date);
+    CREATE INDEX IF NOT EXISTS idx_pet_docs_pet ON pet_documents(booking_dog_id);`);
 }
 
 module.exports = { migrate };

@@ -103,7 +103,13 @@ test('document upload, access control, and admin review', async () => {
     assert.equal(doc.booking_id, 1); assert.equal(doc.booking_dog_id, 1); assert.equal(doc.status, 'pending');
     assert.equal(doc.original_name, 'pass_wd.pdf');
     assert.ok(fs.existsSync(path.join(uploadDir, doc.stored_name)));
-    assert.deepEqual(fs.readdirSync(uploadDir), [doc.stored_name]);
+    // Filed by booking and pet, under a name that says what it is, and encrypted on disk.
+    assert.match(doc.stored_name, /^bookings\/CT-ABC123\/pet-1-biscuit\/\d{4}-\d{2}-\d{2}_pet-passport_[0-9a-f]{8}\.pdf\.enc$/);
+    assert.equal(doc.encrypted, 1);
+    const onDisk = fs.readFileSync(path.join(uploadDir, doc.stored_name));
+    assert.equal(onDisk.subarray(0, 4).toString(), 'CTD1'); assert.ok(!onDisk.includes(Buffer.from('%PDF')));
+    // Indexed with customer and pet.
+    assert.equal(doc.customer_name, 'Jo Bloggs'); assert.equal(doc.customer_email, 'jo@example.com'); assert.equal(doc.pet_name, 'Biscuit');
     assert.equal(events.at(-1)[0], 'document.uploaded');
 
     page = await (await fetch(`${base}/documents/booking`, { headers: { cookie: cust } })).text();
@@ -112,6 +118,8 @@ test('document upload, access control, and admin review', async () => {
     // owner can fetch their file with safe headers; another booking cannot
     r = await fetch(`${base}/documents/file/${doc.id}`, { headers: { cookie: cust } });
     assert.equal(r.status, 200); assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.deepEqual(Buffer.from(await r.clone().arrayBuffer()), PDF); // decrypted for the owner
+    assert.match(r.headers.get('content-disposition'), /CT-ABC123 Biscuit - EU pet passport\.pdf/);
     assert.match(r.headers.get('content-security-policy'), /sandbox/);
     const other = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-ZZZ999', email: 'sam@example.com' }));
     assert.equal((await fetch(`${base}/documents/file/${doc.id}`, { headers: { cookie: other } })).status, 404);
@@ -399,4 +407,81 @@ test('each checklist row has its own Upload button; the upload counts for that r
     html = await pageHtml();
     assert.match(rex(), />Please re-upload</); assert.match(rex(), /Number not readable/);
   } finally { server.close(); }
+});
+
+test('document store: encrypted, indexed by travel day, old files moved, tampering caught', async () => {
+  const { DatabaseSync: DB } = require('node:sqlite');
+  const db = new DB(':memory:');
+  db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, reference TEXT UNIQUE, trip_id INTEGER, customer_name TEXT, customer_email TEXT, status TEXT, from_stop TEXT, to_stop TEXT);
+    CREATE TABLE booking_dogs (id INTEGER PRIMARY KEY, booking_id INTEGER, name TEXT, species TEXT, size TEXT);
+    INSERT INTO bookings VALUES (1,'CT-AAA111',1,'Ann Lee','ann@example.com','paid','Valencia','Maidstone'),(2,'CT-BBB222',2,'Bo Ray','bo@example.com','paid','Malaga','Calais');
+    INSERT INTO booking_dogs VALUES (1,1,'Luna','cat','small'),(2,2,'Rex','dog','large');`);
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
+  const days = { 1: '2027-06-01', 2: '2027-06-08' };
+  const travelInfo = (b) => ({ trip_code: `TRIP-${b.trip_id}`, travel_date: days[b.trip_id], from_stop: b.from_stop, to_stop: b.to_stop });
+  // An upload from before encryption: plain file with a random name at the top of the folder.
+  require('../enquiries-docs/db').migrate(db);
+  fs.writeFileSync(path.join(uploadDir, 'old-uuid.pdf'), PDF);
+  const sha = require('node:crypto').createHash('sha256').update(PDF).digest('hex');
+  db.prepare(`INSERT INTO pet_documents (booking_id, booking_dog_id, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, requirement_key, uploaded_at)
+    VALUES (2, 2, 'rabies_vaccination', 'scan.pdf', 'old-uuid.pdf', 'application/pdf', ?, ?, 'rabies', '2026-12-01 10:00:00')`).run(PDF.length, sha);
+
+  const key = 'k'.repeat(40);
+  const app = express();
+  const router = createRouter({ db, uploadDir, secret: 's', adminPassword: 'pw', documentKey: key, travelInfo, travelDirection: () => 'to_gb', notify() {} });
+  app.use(router);
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    // Old file encrypted and refiled; index filled in.
+    const old = db.prepare('SELECT * FROM pet_documents WHERE id = 1').get();
+    assert.equal(old.encrypted, 1); assert.match(old.stored_name, /^bookings\/CT-BBB222\/pet-2-rex\/2026-12-01_rabies_[0-9a-f]{8}\.pdf\.enc$/);
+    assert.ok(!fs.existsSync(path.join(uploadDir, 'old-uuid.pdf')));
+    assert.equal(old.travel_date, '2027-06-08'); assert.equal(old.trip_code, 'TRIP-2'); assert.equal(old.pet_name, 'Rex'); assert.equal(old.pet_species, 'dog');
+    assert.equal(old.customer_email, 'bo@example.com'); assert.equal(old.direction, 'to_gb'); assert.equal(old.from_stop, 'Malaga');
+
+    // A new upload for the other booking.
+    const cust = cookieOf(await post(`${base}/documents/lookup`, { reference: 'CT-AAA111', email: 'ann@example.com' }));
+    const r = await uploadDoc(base, cust, { requirement: 'microchip', booking_dog_id: '1' }, PDF, 'chip.pdf', 'CT-AAA111');
+    assert.equal(r.status, 303);
+    const doc = db.prepare('SELECT * FROM pet_documents WHERE booking_id = 1').get();
+    assert.equal(doc.travel_date, '2027-06-01'); assert.equal(doc.pet_name, 'Luna'); assert.match(doc.stored_name, /^bookings\/CT-AAA111\/pet-1-luna\/.*_microchip_/);
+
+    // Admin index: grouped by travel day, filterable by day, type and search.
+    const admin = cookieOf(await post(`${base}/admin/login`, { password: 'pw' }));
+    const get = async (qs) => (await fetch(`${base}/admin/documents?${qs}`, { headers: { cookie: admin } })).text();
+    const all = await get('status=all');
+    assert.ok(all.indexOf('1 Jun 2027') < all.indexOf('8 Jun 2027')); assert.match(all, /Luna/); assert.match(all, /Rex/);
+    assert.match(all, /<option value="2027-06-01">/);
+    let f = await get('status=all&day=2027-06-08'); assert.match(f, /Rex/); assert.doesNotMatch(f, /Luna<\/td>/);
+    f = await get('status=all&q=ann%40example'); assert.match(f, /Luna/); assert.doesNotMatch(f, /Rex<\/td>/);
+    f = await get('status=all&type=rabies_vaccination'); assert.match(f, /Rex/); assert.doesNotMatch(f, /Luna<\/td>/);
+    const detail = await (await fetch(`${base}/admin/documents/${doc.id}`, { headers: { cookie: admin } })).text();
+    assert.match(detail, /2027-06-01 · Valencia to Maidstone · TRIP-1/); assert.match(detail, /stored encrypted/);
+
+    // Backups: list and verify.
+    assert.deepEqual(router.documentStore.listFiles(), [old.stored_name, doc.stored_name].sort());
+    assert.ok(router.documentStore.verify().every((v) => v.ok));
+
+    // A tampered file is refused, not served.
+    const file = path.join(uploadDir, doc.stored_name);
+    const buf = fs.readFileSync(file); buf[buf.length - 1] ^= 1; fs.writeFileSync(file, buf);
+    assert.equal((await fetch(`${base}/admin/documents/${doc.id}/file`, { headers: { cookie: admin } })).status, 500);
+    assert.equal(router.documentStore.verify().find((v) => v.id === doc.id).ok, false);
+
+    // The wrong key cannot open the files.
+    const wrong = createRouter({ db, uploadDir, secret: 's', documentKey: 'z'.repeat(40), notify() {} });
+    assert.equal(wrong.documentStore.verify().find((v) => v.id === old.id).ok, false);
+  } finally { server.close(); }
+});
+
+test('document store: key rules', () => {
+  const { keyFrom, loadKey } = require('../enquiries-docs/storage');
+  assert.equal(keyFrom('a'.repeat(64)).length, 32);
+  assert.throws(() => keyFrom('short'), /at least 32/);
+  assert.throws(() => loadKey({ uploadDir: '/tmp/x', production: true }), /DOCUMENT_KEY must be set/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'));
+  const k1 = loadKey({ uploadDir: path.join(dir, 'uploads') });
+  assert.deepEqual(loadKey({ uploadDir: path.join(dir, 'uploads') }), k1); // the local key is kept
+  assert.equal(fs.statSync(path.join(dir, 'document.key')).mode & 0o777, 0o600);
 });

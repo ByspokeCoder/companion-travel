@@ -25,9 +25,14 @@ The router exposes `router.requireAdmin` so other modules can share the same adm
 
 ## Environment
 - `ADMIN_PASSWORD` (required for admin), `SESSION_SECRET` (required in production), `UPLOAD_DIR` (default `data/uploads`).
+- `DOCUMENT_KEY` (required in production): encrypts every uploaded file. 64 hex characters, or any text of 32+ characters. **Keep a copy somewhere safe (a password manager), separate from backups: without it the files cannot be opened.** Locally, a key is made once in `data/document.key`.
 
 ## Storage and security
-- Files are stored on the server disk in `UPLOAD_DIR` under random names, never in `public/` and never in git (`data/uploads/` must stay in `.gitignore`).
+- Files are encrypted (AES-256-GCM, `storage.js`) before they are written, never in `public/` and never in git (`data/uploads/` must stay in `.gitignore`). Each file carries its own IV and tag, and its SHA-256 is checked when it is opened, so a damaged or swapped file is refused.
+- Filed by booking and pet, under names that say what they are: `UPLOAD_DIR/bookings/CT-ABC123/pet-12-bella/2026-12-21_rabies_1a2b3c4d.pdf.enc` (`whole-booking/` for files not tied to one pet). Files from before encryption are encrypted and moved at start-up.
+- The index is the `pet_documents` table: document type and checklist row, customer name and email, pet name and species, trip code, travel day (the day the customer boards at their joining stop), joining and leaving stops, travel direction, review status and expiry. `travelInfo(booking)` (from server.js) supplies the trip and travel day; the index is refreshed at start-up, after each upload and when the admin list opens, so a booking moved to another coach shows its new day.
+- `/admin/documents` lists every file grouped by travel day, with filters for day, document type and booking/customer/pet search. Downloads get a clear name, e.g. `2027-06-01 CT-ABC123 Bella - Rabies vaccination record.pdf`.
+- Backups: copy the database and the whole `UPLOAD_DIR` folder. `router.documentStore.listFiles()` lists the files; `router.documentStore.verify()` checks every indexed file is present and opens with the current key.
 - File type is checked from the file's contents (PDF, JPG, PNG, HEIC only), 10 MB max.
 - Customers only ever see their own booking's files. Files are served with `nosniff` and a sandbox CSP.
 - Every upload, view by admin, approval and rejection is logged in `pet_document_events`.

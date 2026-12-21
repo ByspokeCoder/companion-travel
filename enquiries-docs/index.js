@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { migrate } = require('./db');
+const { createDocumentStore, loadKey } = require('./storage');
 const { checklist, documentStatus } = require('./checklist');
 const { DOC_TYPES, REQUIREMENTS, SPECIES, requirementsFor, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES } = require('./config');
 const sec = require('./security');
@@ -36,6 +37,10 @@ module.exports = function createEnquiriesDocsRouter({
   currentBookings = () => [],
   accountHome = '/account',
   accountUrl = () => accountHome, // (reference) => that booking's My account page
+  // (booking) => { trip_code, travel_date, from_stop, to_stop }: the booking module
+  // knows the trip; this fills the document index's travel day.
+  travelInfo = () => ({}),
+  documentKey = process.env.DOCUMENT_KEY, // encrypts every uploaded file (storage.js)
 } = {}) {
   if (!db) throw new Error('createEnquiriesDocsRouter needs { db }');
   if (!secret) {
@@ -44,7 +49,7 @@ module.exports = function createEnquiriesDocsRouter({
     console.warn('[enquiries-docs] SESSION_SECRET not set; using a random one (sessions reset on restart)');
   }
   migrate(db);
-  fs.mkdirSync(uploadDir, { recursive: true, mode: 0o700 });
+  const store = createDocumentStore({ uploadDir, key: loadKey({ documentKey, uploadDir, production: process.env.NODE_ENV === 'production' }) });
 
   const router = express.Router();
   const form = express.urlencoded({ extended: false, limit: '50kb' });
@@ -64,8 +69,8 @@ module.exports = function createEnquiriesDocsRouter({
     dogs: db.prepare(`SELECT * FROM booking_dogs WHERE booking_id = ?${
       db.prepare(`SELECT 1 FROM pragma_table_info('booking_dogs') WHERE name = 'active'`).get() ? ' AND active = 1' : ''} ORDER BY id`),
     docsForBooking: db.prepare(`SELECT * FROM pet_documents WHERE booking_id = ? ORDER BY uploaded_at DESC, id DESC`),
-    insertDoc: db.prepare(`INSERT INTO pet_documents (booking_id,booking_dog_id,doc_type,original_name,stored_name,mime_type,size_bytes,sha256,expires_on,customer_note,requirement_key)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`),
+    insertDoc: db.prepare(`INSERT INTO pet_documents (booking_id,booking_dog_id,doc_type,original_name,stored_name,mime_type,size_bytes,sha256,expires_on,customer_note,requirement_key,encrypted)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,1)`),
     doc: db.prepare(`SELECT d.*, b.reference, b.customer_name, b.customer_email, g.name AS dog_name
       FROM pet_documents d JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.id = ?`),
     event: db.prepare(`INSERT INTO pet_document_events (document_id, actor, action, note) VALUES (?,?,?,?)`),
@@ -74,7 +79,54 @@ module.exports = function createEnquiriesDocsRouter({
     enquiries: db.prepare(`SELECT * FROM enquiries WHERE (? = 'all' OR status = ?) ORDER BY created_at DESC, id DESC LIMIT 200`),
     enquiry: db.prepare(`SELECT * FROM enquiries WHERE id = ?`),
     updateEnquiry: db.prepare(`UPDATE enquiries SET status = ?, admin_note = ?, updated_at = datetime('now') WHERE id = ?`),
+    indexRows: db.prepare(`SELECT d.id, d.booking_id, b.customer_name, b.customer_email, g.name AS pet_name, ${
+      db.prepare(`SELECT 1 FROM pragma_table_info('booking_dogs') WHERE name = 'species'`).get() ? 'g.species' : 'NULL'} AS pet_species
+      FROM pet_documents d JOIN bookings b ON b.id = d.booking_id
+      LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE (? IS NULL OR d.booking_id = ?)`),
+    setIndex: db.prepare(`UPDATE pet_documents SET customer_name = ?, customer_email = ?, pet_name = ?, pet_species = ?, trip_code = ?, travel_date = ?,
+      from_stop = ?, to_stop = ?, direction = ? WHERE id = ?`),
   };
+
+  // ---------- Document index ----------
+  // Copies who, which pet and which travel day onto each document row, so staff
+  // can find every file by customer, pet or day. Run at start-up, after each
+  // upload and before the admin list (bookings can move to another coach).
+  function refreshIndex(bookingId = null) {
+    const bookings = new Map();
+    for (const r of q.indexRows.all(bookingId, bookingId)) {
+      if (!bookings.has(r.booking_id)) {
+        const b = q.bookingById.get(r.booking_id);
+        let info = {}, dir = null;
+        try { info = travelInfo(b) || {}; dir = travelDirection(b); } catch (e) { console.warn('[enquiries-docs] travel info failed', e.message); }
+        bookings.set(r.booking_id, { info, dir });
+      }
+      const { info, dir } = bookings.get(r.booking_id);
+      q.setIndex.run(r.customer_name ?? null, r.customer_email ?? null, r.pet_name ?? null, r.pet_species ?? null, info.trip_code ?? null, info.travel_date ?? null,
+        info.from_stop ?? null, info.to_stop ?? null, dir ?? null, r.id);
+    }
+  }
+
+  // Files uploaded before encryption: encrypt them and file them by booking and pet.
+  function encryptOldFiles() {
+    const old = db.prepare(`SELECT d.*, b.reference, g.name AS pet_name_now FROM pet_documents d JOIN bookings b ON b.id = d.booking_id
+      LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.encrypted = 0`).all();
+    for (const d of old) {
+      try {
+        const buf = store.read(d);
+        if (!buf) { console.warn(`[enquiries-docs] document ${d.id}: file ${d.stored_name} is missing`); continue; }
+        const rel = store.save(buf, { reference: d.reference, petId: d.booking_dog_id, petName: d.pet_name_now, docType: d.requirement_key || d.doc_type, ext: ALLOWED_TYPES[d.mime_type] || 'bin', when: new Date(`${d.uploaded_at}Z`) });
+        db.prepare('UPDATE pet_documents SET stored_name = ?, encrypted = 1 WHERE id = ?').run(rel, d.id);
+        fs.rmSync(store.abs(d.stored_name), { force: true });
+        q.event.run(d.id, 'system', 'encrypted', `moved to ${rel}`);
+      } catch (e) { console.warn(`[enquiries-docs] could not encrypt document ${d.id}: ${e.message}`); }
+    }
+  }
+  encryptOldFiles();
+  refreshIndex();
+
+  // A name that says what the file is, for downloads: 2027-06-01 CT-ABC123 Bella - Rabies vaccination.pdf
+  const friendlyName = (d) => [d.travel_date, d.reference, d.pet_name || d.dog_name || 'All pets'].filter(Boolean).join(' ')
+    + ` - ${docLabel(d).split(':')[0]}.${ALLOWED_TYPES[d.mime_type] || 'bin'}`;
 
   // ---------- Enquiries ----------
 
@@ -312,13 +364,13 @@ module.exports = function createEnquiriesDocsRouter({
     else if (!mime || !ALLOWED_TYPES[mime]) errs.push('Please upload a PDF, JPG, PNG or HEIC file.');
     if (errs.length) return res.status(400).send(bookingPage(req, booking, { errs }));
 
-    // Stored under a random name outside any public folder; never the user's name.
-    const stored = `${crypto.randomUUID()}.${ALLOWED_TYPES[mime]}`;
-    fs.writeFileSync(path.join(uploadDir, stored), file.buffer, { mode: 0o600 });
+    // Encrypted, outside any public folder, filed by booking and pet (storage.js); never under the customer's file name.
+    const stored = store.save(file.buffer, { reference: booking.reference, petId: pet?.id, petName: pet?.name, docType: requirementKey || docType, ext: ALLOWED_TYPES[mime] });
     const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
     const original = path.basename(file.originalname || 'document').replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'document';
     const r = q.insertDoc.run(booking.id, dogId, docType, original, stored, mime, file.size, sha, expires || null, trim(b.customer_note, 500) || null, requirementKey);
     const id = Number(r.lastInsertRowid);
+    refreshIndex(booking.id);
     q.event.run(id, `customer:${booking.customer_email}`, 'uploaded', null);
     notify('document.uploaded', { id, booking: booking.reference, type: docType });
     const back = safeReturn(b.returnTo);
@@ -328,16 +380,21 @@ module.exports = function createEnquiriesDocsRouter({
   }
 
   function sendFile(res, doc) {
-    const file = path.join(uploadDir, doc.stored_name);
-    if (!fs.existsSync(file)) return res.status(404).send('File missing.');
+    let buf;
+    try { buf = store.read(doc); } catch (e) {
+      console.error(`[enquiries-docs] ${e.message}`);
+      return res.status(500).send('This file could not be opened (wrong key or damaged file).');
+    }
+    if (!buf) return res.status(404).send('File missing.');
+    const name = friendlyName(doc);
     res.set({
       'Content-Type': doc.mime_type,
-      'Content-Disposition': `${doc.mime_type === 'image/heic' ? 'attachment' : 'inline'}; filename="${doc.original_name.replace(/"/g, '')}"`,
+      'Content-Disposition': `${doc.mime_type === 'image/heic' ? 'attachment' : 'inline'}; filename="${name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
       'Cache-Control': 'private, no-store',
     });
-    fs.createReadStream(file).pipe(res);
+    res.send(buf);
   }
 
   router.get('/documents/file/:id', (req, res) => {
@@ -374,18 +431,47 @@ module.exports = function createEnquiriesDocsRouter({
 
   const STATUS_TABS = (base, current, list) => `<nav class="tabs">${list.map((s) => `<a href="${base}?status=${s}"${s === current ? ' aria-current="page"' : ''}>${s.replace('_', ' ')}</a>`).join('')}</nav>`;
 
+  // The document index: every file by travel day, booking, customer, pet and type.
   router.get('/admin/documents', requireAdmin, (req, res) => {
+    refreshIndex();
     const status = ['pending', 'approved', 'rejected', 'all'].includes(req.query.status) ? req.query.status : 'pending';
-    const rows = db.prepare(`SELECT d.*, b.reference, b.customer_name, g.name AS dog_name FROM pet_documents d
+    const day = DATE_RE.test(req.query.day || '') ? req.query.day : '';
+    const type = DOC_TYPES[req.query.type] ? req.query.type : '';
+    const find = trim(req.query.q, 80);
+    const like = `%${find.toLowerCase()}%`;
+    const rows = db.prepare(`SELECT d.*, b.reference, coalesce(d.customer_name, b.customer_name) AS customer_name, g.name AS dog_name FROM pet_documents d
       JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id
-      WHERE (? = 'all' OR d.status = ?) ORDER BY d.uploaded_at ${status === 'pending' ? 'ASC' : 'DESC'}, d.id LIMIT 300`).all(status, status);
+      WHERE (? = 'all' OR d.status = ?) AND (? = '' OR d.travel_date = ?) AND (? = '' OR d.doc_type = ?)
+        AND (? = '' OR lower(b.reference) LIKE ? OR lower(coalesce(d.customer_name, '')) LIKE ? OR lower(coalesce(d.customer_email, '')) LIKE ? OR lower(coalesce(d.pet_name, '')) LIKE ?)
+      ORDER BY d.travel_date IS NULL, d.travel_date, b.reference, d.pet_name IS NULL, d.pet_name, d.uploaded_at, d.id LIMIT 500`)
+      .all(status, status, day, day, type, type, find, like, like, like, like);
+    const days = db.prepare(`SELECT travel_date, count(*) n FROM pet_documents WHERE travel_date IS NOT NULL GROUP BY travel_date ORDER BY travel_date`).all();
+    const keep = (extra) => { const p = new URLSearchParams({ status, ...(day && { day }), ...(type && { type }), ...(find && { q: find }), ...extra }); return `/admin/documents?${p}`; };
+    const tabs = `<nav class="tabs">${['pending', 'approved', 'rejected', 'all'].map((s) => `<a href="${esc(keep({ status: s }))}"${s === status ? ' aria-current="page"' : ''}>${s}</a>`).join('')}</nav>`;
+    const niceDay = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'No travel day');
+    let lastDay;
+    const body = rows.map((d) => {
+      const head = d.travel_date !== lastDay ? `<tr class="group"><th colspan="7" scope="colgroup">${esc(niceDay(d.travel_date))}${d.trip_code ? ` · ${esc(d.trip_code)}` : ''}</th></tr>` : '';
+      lastDay = d.travel_date;
+      return `${head}<tr><td data-label="Booking"><a href="/admin/documents?${esc(new URLSearchParams({ status: 'all', q: d.reference }))}">${esc(d.reference)}</a>${d.from_stop ? `<br><small>${esc(d.from_stop)} to ${esc(d.to_stop)}</small>` : ''}</td>
+        <td data-label="Customer">${esc(d.customer_name)}</td><td data-label="Pet">${esc(d.pet_name || d.dog_name || 'All pets')}</td>
+        <td data-label="Document" class="primary"><a href="/admin/documents/${d.id}">${esc(docLabel(d))}</a></td>
+        <td data-label="Status">${badge(d.status)}</td>
+        <td data-label="Expires" class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '-')}</td>
+        <td data-label="Uploaded">${esc(String(d.uploaded_at).slice(0, 16))}</td></tr>`;
+    }).join('');
     res.set('Cache-Control', 'no-store').send(page('Documents', `
-      <h1>Pet documents</h1>${STATUS_TABS('/admin/documents', status, ['pending', 'approved', 'rejected', 'all'])}
-      ${rows.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>Type</th><th>Uploaded</th><th>Booking</th><th>Customer</th><th>Pet</th><th>Expires</th><th>Status</th></tr></thead><tbody>
-      ${rows.map((d) => `<tr><td data-label="Type" class="primary"><a href="/admin/documents/${d.id}">${esc(docLabel(d))}</a></td>
-        <td data-label="Uploaded">${esc(d.uploaded_at)}</td><td data-label="Booking">${esc(d.reference)}</td><td data-label="Customer">${esc(d.customer_name)}</td><td data-label="Pet">${esc(d.dog_name || 'All')}</td>
-        <td data-label="Expires" class="${d.expires_on && d.expires_on < today() ? 'expired' : ''}">${esc(d.expires_on || '-')}</td><td data-label="Status">${badge(d.status)}</td></tr>`).join('')}
-      </tbody></table></div>` : '<p class="muted">Nothing here.</p>'}`, { admin: true }));
+      <h1>Pet documents</h1>${tabs}
+      <form method="get" action="/admin/documents" class="card filters">
+        <input type="hidden" name="status" value="${esc(status)}">
+        <label>Travel day<select name="day"><option value="">All days</option>${days.map((x) => `<option value="${x.travel_date}"${x.travel_date === day ? ' selected' : ''}>${esc(niceDay(x.travel_date))} (${x.n})</option>`).join('')}</select></label>
+        <label>Document<select name="type"><option value="">All types</option>${Object.entries(DOC_TYPES).map(([k, v]) => `<option value="${k}"${k === type ? ' selected' : ''}>${esc(v.label.split(':')[0])}</option>`).join('')}</select></label>
+        <label>Booking, customer or pet<input name="q" value="${esc(find)}" maxlength="80" placeholder="CT-ABC123, name, email or pet"></label>
+        <div class="buttons"><button type="submit" class="btn">Filter</button>${day || type || find ? ' <a href="/admin/documents?status=' + status + '">Clear</a>' : ''}</div>
+      </form>
+      ${rows.length ? `<div class="table-wrap"><table class="stack tbl"><thead><tr><th>Booking</th><th>Customer</th><th>Pet</th><th>Document</th><th>Status</th><th>Expires</th><th>Uploaded</th></tr></thead><tbody>
+      ${body}</tbody></table></div>` : '<p class="muted">Nothing here.</p>'}
+      <p class="muted">Files are stored encrypted, filed by booking and pet. Grouped by the day each customer boards the coach.</p>`, { admin: true }));
   });
 
   router.get('/admin/documents/:id', requireAdmin, (req, res) => {
@@ -405,7 +491,8 @@ module.exports = function createEnquiriesDocsRouter({
       <dl class="meta">
         <dt>Booking</dt><dd>${esc(d.reference)} · ${esc(d.customer_name)} · <a href="mailto:${esc(d.customer_email)}">${esc(d.customer_email)}</a></dd>
         <dt>Pet</dt><dd>${esc(d.dog_name || 'All pets on booking')}</dd>
-        <dt>File</dt><dd><a href="${fileUrl}" download="${esc(d.original_name)}">${esc(d.original_name)}</a> · ${(d.size_bytes / 1024).toFixed(0)} KB</dd>
+        <dt>Travel day</dt><dd>${esc(d.travel_date || 'Not known')}${d.from_stop ? ` · ${esc(d.from_stop)} to ${esc(d.to_stop)}` : ''}${d.trip_code ? ` · ${esc(d.trip_code)}` : ''}</dd>
+        <dt>File</dt><dd><a href="${fileUrl}" download="${esc(friendlyName(d))}">${esc(friendlyName(d))}</a> · ${(d.size_bytes / 1024).toFixed(0)} KB${d.encrypted ? ' · stored encrypted' : ''}<br><small class="muted">Sent as ${esc(d.original_name)} · filed at ${esc(d.stored_name)}</small></dd>
         <dt>Expires</dt><dd class="${expired ? 'expired' : ''}">${esc(d.expires_on || 'Not given')}${expired ? ' (expired)' : ''}</dd>
         <dt>Customer note</dt><dd>${esc(d.customer_note || '-')}</dd>
         <dt>SHA-256</dt><dd class="mono">${esc(d.sha256)}</dd>
@@ -469,5 +556,14 @@ module.exports = function createEnquiriesDocsRouter({
   // For the My account booking page: the same checklist and upload form.
   router.renderDocumentsPanel = (booking, opts) => documentsPanel(booking, opts);
   router.documentsUrl = bookingUrl;
+  // For backups and checks: the encrypted file store, and a check that every indexed file is there and opens.
+  router.documentStore = {
+    uploadDir: store.root,
+    listFiles: () => store.listFiles(),
+    refreshIndex,
+    verify: () => db.prepare('SELECT * FROM pet_documents ORDER BY id').all().map((d) => {
+      try { const ok = !!store.read(d); return { id: d.id, stored_name: d.stored_name, ok, error: ok ? null : 'missing' }; } catch (e) { return { id: d.id, stored_name: d.stored_name, ok: false, error: e.message }; }
+    }),
+  };
   return router;
 };
