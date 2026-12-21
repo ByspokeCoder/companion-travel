@@ -385,7 +385,7 @@
       { name: 'Enquiries', rows: [['Received', 'Status', 'Name', 'Email', 'Topic', 'Message', 'Staff note']]
         .concat((db.enquiries || []).map((e) => [e.created, ENQ_LABEL[e.status] || e.status, e.name, e.email, e.topic, e.message, e.note])) },
       { name: 'Documents', rows: [['Booking', 'Pet', 'Document', 'File', 'Uploaded', 'Status', 'Note']]
-        .concat(allDocs().map(({ d, b }) => [b.ref, petName(b, d.pet), typeLabel(d.type), d.file, d.uploaded, DOC_LABEL[d.status] || d.status, d.note])) },
+        .concat(allDocs().map(({ d, b }) => [b.ref, petName(b, d.pet), typeLabel(d.type), d.file, d.uploaded, d.replacedBy ? 'Replaced' : DOC_LABEL[d.status] || d.status, d.note])) },
       { name: 'Refunds', rows: [['Booking', 'Customer', 'Amount (EUR)', 'Reason', 'Status', 'Recorded', 'How paid']]
         .concat([].concat.apply([], bk.map((b) => (b.refunds || []).map((r) => [b.ref, b.name, eur(r.amount), r.reason, REFUND_LABEL[r.status], r.created, r.note])))) },
       { name: 'Departures', rows: [['Code', 'Date', 'From', 'To', 'Status', 'Seats sold', 'Pet bays sold']]
