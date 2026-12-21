@@ -185,6 +185,116 @@
   }
   const allPets = (b) => [].concat.apply([], b.passengers.map((p) => p.pets));
 
+  // ---------- Requirements checklist per booking (same rules as lib/requirements.js) ----------
+  // Payment; passport or ID per person where the journey checks it (details valid, then checked by
+  // staff); each pet's documents approved; each overnight hotel booked by staff. Staff ticks are kept
+  // in b.checks. When everything is done the boarding passes are issued (b.passesIssuedAt) and the
+  // customer is emailed (demo: added to the booking's emails, nothing is sent).
+  const REMINDER_FROM_DAYS = 30, REMINDER_EVERY_DAYS = 7, REMINDER_LAST_WEEK_EVERY_DAYS = 2;
+  const shortDay = (iso) => iso ? fmtDate(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  function checklist(b) {
+    const { t, from, to } = legOf(b), dir = legDirection(b.from, b.to), ticks = b.checks || {};
+    const start = addDays(t.date, ((from && from.day) || 1) - 1), arrive = addDays(t.date, ((to && (to.arriveDay || to.day)) || 1) - 1);
+    const manual = (key, label, detail) => ({ key, label, who: 'staff', manual: true, done: !!ticks[key], status: ticks[key] ? 'done' : 'needed', detail, note: (ticks[key] || {}).note || '', doneAt: (ticks[key] || {}).at || null });
+    const groups = [];
+    const due = amountDue(b);
+    groups.push({ title: 'Payment', items: [{ key: 'payment', label: 'Paid in full', who: 'customer', done: b.status === 'paid', status: b.status === 'paid' ? 'done' : 'needed',
+      detail: b.status === 'paid' || !due ? '' : due.kind === 'balance' ? `Balance of ${money(due.cents)} due by ${shortDay(b.balanceDue)}` : `${money(due.cents)} to pay` }] });
+    b.passengers.forEach((p, n) => {
+      const rule = CTCountries.idRule(p.id_country, p.id_type, dir);
+      if (!rule.required) return;
+      const kind = p.id_type ? CTCountries.idLabel(p.id_type) : 'Passport or ID';
+      let problem = '';
+      if (!p.id_type || !p.id_number || !p.id_expiry || !p.id_country) problem = 'Details missing';
+      else if (!CTCountries.allowedTypes(p.id_country, dir).includes(p.id_type)) problem = `A ${kind.toLowerCase()} can't be used on this journey: a passport is needed`;
+      else if (p.id_expiry < CTCountries.mustExpireAfter(arrive)) problem = `Expires ${shortDay(p.id_expiry)}: must be valid until at least ${shortDay(CTCountries.mustExpireAfter(arrive))}`;
+      groups.push({ title: p.name, items: [
+        { key: `id_details:${n}`, label: `${kind} details valid for the journey`, who: 'customer', done: !problem, status: problem ? 'needed' : 'done',
+          detail: problem || [p.id_number, p.id_country, `expires ${shortDay(p.id_expiry)}`].join(', ') },
+        manual(`id_check:${n}`, `${kind} checked by us`, 'Staff compare the details with the document'),
+      ] });
+    });
+    docStatus(b).lists.forEach((l) => groups.push({ title: `${l.pet.name} (${l.pet.species && l.pet.species !== 'other' ? l.pet.species : 'pet'}${l.pet.size === 'large' ? ', 20 kg or more' : ''})`, items: l.items.map((i) => ({
+      key: `doc:${l.pet.id}:${i.key}`, label: i.label, done: i.status === 'approved', who: i.status === 'pending' ? 'staff' : 'customer',
+      status: i.status === 'approved' ? 'done' : i.status === 'missing' ? 'needed' : i.status,
+      detail: { approved: 'Approved', pending: 'Uploaded, waiting for our check', rejected: 'Not accepted, please upload again', missing: 'Not uploaded yet' }[i.status] || '',
+    })) }));
+    if ((b.hotels || []).length) groups.push({ title: 'Hotels', items: b.hotels.map((h, n) => manual(`hotel:${h.i != null ? h.i : n}`, `${h.hotel_name}, ${h.stop}, night of ${shortDay(h.date)} booked`, h.single != null ? CTHotels.roomsText(h) : '')) });
+    const items = [].concat.apply([], groups.map((g) => g.items.map((i) => Object.assign({ group: g.title }, i))));
+    const outstanding = items.filter((i) => !i.done);
+    return { ready: b.status === 'paid' && !outstanding.length, issuedAt: b.passesIssuedAt || null, travelDate: start, groups, items, outstanding,
+      customerTodo: outstanding.filter((i) => i.who === 'customer'), staffTodo: outstanding.filter((i) => i.who === 'staff') };
+  }
+  // Activity log (same as lib/activity.js): booking dates, uploads and refunds, plus b.log for
+  // document decisions, staff ticks, reminders and boarding passes.
+  const logEvent = (b, text, who) => { (b.log = b.log || []).push({ at: new Date().toISOString(), who: who || 'Automatic', text }); };
+  function activity(b) {
+    const out = [], add = (at, who, text) => at && out.push({ at, who, text });
+    const pets = allPets(b), petName = (id) => (pets.find((p) => p.id === id) || {}).name;
+    add(b.created, 'Customer', `Booking received: ${b.passengers.length} ${b.passengers.length === 1 ? 'person' : 'people'}${pets.length ? `, ${pets.length} pet${pets.length === 1 ? '' : 's'}` : ''}, ${b.from} to ${b.to}, ${money(b.total)}, ${b.mode === 'deposit' ? 'deposit option' : 'pay in full'}`);
+    if (b.depositPaidAt) add(b.depositPaidAt, 'Customer', `Deposit received: ${money(b.deposit || 0)}`);
+    if (b.paidAt) add(b.paidAt, 'Customer', b.depositPaidAt ? `Balance received, paid in full (${money(b.total)})` : `Full payment received: ${money(b.total)}`);
+    if (b.cancelledAt) add(b.cancelledAt, 'Staff', `Booking cancelled${b.cancelReason ? `: ${b.cancelReason}` : ''}`);
+    (b.docs || []).forEach((d) => {
+      const r = REQS.find((x) => x.key === d.req);
+      add(d.uploaded, d.by === 'admin' ? 'Staff' : 'Customer', `${d.by === 'admin' ? 'Staff uploaded' : 'Uploaded'} ${r ? r.label : String(d.type || 'document').replace(/_/g, ' ')}${petName(d.pet) ? ` for ${petName(d.pet)}` : ''} (${d.file})`);
+    });
+    (b.refunds || []).forEach((r) => { add(r.created, 'Staff', `Refund of ${money(r.amount)} recorded${r.reason ? `: ${r.reason}` : ''}`); if (r.processed) add(r.processed, 'Staff', `Refund of ${money(r.amount)} ${r.status === 'withdrawn' ? 'withdrawn' : 'paid back'}`); });
+    (b.log || []).forEach((e) => add(e.at, e.who, e.text));
+    return out.sort((x, y) => String(x.at).localeCompare(String(y.at)));
+  }
+  const docLogLabel = (b, d) => { const r = REQS.find((x) => x.key === d.req); const p = allPets(b).find((x) => x.id === d.pet); return `${r ? r.label : String(d.type || 'document').replace(/_/g, ' ')}${p ? ` for ${p.name}` : ''}`; };
+  const MAILBOX = 'bookings@companiontravel.co.uk';
+  const demoEmail = (m) => { db.emails = db.emails || []; db.emails.push(Object.assign({ id: Date.now() + Math.random(), dir: 'out', from: MAILBOX, at: new Date().toISOString(), auto: true }, m)); };
+  const itemLine = (i) => `- ${i.group === 'Payment' ? '' : i.group + ': '}${i.label}${i.detail && i.status !== 'done' ? ` (${i.detail})` : ''}`;
+  /** Issues or withdraws the passes to match the checklist. Returns the checklist. */
+  function issuePasses(b) {
+    const c = checklist(b);
+    if (b.status === 'cancelled') return c;
+    if (c.ready && !b.passesIssuedAt) {
+      b.passesIssuedAt = new Date().toISOString(); c.issuedAt = b.passesIssuedAt;
+      logEvent(b, 'Everything on the checklist done: boarding passes issued and emailed to the customer');
+      demoEmail({ ref: b.ref, to: b.email, subject: `Your boarding passes are ready [${b.ref}]`,
+        body: `Hello ${b.name},\n\nEverything for booking ${b.ref} is complete, so your boarding passes are ready.\n\nPrint them or save them to your phone from My account.\n\nSee you on board,\nCompanion Travel` });
+      save();
+    } else if (!c.ready && b.passesIssuedAt) {
+      b.passesIssuedAt = null; c.issuedAt = null;
+      logEvent(b, `Boarding passes withdrawn: ${c.outstanding.map((i) => `${i.group}: ${i.label}`).join('; ')} no longer done`); save();
+    }
+    return c;
+  }
+  function sendReminder(b, manual) {
+    const c = checklist(b);
+    if (!c.customerTodo.length) return false;
+    demoEmail({ ref: b.ref, to: b.email, subject: `Reminder: what we still need before you travel [${b.ref}]`,
+      body: `Hello ${b.name},\n\nYou travel with us on ${shortDay(c.travelDate)} (booking ${b.ref}). Before we can issue your boarding passes, we still need:\n\n${c.customerTodo.map(itemLine).join('\n')}\n\nYou can do all of this in My account.\n\nIf you have any questions, just reply to this email.\n\nCompanion Travel` });
+    b.lastReminderAt = new Date().toISOString();
+    logEvent(b, `Reminder emailed: ${c.customerTodo.length} item${c.customerTodo.length === 1 ? '' : 's'} still needed`, manual ? 'Staff' : 'Automatic'); save();
+    return true;
+  }
+  /** Automatic reminders: from 30 days before travel, weekly, then every 2 days in the last week. */
+  function remindersDue() {
+    const now = Date.now();
+    db.bookings.forEach((b) => {
+      if (b.status === 'cancelled' || !tripBy(b.trip)) return;
+      const c = checklist(b), left = (new Date(c.travelDate + 'T00:00:00') - now) / 864e5;
+      if (!c.customerTodo.length || left < 0 || left > REMINDER_FROM_DAYS) return;
+      const gap = left <= 7 ? REMINDER_LAST_WEEK_EVERY_DAYS : REMINDER_EVERY_DAYS;
+      if (!b.lastReminderAt || (now - Date.parse(b.lastReminderAt)) / 864e5 >= gap) sendReminder(b);
+    });
+  }
+  const CHECK_BADGE = { done: ['approved', 'Done'], needed: ['pending', 'Needed'], pending: ['pending', 'Being checked'], rejected: ['rejected', 'Please re-upload'] };
+  function checklistCard(c) {
+    const left = c.outstanding.length;
+    return `<div class="card checklist-card"><h2>Your checklist</h2>
+      <p>${c.ready ? 'Everything is done. Your boarding passes are ready.' : `Your boarding passes are issued automatically once every item below is done. ${left} item${left === 1 ? '' : 's'} to go${c.customerTodo.length ? `, <strong>${c.customerTodo.length} for you</strong>` : ', all with us'}.`}</p>
+      ${c.groups.map((g) => `<h3>${esc(g.title)}</h3><ul class="doc-list">${g.items.map((i) => {
+        const st = i.done ? 'done' : i.who === 'staff' && i.status === 'needed' ? 'pending' : i.status;
+        const [cls, text] = CHECK_BADGE[st] || CHECK_BADGE.needed;
+        return `<li><span>${esc(i.label)}${!i.done && i.detail && i.who === 'customer' ? `<br><small>${esc(i.detail)}</small>` : ''}</span> <span class="badge badge-${cls}">${i.who === 'staff' && !i.done ? 'With us' : text}</span></li>`;
+      }).join('')}</ul>`).join('')}</div>`;
+  }
+
   // ---------- Storage ----------
   const STORE = 'ct_demo_v2';
   function load() {
@@ -887,7 +997,7 @@
       const d = !st.lists.length ? '' : st.ok ? 'Documents approved' : st.needed ? `${st.needed} document${st.needed === 1 ? '' : 's'} needed` : 'Documents being checked';
       return `<a class="card trip-card booking-card" href="#/booking/${b.ref}"><div class="trip-route">${esc(b.from)} <span>→</span> ${esc(b.to)}</div>
         <div class="trip-meta">${fmtDate(tripBy(b.trip).date)} · ${b.ref} · ${b.passengers.length} passenger${b.passengers.length === 1 ? '' : 's'}${allPets(b).length ? `, ${allPets(b).length} pet${allPets(b).length === 1 ? '' : 's'}` : ''}</div>
-        <div class="booking-card-status">${badge(b)}${d ? ` <span class="badge ${st.ok ? 'badge-approved' : 'badge-pending'}">${d}</span>` : ''}${b.status === 'paid' && st.ok ? ' <span class="badge badge-paid">Boarding passes ready</span>' : ''}</div></a>`;
+        <div class="booking-card-status">${badge(b)}${b.status === 'cancelled' ? '' : (() => { const c = issuePasses(b); return c.ready ? ' <span class="badge badge-paid">Boarding passes ready</span>' : ` <span class="badge badge-pending">${c.customerTodo.length ? `${c.customerTodo.length} to do` : 'Being checked'}</span>`; })()}</div></a>`;
     };
     page('My account', `<div class="account-head"><div><h1>My account</h1>
         <p class="lead">${user ? `Signed in as <strong>${esc(user.name)}</strong> (${esc(user.email)})` : 'You are using a guest booking on this device.'}</p></div>
@@ -906,13 +1016,14 @@
   function viewBooking(ref, notice) {
     const b = bookingBy(ref);
     if (!b || !owns(b)) return go(`/signin?next=/booking/${encodeURIComponent(ref)}`);
-    const st = docStatus(b), ready = b.status === 'paid' && st.ok, pets = allPets(b);
+    const st = docStatus(b), c = issuePasses(b), ready = c.ready, pets = allPets(b);
     page(`Booking ${b.ref}`, `<p><a href="#/account">← My account</a></p><h1>Booking ${b.ref}</h1><p>${badge(b)}</p>
       <ol class="progress-steps"><li class="${b.status === 'paid' ? 'done' : 'now'}"><span>1</span> Payment</li>
-        <li class="${st.ok ? 'done' : 'now'}"><span>2</span> Documents approved</li><li class="${ready ? 'done' : ''}"><span>3</span> Print boarding passes</li></ol>
+        <li class="${ready ? 'done' : b.status === 'paid' ? 'now' : ''}"><span>2</span> Checklist complete</li><li class="${ready ? 'done' : ''}"><span>3</span> Print boarding passes</li></ol>
       ${notice ? `<div class="alert alert-ok" role="status">${esc(notice)}</div>` : ''}
       ${summary(b)}
       ${amountDue(b) ? `<div class="card"><h2>Payment</h2><p>${dueText(b)}</p><a class="btn" href="#/pay/${b.ref}">${payLabel(b)} now</a></div>` : ''}
+      ${b.status !== 'cancelled' ? checklistCard(c) : ''}
       ${pets.length && st.lists[0] && st.lists[0].items.length ? `<div class="card"><h2>Pet documents</h2>
         <p>${st.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
         ${st.lists.map((l) => `<h3>${esc(l.pet.name)}</h3><ul class="doc-rows">${l.items.map((i) => `<li class="doc-row">
@@ -928,7 +1039,8 @@
         <button class="btn btn-light" id="approve">Approve the uploaded documents</button></div>` : ''}` : ''}
       <div class="card"><h2>Boarding passes</h2>
         ${ready ? `<p>One pass per passenger, showing your seat and pet bay numbers. Print them or save them as a PDF.</p><a class="btn" href="#/pass/${b.ref}">Show boarding passes</a>`
-          : `<p>Your boarding passes appear here once ${b.status !== 'paid' ? 'your booking is paid and ' : ''}${pets.length && !st.ok ? 'all your pet documents are approved' : 'everything is confirmed'}.</p>`}</div>`);
+          : `<p>Your boarding passes appear here automatically, and we email you, once everything on your checklist is done.</p>
+            ${c.staffTodo.some((i) => i.manual) ? `<div class="demo-admin"><p class="hint">Demo only: passport checks and hotel bookings are ticked by staff in the <a href="#/admin/booking/${b.ref}">admin console</a>.</p></div>` : ''}`}</div>`);
     app.querySelectorAll('.doc-input').forEach((inp) => inp.addEventListener('change', () => {
       const file = inp.files && inp.files[0];
       if (!file) return;
@@ -940,14 +1052,14 @@
       save(); viewBooking(ref, 'Thanks, your document is uploaded and waiting for review.');
     }));
     const ap = document.getElementById('approve');
-    if (ap) ap.addEventListener('click', () => { b.docs.forEach((d) => { if (d.status === 'pending' && !d.replacedBy) d.status = 'approved'; }); save(); viewBooking(ref, 'Documents approved.'); });
+    if (ap) ap.addEventListener('click', () => { b.docs.forEach((d) => { if (d.status === 'pending' && !d.replacedBy) { d.status = 'approved'; logEvent(b, `Approved ${docLogLabel(b, d)}`, 'Staff'); } }); save(); viewBooking(ref, 'Documents approved.'); });
   }
 
   // ---------- Boarding passes ----------
   function viewPass(ref) {
     const b = bookingBy(ref);
     if (!b || !owns(b)) return go('/account');
-    if (b.status !== 'paid' || !docStatus(b).ok) return go(`/booking/${b.ref}`);
+    if (!issuePasses(b).ready) return go(`/booking/${b.ref}`);
     const { t, from, to } = legOf(b);
     page(`Boarding passes ${b.ref}`, `<p class="print-hide"><a href="#/booking/${b.ref}">← Back to your booking</a></p>
       <h1 class="print-hide">Boarding passes</h1>
@@ -1337,7 +1449,8 @@
   window.CTDemo = {
     get db() { return db; }, save, go, page, esc, money, fmtDate, addDays, dayDate, trips: () => TRIPS, saveTrips, tripBy, points, allPets, takenFor,
     seats: ALL_SEATS, kennels: KENNELS, docStatus, amountDue, legStart, depositFor, faresFor, passengerFare, newRef, presold: PRESOLD,
-    DEPOSIT_PERCENT, REFUND_DAYS, docLabel: STATUS_LABEL,
+    DEPOSIT_PERCENT, REFUND_DAYS, docLabel: STATUS_LABEL, checklist, issuePasses, sendReminder, remindersDue, activity, logEvent, docLogLabel,
+    REMINDER_FROM_DAYS, REMINDER_LAST_WEEK_EVERY_DAYS,
   };
   window.addEventListener('hashchange', route);
   route();

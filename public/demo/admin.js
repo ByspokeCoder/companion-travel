@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const D = () => window.CTDemo;
-  const NAV = [['', 'Dashboard'], ['bookings', 'Bookings'], ['schedule', 'Schedule'], ['documents', 'Documents'], ['enquiries', 'Enquiries'], ['refunds', 'Refunds'], ['data', 'Export and backup']];
+  const NAV = [['', 'Dashboard'], ['bookings', 'Bookings'], ['outstanding', 'Outstanding'], ['schedule', 'Schedule'], ['documents', 'Documents'], ['enquiries', 'Enquiries'], ['refunds', 'Refunds'], ['data', 'Export and backup']];
   const NO_PROVIDER = 'No payment provider is connected yet, so recording a refund here does not send any money. Pay it back yourself (bank transfer or card terminal), then mark it as refunded.';
   const BOOKING_LABEL = { reserved: 'awaiting payment', deposit_paid: 'deposit paid', paid: 'paid', cancelled: 'cancelled' };
   const REFUND_LABEL = { to_pay: 'To pay', refunded: 'Refunded', withdrawn: 'Withdrawn' };
@@ -24,6 +24,10 @@
   // ---------- Sample data, added the first time the console opens ----------
   function seed() {
     const db = D().db;
+    // Sample travellers carry passports, as the booking form asks for them (requirements checklist, 21 Dec 2026).
+    db.bookings.forEach((b) => b.sample && b.passengers.forEach((p, i) => {
+      if (!p.id_type) Object.assign(p, { id_type: 'passport', id_number: String(5e8 + ((b.ref.charCodeAt(3) * 7919 + i * 104729) % 4e8)), id_expiry: '2032-03-01', id_country: 'United Kingdom' });
+    }));
     if (db.samples) return;
     const now = Date.now(), ago = (h) => new Date(now - h * 3600e3).toISOString();
     const mk = (trip, from, to, name, email, pax, status, created) => {
@@ -38,6 +42,7 @@
       if (status === 'paid') b.paidAt = ago(created - 1);
       if (status === 'reserved') b.holdUntil = new Date(now + 40 * 3600e3).toISOString();
       b.status = status;
+      b.passengers.forEach((p, i) => Object.assign(p, { id_type: 'passport', id_number: String(5e8 + ((b.ref.charCodeAt(3) * 7919 + i * 104729) % 4e8)), id_expiry: '2032-03-01', id_country: 'United Kingdom' }));
       db.bookings.push(b);
       return b;
     };
@@ -205,6 +210,10 @@
     const next = D().trips().filter((t) => t.date >= today && t.status !== 'cancelled').slice(0, 6);
     shell('', 'Dashboard', `<h1>Dashboard</h1>
       <table class="adm-todo"><tbody>
+        ${(() => { const today = new Date().toISOString().slice(0, 10);
+          const o = bk.filter((b) => b.status !== 'cancelled' && D().tripBy(b.trip)).map((b) => D().checklist(b)).filter((c) => c.travelDate >= today && c.outstanding.length);
+          return todo('#/admin/outstanding?who=staff', 'Bookings waiting on us (passport checks, hotels to book, documents to review)', o.filter((c) => c.staffTodo.length).length)
+            + todo('#/admin/outstanding?who=customer', 'Bookings waiting on the customer', o.filter((c) => c.customerTodo.length).length); })()}
         ${todo('#/admin/documents', 'Pet documents to review', docsPending.length)}
         ${todo('#/admin/enquiries', 'Enquiries needing a reply', enqNew.length)}
         ${todo('#/admin/enquiries?status=unmatched', 'Emails not filed under a booking or enquiry', unmatched().length)}
@@ -283,6 +292,65 @@
     return { paid, already, left, cents, why };
   }
 
+  // ---------- Requirements checklist (same as the server's booking page and /admin/outstanding) ----------
+  const WHO = { customer: 'Customer', staff: 'Us' };
+  const STATE = { done: 'Done', needed: 'Needed', pending: 'To review', rejected: 'Rejected, customer to re-upload' };
+  function checklistCard(b) {
+    if (b.status === 'cancelled') return '';
+    const esc = D().esc, c = D().issuePasses(b);
+    return `<div class="card" id="checklist"><h2>Requirements checklist</h2>
+      <p>${c.issuedAt ? `Boarding passes issued ${fmtWhen(c.issuedAt)} and emailed to the customer.` : `${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done.`}
+        Travels ${D().fmtDate(c.travelDate)}.</p>
+      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Details</th></tr></thead><tbody>
+        ${c.groups.map((g) => `<tr><th colspan="5">${esc(g.title)}</th></tr>${g.items.map((i) => `<tr>
+          <td data-label="">${i.done ? '✓' : '✗'}</td><td data-label="Requirement">${esc(i.label)}</td><td data-label="Waiting on">${i.done ? '-' : WHO[i.who]}</td><td data-label="Status">${STATE[i.status] || i.status}</td>
+          <td data-label="Details">${i.manual ? `<form class="inline check-form" data-key="${esc(i.key)}">${i.done
+              ? `${i.note ? esc(i.note) + ' · ' : ''}<small>ticked ${fmtWhen(i.doneAt)}</small> <button class="btn btn-light btn-small" name="done" value="0">Untick</button>`
+              : `${i.detail ? `<small>${esc(i.detail)}</small> ` : ''}<input name="note" placeholder="${i.key.indexOf('hotel') === 0 ? 'Confirmation number' : 'Note (optional)'}"> <button class="btn btn-small" name="done" value="1">Tick as done</button>`}</form>`
+            : i.key.indexOf('doc:') === 0 && !i.done ? `<a href="#/admin/documents?q=${b.ref}">${esc(i.detail)}</a>` : esc(i.detail || '')}</td></tr>`).join('')}`).join('')}
+      </tbody></table></div>
+      ${c.customerTodo.length ? `<p>${b.lastReminderAt ? `Last reminder emailed ${fmtWhen(b.lastReminderAt)}. ` : 'No reminder sent yet. '}Automatic reminders go from ${D().REMINDER_FROM_DAYS} days before travel, weekly, then every ${D().REMINDER_LAST_WEEK_EVERY_DAYS} days in the last week.
+        <button class="btn btn-light btn-small" id="remind">Email a reminder now</button></p>` : ''}
+    </div>`;
+  }
+  function wireChecklist(b, after) {
+    document.querySelectorAll('.check-form').forEach((f) => f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const done = (e.submitter && e.submitter.value) === '1';
+      b.checks = b.checks || {};
+      const item = D().checklist(b).items.find((i) => i.key === f.dataset.key) || { label: f.dataset.key };
+      const note = String(new FormData(f).get('note') || '').trim();
+      if (done) b.checks[f.dataset.key] = { at: new Date().toISOString(), note };
+      else delete b.checks[f.dataset.key];
+      D().logEvent(b, `${done ? 'Ticked' : 'Unticked'}: ${item.group ? item.group + ': ' : ''}${item.label}${done && note ? ` (${note})` : ''}`, 'Staff');
+      D().save();
+      const issued = !b.passesIssuedAt && D().issuePasses(b).issuedAt;
+      after(issued ? 'Ticked. Everything is done, so the boarding passes were issued and emailed to the customer (demo: see Emails below).' : done ? 'Ticked as done.' : 'Unticked.');
+    }));
+    const r = document.getElementById('remind');
+    if (r) r.addEventListener('click', () => { D().sendReminder(b, true); after('Reminder emailed (demo: not really sent, see Emails below).'); });
+  }
+  function viewOutstanding(q) {
+    const esc = D().esc, who = q && ['customer', 'staff'].includes(q.who) ? q.who : '';
+    const today = new Date().toISOString().slice(0, 10);
+    const list = D().db.bookings.filter((b) => b.status !== 'cancelled' && D().tripBy(b.trip))
+      .map((b) => ({ b, c: D().issuePasses(b) }))
+      .filter(({ c }) => c.travelDate >= today && c.outstanding.length && (!who || (who === 'customer' ? c.customerTodo.length : c.staffTodo.length)))
+      .sort((x, y) => x.c.travelDate.localeCompare(y.c.travelDate));
+    const line = (i) => `<li>${i.group === 'Payment' ? '' : esc(i.group) + ': '}${esc(i.label)}${i.who === 'customer' && i.detail ? ` <small>(${esc(i.detail)})</small>` : ''}</li>`;
+    shell('outstanding', 'Outstanding', `<h1>Outstanding</h1>
+      <p>Upcoming bookings that still need something before their boarding passes can be issued, soonest first.</p>
+      <nav class="dadm-tabs">${[['', 'All'], ['customer', 'Waiting on the customer'], ['staff', 'Waiting on us']].map(([v, l]) => `<a href="#/admin/outstanding${v ? '?who=' + v : ''}"${v === who ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
+      ${list.length ? `<div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Travels</th><th>Booking</th><th>Customer</th><th>Waiting on the customer</th><th>Waiting on us</th><th>Last reminder</th></tr></thead><tbody>
+        ${list.map(({ b, c }) => `<tr><td data-label="Travels">${D().fmtDate(c.travelDate)}</td>
+          <td data-label="Booking"><a href="#/admin/booking/${b.ref}"><strong>${b.ref}</strong></a><br><small>${esc(b.from)} to ${esc(b.to)}</small></td>
+          <td data-label="Customer">${esc(b.name)}<br><a href="mailto:${esc(b.email)}">${esc(b.email)}</a>${b.phone ? `<br>${esc(b.phone)}` : ''}</td>
+          <td data-label="Customer to do">${c.customerTodo.length ? `<ul>${c.customerTodo.map(line).join('')}</ul>` : '-'}</td>
+          <td data-label="Us to do">${c.staffTodo.length ? `<ul>${c.staffTodo.map(line).join('')}</ul>` : '-'}</td>
+          <td data-label="Last reminder">${b.lastReminderAt ? fmtWhen(b.lastReminderAt) : '-'}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p>Nothing outstanding.</p>'}`);
+  }
+
   function viewBooking(ref, notice) {
     const db = D().db, b = db.bookings.find((x) => x.ref === String(ref || '').toUpperCase());
     if (!b) return shell('bookings', 'Not found', '<h1>Booking not found</h1><p><a href="#/admin/bookings">← All bookings</a></p>');
@@ -305,6 +373,7 @@
         ${b.passengers.map((p) => `<tr><td data-label="Name">${esc(p.name)}</td><td data-label="ID">${p.id_type ? esc([CTCountries.idLabel(p.id_type) + (p.id_number ? ' ' + p.id_number : ''), p.id_country, p.id_expiry ? 'expires ' + D().fmtDate(p.id_expiry, { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(', ')) : '-'}</td><td data-label="Seat">${p.seat}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</td>
           <td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)} (${esc(d.species || 'pet')}): <strong>${d.kennel}</strong> ${d.kennelSize || ''}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</div>`).join('') : '-'}</td></tr>`).join('')}
       </tbody></table></div></div>
+      ${checklistCard(b)}
       ${st.lists.length ? `<div class="card"><h2>Pet documents</h2>
         ${st.ok ? '<p>All documents are approved.</p>' : `<p>Boarding passes are issued once every document is approved. Still outstanding: ${[].concat.apply([], st.lists.map((l) => l.items.filter((i) => i.status !== 'approved').map((i) => `${esc(l.pet.name)}: ${esc(i.label)} (${D().docLabel[i.status].toLowerCase()})`))).join('; ')}.</p>`}
         ${docs.length ? `<ul class="adm-list">${docs.map((d) => docRow(b, d)).join('')}</ul>` : '<p class="hint">Nothing uploaded yet.</p>'}</div>` : ''}
@@ -319,6 +388,8 @@
           <label>Reason<input name="reason" value="${b.status === 'cancelled' ? 'Booking cancelled' : ''}" placeholder="e.g. booking cancelled"></label><button class="btn" type="submit">Record refund</button></form>
           <p class="hint">${s.why}</p>` : ''}
         <p class="adm-note">${NO_PROVIDER}</p></div>` : ''}
+      <div class="card" id="activity"><h2>Activity log</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>When</th><th>Who</th><th>What happened</th></tr></thead><tbody>
+        ${D().activity(b).map((e) => `<tr><td data-label="When">${fmtWhen(e.at)}</td><td data-label="Who">${esc(e.who)}</td><td data-label="What">${esc(e.text)}</td></tr>`).join('')}</tbody></table></div></div>
       <div class="card" id="emails"><h2>Emails</h2>
         ${(() => { const enq = (db.enquiries || []).filter((e) => e.ref === b.ref); return enq.length ? `<p>Enquiries: ${enq.map((e) => `<a href="#/admin/enquiry/${e.id}">${e.ref} from ${D().fmtDate(e.created.slice(0, 10))}</a> (${ENQ_LABEL[e.status]})`).join(', ')}</p>` : ''; })()}
         ${emailsFor(b.ref).length ? threadHtml(emailsFor(b.ref)) : `<p class="hint">No emails about ${b.ref} yet.</p>`}
@@ -346,6 +417,7 @@
     });
     wireRefunds(() => viewBooking(b.ref));
     wireDocs(() => viewBooking(b.ref));
+    wireChecklist(b, (msg) => viewBooking(b.ref, msg));
   }
 
   function docRow(b, d) {
@@ -373,6 +445,8 @@
         d.note = note;
       }
       if (el.dataset.act !== 'rejected' && el.dataset.act !== d.status) d.note = '';
+      D().logEvent(b, d.status === 'pending' ? `${el.dataset.act === 'approved' ? 'Approved' : el.dataset.act === 'rejected' ? 'Rejected' : 'Back to pending:'} ${D().docLogLabel(b, d)}${el.dataset.act === 'rejected' && d.note ? ` (${d.note})` : ''}`
+        : `${D().docLogLabel(b, d)}: decision changed from ${d.status} to ${el.dataset.act}`, 'Staff');
       d.status = el.dataset.act; D().save(); after();
     });
     on('.doc-replace', 'change', (e) => {
@@ -624,9 +698,12 @@
   window.CTDemoAdmin = function (parts, q) {
     seed();
     seedEmails();
+    // The server sends reminder emails hourly; the demo checks whenever the console opens.
+    if (D().remindersDue) D().remindersDue();
     switch (parts[0]) {
       case 'bookings': return viewBookings(q);
       case 'booking': return viewBooking(parts[1]);
+      case 'outstanding': return viewOutstanding(q);
       case 'documents': return viewDocuments(q);
       case 'enquiries': return viewEnquiries(q);
       case 'enquiry': return viewEnquiry(parts[1]);
