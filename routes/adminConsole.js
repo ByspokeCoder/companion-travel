@@ -100,6 +100,9 @@ function adminConsole({ db, requireAdmin,
     res.send(page('Dashboard', html`
       <h1>Dashboard</h1>
       <table class="adm-todo"><tbody>
+        ${(() => { const o = require('../lib/requirements').outstandingBookings(db, { getBooking: require('../lib/booking').getBooking });
+          return html`${todo('/admin/outstanding?who=staff', 'Bookings waiting on us (passport checks, hotels to book, documents to review)', o.filter(x => x.c.staffTodo.length).length)}
+        ${todo('/admin/outstanding?who=customer', 'Bookings waiting on the customer', o.filter(x => x.c.customerTodo.length).length)}`; })()}
         ${todo('/admin/documents', 'Pet documents to review', docsPending)}
         ${todo('/admin/enquiries', 'Enquiries needing a reply', enqNew)}
         ${has('email_messages') ? todo('/admin/enquiries?status=unmatched', 'Emails not filed under a booking or enquiry', count(`SELECT COUNT(*) AS n FROM email_messages WHERE direction = 'in' AND enquiry_id IS NULL AND booking_id IS NULL AND dismissed = 0 AND internal = 0`)) : ''}

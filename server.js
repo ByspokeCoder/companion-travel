@@ -8,7 +8,7 @@ const express = require('express');
 const { openDb, seedDemoTrips } = require('./lib/db');
 
 function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL, seed = process.env.SEED_DEMO_TRIPS !== 'false',
-  weekly = process.env.WEEKLY_TRIPS !== 'false', ...opts } = {}) {
+  weekly = process.env.WEEKLY_TRIPS !== 'false', reminders = process.env.REMINDER_EMAILS !== 'false' && process.env.NODE_ENV !== 'test', ...opts } = {}) {
   if (seed) seedDemoTrips(db);
   // Weekly timetable (lib/weekly.js): keeps a year of weekly journeys bookable, checked hourly.
   const W = require('./lib/weekly');
@@ -27,6 +27,23 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
   });
 
   app.use((req, res, next) => { topUp(); next(); });
+
+  // Requirements checklist (lib/requirements.js): boarding passes are issued automatically, and the
+  // customer emailed, as soon as a booking's last requirement is met. Any change (a payment, a
+  // document decision, a staff tick) arrives as a form post, so check after each one; reminders hourly.
+  const REQ = require('./lib/requirements');
+  const { getBooking } = require('./lib/booking');
+  const mail = () => enquiriesDocs?.emails || null;
+  let issuing = null;
+  const issue = () => (issuing = (issuing || Promise.resolve()).then(() => REQ.issueReady(db, { getBooking, emails: mail(), baseUrl }))
+    .catch((e) => console.error('[requirements]', e.message)));
+  app.use((req, res, next) => { if (req.method === 'POST') res.on('finish', issue); next(); });
+  if (reminders) {
+    const hourly = () => issue().then(() => REQ.sendReminders(db, { getBooking, emails: mail(), baseUrl })).catch((e) => console.error('[reminders]', e.message));
+    setTimeout(hourly, 60e3).unref();
+    setInterval(hourly, 3600e3).unref();
+  }
+  app.locals.issuePasses = issue;
   app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], maxAge: '1h' }));
 
   // Customer accounts, sign-in and guest sessions: sets req.customer for every page.
@@ -65,7 +82,7 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
   app.use(account.router);
   app.use(require('./routes/booking')({ db, baseUrl, account }));
   app.use(require('./routes/adminConsole')({ db, requireAdmin, ...(opts.enquiriesDocs && opts.enquiriesDocs.uploadDir ? { uploadDir: opts.enquiriesDocs.uploadDir } : {}), ...(opts.backupDir ? { backupDir: opts.backupDir } : {}) }));
-  app.use(require('./routes/admin')({ db, requireAdmin, baseUrl, emailsPanel: (b) => enquiriesDocs?.emails?.bookingPanel(b) }));
+  app.use(require('./routes/admin')({ db, requireAdmin, baseUrl, emailsPanel: (b) => enquiriesDocs?.emails?.bookingPanel(b), emails: () => enquiriesDocs?.emails || null, afterChange: issue }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use((req, res) => res.status(404).sendFile(path.join(__dirname, 'public', '404.html'), (err) => err && res.send('Page not found')));

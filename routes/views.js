@@ -113,13 +113,34 @@ function docsShort(docs) {
   return needed ? `${needed} document${needed === 1 ? '' : 's'} needed` : 'Documents being checked';
 }
 
-function bookingCardHtml(b, docs) {
+// Requirements checklist (lib/requirements.js): everything a booking needs before its boarding passes are issued.
+const CHECK_BADGE = { done: ['approved', 'Done'], needed: ['pending', 'Needed'], pending: ['pending', 'Being checked'], rejected: ['rejected', 'Please re-upload'] };
+function checklistCardHtml(c, { action = null } = {}) {
+  const left = c.outstanding.length;
+  return html`<div class="card checklist-card">
+    <h2>Your checklist</h2>
+    <p>${c.ready ? 'Everything is done. Your boarding passes are ready.'
+      : html`Your boarding passes are issued automatically once every item below is done. ${left} item${left === 1 ? '' : 's'} to go${c.customerTodo.length ? html`, <strong>${c.customerTodo.length} for you</strong>` : ', all with us'}.`}</p>
+    ${c.groups.map(g => html`<h3>${g.title}</h3><ul class="doc-list">
+      ${g.items.map(i => {
+        const st = i.done ? 'done' : i.who === 'staff' && i.status === 'needed' ? 'pending' : i.status;
+        const [cls, text] = CHECK_BADGE[st] || CHECK_BADGE.needed;
+        return html`<li><span>${i.label}${!i.done && i.detail && i.who === 'customer' ? html`<br><small>${i.detail}</small>` : ''}</span> <span class="badge badge-${cls}">${i.who === 'staff' && !i.done ? 'With us' : text}</span></li>`;
+      })}
+    </ul>`)}
+    ${c.customerTodo.length && action ? action : ''}
+  </div>`;
+}
+
+function bookingCardHtml(b, docs, c = null) {
   const t = b.trip, d = docsShort(docs);
   return html`<a class="card trip-card booking-card" href="/account/bookings/${b.reference}">
     <div class="trip-route">${b.from_stop || t.origin} <span>→</span> ${b.to_stop || t.destination}</div>
     <div class="trip-meta">${fmtDate(t.depart_at)} · ${b.reference} · ${b.passengers.length} passenger${b.passengers.length === 1 ? '' : 's'}${b.dogs.length ? `, ${b.dogs.length} pet${b.dogs.length === 1 ? '' : 's'}` : ''}</div>
-    <div class="booking-card-status">${statusBadge(b)}${d && b.status !== 'cancelled' ? html` <span class="badge ${docs.ok ? 'badge-approved' : 'badge-pending'}">${d}</span>` : ''}
-      ${b.status === 'paid' && docs.ok ? raw(' <span class="badge badge-paid">Boarding passes ready</span>') : ''}</div>
+    <div class="booking-card-status">${statusBadge(b)}${d && !c && b.status !== 'cancelled' ? html` <span class="badge ${docs.ok ? 'badge-approved' : 'badge-pending'}">${d}</span>` : ''}
+      ${c ? (b.status !== 'cancelled' ? (c.ready ? raw(' <span class="badge badge-paid">Boarding passes ready</span>')
+        : html` <span class="badge badge-pending">${c.customerTodo.length ? `${c.customerTodo.length} to do` : 'Being checked'}</span>`) : '')
+        : b.status === 'paid' && docs.ok ? raw(' <span class="badge badge-paid">Boarding passes ready</span>') : ''}</div>
   </a>`;
 }
 
@@ -132,4 +153,4 @@ function stepsHtml(current) {
   </ol>`;
 }
 
-module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, fareBreakdownHtml, payLabel, paymentDueHtml, refundNote, dueText, documentsCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };
+module.exports = { statusBadge, tripSummary, dayDate, legTimes, bookingSummaryHtml, fareBreakdownHtml, payLabel, paymentDueHtml, refundNote, dueText, documentsCardHtml, checklistCardHtml, uploadButtonHtml, docsShort, bookingCardHtml, stepsHtml, DOC_BADGE };

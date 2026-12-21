@@ -22,6 +22,8 @@ const { parsePassengerToken, verifyPassengerToken } = require('../lib/security')
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 const { documentStatus } = require('../lib/documentsGate');
 const { renderBoardingPasses } = require('../lib/boardingPass');
+const REQ = require('../lib/requirements');
+const { activityFor } = require('../lib/activity');
 const { refundCard } = require('./adminConsole');
 
 // Document rules follow the booking's own leg (a part journey may stay within the EU).
@@ -32,7 +34,7 @@ const money = B.formatMoney;
 const badge = (s) => html`<span class="badge badge-${s}">${s}</span>`;
 const dogText = (d) => `${d.name}${d.breed ? ` (${d.breed})` : ''}, ${d.kennel_label} ${d.kennel_size}${d.weight_kg ? `, ${d.weight_kg} kg` : ''}`;
 
-module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel = () => '' }) {
+module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel = () => '', emails = () => null, afterChange = () => {} }) {
   if (typeof requireAdmin !== 'function') throw new Error('adminRoutes needs requireAdmin');
   const r = express.Router();
   const form = express.urlencoded({ extended: false, limit: '50kb' });
@@ -100,7 +102,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
       try { return db.prepare('SELECT id, doc_type, status, original_name FROM pet_documents WHERE booking_id = ? ORDER BY id').all(b.id); }
       catch { return null; } // documents module not installed
     })();
-    const gate = documentStatus(db, b, direction(b));
     res.send(page(`Booking ${b.reference}`, html`
       <p><a href="/admin/bookings">← All bookings</a></p>
       <h1>${b.reference} ${badge(b.status)}</h1>
@@ -129,13 +130,10 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
             <td>${p.checked_in_at ? fmtDateTime(p.checked_in_at) : '-'}</td></tr>`)}
         </tbody></table>
       </div>
-      ${gate.enforced && gate.pets.length ? html`<div class="card"><h2>Boarding pass</h2>
-        ${gate.ok ? html`<p>All pet documents are approved${b.status === 'paid' ? ', so the customer can print their boarding passes.' : '. Boarding passes unlock once the booking is paid.'}</p>`
-          : html`<p>Not issued yet. Still outstanding:</p><ul>${gate.missing.map(m => html`<li>${m.pet.name}: ${m.label} (${DOC_STATUS[m.status]})</li>`)}</ul>`}
-      </div>` : ''}
+      ${checklistCard(b)}
       ${docs ? html`<div class="card"><h2>Documents</h2>${docs.length === 0 ? html`<p>None uploaded yet.</p>` : html`<ul>${docs.map(d => html`<li><a href="/admin/documents/${d.id}">${d.doc_type}</a>: ${d.original_name} ${badge(d.status)}</li>`)}</ul>`}</div>` : ''}
       <div class="card actions">
-        ${b.status === 'paid' ? html`<a class="btn btn-light" href="/admin/bookings/${b.reference}/boarding-pass.pdf" target="_blank" rel="noopener">Download boarding passes${gate.ok ? '' : ' (documents not yet approved)'}</a>` : ''}
+        ${b.status === 'paid' ? html`<a class="btn btn-light" href="/admin/bookings/${b.reference}/boarding-pass.pdf" target="_blank" rel="noopener">Download boarding passes${REQ.bookingChecklist(db, b).ready ? '' : ' (checklist not complete)'}</a>` : ''}
         ${b.status === 'reserved' || b.status === 'deposit_paid' ? html`<form method="post" action="/admin/bookings/${b.reference}/paid" class="inline">
           <label>Payment note<input name="payment_ref" placeholder="e.g. bank transfer 12 Mar"></label>
           ${b.status === 'reserved' && b.payment_mode === 'deposit' && b.deposit_cents ? html`<button class="btn btn-light" type="submit" name="amount" value="deposit">Mark deposit paid</button>` : ''}
@@ -145,6 +143,7 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
           <button class="btn btn-danger" type="submit">Cancel booking and release seats and pet bays</button></form>` : ''}
       </div>
       ${refundCard(db, b)}
+      ${activityCard(b)}
       ${raw(emailsPanel(b) || '')}`));
   });
 
@@ -158,9 +157,80 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
     res.send(pdf);
   });
 
+  // ---------- Requirements checklist (Andrew, 21 Dec 2026) ----------
+  // lib/requirements.js decides what each booking needs; staff tick their own items here.
+  const WHO = { customer: 'Customer', staff: 'Us' };
+  const STATE = { done: 'Done', needed: 'Needed', pending: 'To review', rejected: 'Rejected, customer to re-upload' };
+  function checklistCard(b) {
+    if (b.status === 'cancelled') return '';
+    const c = REQ.bookingChecklist(db, b);
+    const back = `/admin/bookings/${b.reference}`;
+    return html`<div class="card" id="checklist"><h2>Requirements checklist</h2>
+      <p>${c.issuedAt ? html`Boarding passes issued ${fmtDateTime(c.issuedAt)}.` : c.ready ? 'Complete. Boarding passes are being issued.'
+        : html`${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done.`}
+        Travels ${fmtDate(c.travelDate + 'T12:00:00Z')}.</p>
+      <table class="tbl"><thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Details</th></tr></thead><tbody>
+        ${c.groups.map(g => html`<tr><th colspan="5">${g.title}</th></tr>${g.items.map(i => html`<tr>
+          <td>${i.done ? '✓' : '✗'}</td><td>${i.label}</td><td>${i.done ? '-' : WHO[i.who]}</td><td>${STATE[i.status] || i.status}</td>
+          <td>${i.manual ? html`<form method="post" action="${back}/checks" class="inline">
+              <input type="hidden" name="key" value="${i.key}">
+              ${i.done ? html`${i.note ? html`${i.note} · ` : ''}<small>ticked ${fmtDateTime(i.doneAt)}</small> <button class="btn btn-light btn-small" name="done" value="0">Untick</button>`
+                : html`${i.detail ? html`<small>${i.detail}</small> ` : ''}<input name="note" placeholder="${i.key.startsWith('hotel') ? 'Confirmation number' : 'Note (optional)'}"> <button class="btn btn-small" name="done" value="1">Tick as done</button>`}
+            </form>` : i.key.startsWith('doc:') && !i.done ? html`<a href="/admin/documents?q=${b.reference}">${i.detail}</a>` : i.detail}</td></tr>`)}`)}
+      </tbody></table>
+      ${c.customerTodo.length ? html`<form method="post" action="${back}/remind" class="inline">
+        <p>${b.last_reminder_at ? `Last reminder emailed ${fmtDateTime(b.last_reminder_at)}. ` : 'No reminder sent yet. '}Automatic reminders go from ${REQ.REMINDER_FROM_DAYS} days before travel, weekly, then every ${REQ.REMINDER_LAST_WEEK_EVERY_DAYS} days in the last week.
+        <button class="btn btn-light btn-small">Email a reminder now</button></p></form>` : ''}
+      ${req_flash(b)}
+    </div>`;
+  }
+  function activityCard(b) {
+    const rows = activityFor(db, b);
+    return html`<div class="card" id="activity"><h2>Activity log</h2>
+      <table class="tbl"><thead><tr><th>When</th><th>Who</th><th>What happened</th></tr></thead><tbody>
+        ${rows.map(r => html`<tr><td>${fmtDateTime(r.at)}</td><td>${r.who}</td><td>${r.text}</td></tr>`)}
+      </tbody></table></div>`;
+  }
+  const flashes = new Map();
+  const req_flash = (b) => { const m = flashes.get(b.reference); flashes.delete(b.reference); return m ? html`<p><strong>${m}</strong></p>` : ''; };
+
+  r.post('/admin/bookings/:ref/checks', loadBooking, form, async (req, res) => {
+    REQ.setCheck(db, req.booking, String(req.body.key || ''), req.body.done === '1', req.body.note);
+    await afterChange();
+    res.redirect(303, `/admin/bookings/${req.booking.reference}#checklist`);
+  });
+  r.post('/admin/bookings/:ref/remind', loadBooking, form, async (req, res) => {
+    let ok = false;
+    try { ok = await REQ.sendReminder(db, req.booking, { emails: emails(), baseUrl, manual: true }); } catch (e) { console.error(e); }
+    flashes.set(req.booking.reference, ok ? 'Reminder emailed.' : 'Reminder not sent: the bookings mailbox is not connected yet.');
+    res.redirect(303, `/admin/bookings/${req.booking.reference}#checklist`);
+  });
+
+  // Everything outstanding on upcoming bookings, for support staff to chase.
+  r.get('/admin/outstanding', (req, res) => {
+    const who = ['customer', 'staff'].includes(req.query.who) ? req.query.who : '';
+    const list = REQ.outstandingBookings(db, { getBooking: B.getBooking })
+      .filter(({ c }) => !who || (who === 'customer' ? c.customerTodo.length : c.staffTodo.length));
+    const tab = (v, label) => html`<a href="/admin/outstanding${v ? `?who=${v}` : ''}"${who === v ? raw(' aria-current="page"') : ''}>${label}</a>`;
+    res.send(page('Outstanding', html`
+      <h1>Outstanding</h1>
+      <p>Upcoming bookings that still need something before their boarding passes can be issued, soonest first.</p>
+      <p>${tab('', 'All')} · ${tab('customer', 'Waiting on the customer')} · ${tab('staff', 'Waiting on us')}</p>
+      ${list.length ? html`<table class="tbl"><thead><tr><th>Travels</th><th>Booking</th><th>Customer</th><th>Waiting on the customer</th><th>Waiting on us</th><th>Last reminder</th></tr></thead><tbody>
+        ${list.map(({ b, c }) => html`<tr>
+          <td>${fmtDate(c.travelDate + 'T12:00:00Z')}</td>
+          <td><a href="/admin/bookings/${b.reference}#checklist">${b.reference}</a><br><small>${b.from_stop || b.trip.origin} to ${b.to_stop || b.trip.destination}</small></td>
+          <td>${b.customer_name}<br><a href="mailto:${b.customer_email}?subject=${encodeURIComponent(`Your booking ${b.reference}`)}">${b.customer_email}</a>${b.customer_phone ? html`<br>${b.customer_phone}` : ''}</td>
+          <td>${c.customerTodo.length ? html`<ul>${c.customerTodo.map(i => html`<li>${i.group === 'Payment' ? '' : `${i.group}: `}${i.label}${i.detail ? html` <small>(${i.detail})</small>` : ''}</li>`)}</ul>` : '-'}</td>
+          <td>${c.staffTodo.length ? html`<ul>${c.staffTodo.map(i => html`<li>${i.group === 'Payment' ? '' : `${i.group}: `}${i.label}</li>`)}</ul>` : '-'}</td>
+          <td>${b.last_reminder_at ? fmtDateTime(b.last_reminder_at) : '-'}</td></tr>`)}
+      </tbody></table>` : html`<p>Nothing outstanding.</p>`}`));
+  });
+
   r.post('/admin/bookings/:ref/paid', loadBooking, form, (req, res) => {
     try { B.markPaid(db, req.booking.id, String(req.body.payment_ref || 'manual').slice(0, 200), new Date(), { full: req.body.amount !== 'deposit' }); }
     catch (err) { if (!(err instanceof B.BookingError)) throw err; }
+    afterChange();
     res.redirect(303, `/admin/bookings/${req.booking.reference}`);
   });
   r.post('/admin/bookings/:ref/cancel', loadBooking, form, (req, res) => {

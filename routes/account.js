@@ -19,6 +19,7 @@ const payments = require('../lib/payments');
 const itin = require('../lib/itinerary');
 const { renderBoardingPasses } = require('../lib/boardingPass');
 const { documentStatus } = require('../lib/documentsGate');
+const { bookingChecklist } = require('../lib/requirements');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 const views = require('./views');
 
@@ -170,7 +171,7 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
     if (!req.customer && !list.length) return signInPage(res);
     const rows = list.map(row => {
       const b = B.getBooking(db, row.id);
-      return { b, docs: documentStatus(db, b, direction(b)) };
+      return { b, docs: documentStatus(db, b, direction(b)), c: bookingChecklist(db, b) };
     });
     const upcoming = rows.filter(x => x.b.status !== 'cancelled'), past = rows.filter(x => x.b.status === 'cancelled');
     res.send(page('My account', html`
@@ -185,7 +186,7 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
         <p><strong>Save your bookings to an account</strong> so you can sign in from any device. <a class="btn btn-small" href="/account/register">Create an account</a> or <a href="/account/signin">sign in</a>.</p>
       </div>` : ''}
       <h2>Your bookings</h2>
-      ${upcoming.length ? html`<div class="trip-list">${upcoming.map(({ b, docs }) => views.bookingCardHtml(b, docs))}</div>`
+      ${upcoming.length ? html`<div class="trip-list">${upcoming.map(({ b, docs, c }) => views.bookingCardHtml(b, docs, c))}</div>`
         : html`<div class="card"><p>No bookings yet. <a class="btn btn-small" href="/book">Book a journey</a></p></div>`}
       ${past.length ? html`<h2>Cancelled</h2><div class="trip-list">${past.map(({ b, docs }) => views.bookingCardHtml(b, docs))}</div>` : ''}
       <details class="card add-booking"><summary>Add a booking made with a different email or on another device</summary>
@@ -213,14 +214,15 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
     const docs = getDocs();
     const panel = docs && typeof docs.renderDocumentsPanel === 'function' && b.status !== 'cancelled'
       ? raw(`<link rel="stylesheet" href="/enquiries-docs/static/style.css"><div class="ed">${docs.renderDocumentsPanel(b, { returnTo: here }) || ''}</div>`) : null;
-    const ticketsReady = b.status === 'paid' && st.ok;
+    const c = bookingChecklist(db, b);
+    const ticketsReady = c.ready;
     res.send(page(`Booking ${b.reference}`, html`
       <p><a href="/account">← My account</a></p>
       <h1>Booking ${b.reference}</h1>
       <p>${views.statusBadge(b)}</p>
       ${b.status !== 'cancelled' ? html`<ol class="progress-steps">
         <li class="${b.status === 'paid' ? 'done' : 'now'}"><span>1</span> Payment</li>
-        <li class="${!st.ok ? 'now' : 'done'}"><span>2</span> Documents approved</li>
+        <li class="${c.ready ? 'done' : b.status === 'paid' ? 'now' : ''}"><span>2</span> Checklist complete</li>
         <li class="${ticketsReady ? 'done' : ''}"><span>3</span> Print boarding passes</li>
       </ol>` : ''}
       ${req.query.uploaded ? html`<div class="alert alert-ok" role="status">Thanks, your document is uploaded and waiting for review. We'll check it as soon as we can.</div>` : ''}
@@ -231,19 +233,20 @@ module.exports = function accountRoutes({ db, docs = null, baseUrl }) {
         ${pay ? html`<a class="btn" href="${pay}">${views.payLabel(b)}</a>`
           : html`<p>We'll be in touch to take payment. Questions? <a href="/enquire?topic=booking">Send us a message</a> quoting ${b.reference}.</p>`}
       </div>` : ''}
+      ${b.status !== 'cancelled' ? views.checklistCardHtml(c) : ''}
       ${b.status !== 'cancelled' ? (panel || views.documentsCardHtml(st, views.uploadButtonHtml(b))) : ''}
       ${b.status !== 'cancelled' ? html`<div class="card">
         <h2>Boarding passes</h2>
         ${ticketsReady ? html`<p>One pass per passenger, showing your seat and pet bay numbers. Print them or save the PDF to your phone.</p>
           <a class="btn" href="${here}/boarding-pass.pdf" target="_blank" rel="noopener">Print boarding passes (PDF)</a>`
-          : html`<p>Your boarding passes appear here once ${b.status !== 'paid' ? 'your booking is paid and ' : ''}${st.enforced && st.pets.length ? 'all your pet documents are approved' : 'everything is confirmed'}.</p>`}
+          : html`<p>Your boarding passes appear here automatically, and we email you, once everything on your checklist is done.</p>`}
       </div>` : html`<div class="card"><p>This booking was cancelled${b.cancel_reason ? `: ${b.cancel_reason}` : ''}. <a href="/book">Book again</a></p></div>`}
     `));
   });
 
   r.get('/account/bookings/:ref/boarding-pass.pdf', ownBooking, async (req, res) => {
     const b = req.booking;
-    if (b.status !== 'paid' || !documentStatus(db, b, direction(b)).ok) return res.redirect(303, `/account/bookings/${b.reference}`);
+    if (!bookingChecklist(db, b).ready) return res.redirect(303, `/account/bookings/${b.reference}`);
     const pdf = await renderBoardingPasses(b, { baseUrl: baseUrl || `${req.protocol}://${req.get('host')}` });
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="boarding-pass-${b.reference}.pdf"` });
     res.send(pdf);

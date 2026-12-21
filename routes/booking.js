@@ -18,6 +18,7 @@ const B = require('../lib/booking');
 const payments = require('../lib/payments');
 const { renderBoardingPasses } = require('../lib/boardingPass');
 const { documentStatus } = require('../lib/documentsGate');
+const { bookingChecklist } = require('../lib/requirements');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 const itin = require('../lib/itinerary');
 const A = require('../lib/accounts');
@@ -667,7 +668,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         <ol class="next-steps">
           ${B.amountDue(b) ? html`<li>${views.paymentDueHtml(b)} ${pay ? html`<a href="${pay}">Pay now</a>` : 'We\'ll be in touch to take payment.'}</li>` : ''}
           ${needsDocs ? html`<li><strong>Upload your pet's documents.</strong> This is required before we can issue your boarding passes, and we check every document.</li>` : ''}
-          <li><strong>Print your boarding passes</strong> from My account once ${b.status !== 'paid' ? 'you have paid and ' : ''}${needsDocs ? 'your documents are approved' : 'everything is confirmed'}.</li>
+          <li><strong>Print your boarding passes</strong> from My account. They are issued automatically, and we email you, once everything on your checklist is done${b.status !== 'paid' ? ', including payment' : ''}.</li>
           <li><strong>Arrive 30 minutes before departure</strong> so we can check your pet in.</li>
         </ol>
         <a class="btn" href="/account/bookings/${b.reference}">Go to My account</a>
@@ -689,6 +690,7 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
     remember(req, res, b);
     const pay = B.amountDue(b) ? payments.checkoutUrl(b) : null;
     const docs = documentStatus(db, b, direction(b));
+    const c = bookingChecklist(db, b);
     res.send(layout({ title: `Booking ${b.reference}`, body: html`
       <h1>Booking ${b.reference}</h1>
       <p>${statusBadge(b)}</p>
@@ -703,15 +705,16 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
         </tbody></table>
         ${views.fareBreakdownHtml(b)}
       </div>
+      ${b.status !== 'cancelled' ? views.checklistCardHtml(c) : ''}
       ${b.status !== 'cancelled' ? documentsCardHtml(docs, views.uploadButtonHtml(b)) : ''}
-      ${b.status === 'paid' && docs.ok ? html`
+      ${c.ready ? html`
         <div class="card actions">
           <a class="btn" href="/booking/${b.reference}/boarding-pass.pdf?t=${b.access_token}" target="_blank" rel="noopener">Print boarding passes (PDF)</a>
           <a class="btn btn-light" href="/account/bookings/${b.reference}">My account</a>
         </div>` : ''}
       ${B.amountDue(b) ? html`
         <div class="card">
-          <p>${views.paymentDueHtml(b)} Boarding passes are issued once the booking is paid in full and your pet documents are approved.</p>
+          <p>${views.paymentDueHtml(b)} Boarding passes are issued once the booking is paid in full and everything on your checklist is done.</p>
           ${pay ? html`<a class="btn" href="${pay}">${views.payLabel(b)}</a>`
                 : html`<p>We'll be in touch to take payment. Questions? <a href="/enquire?topic=booking">Send us a message</a> quoting ${b.reference}.</p>`}
           <p><a href="/documents">Upload your pet's travel documents</a> while you wait.</p>
@@ -722,10 +725,9 @@ module.exports = function bookingRoutes({ db, baseUrl, account = null }) {
 
   r.get('/booking/:ref/boarding-pass.pdf', withBooking, async (req, res) => {
     const b = req.booking;
-    const docs = documentStatus(db, b, direction(b));
-    if (b.status !== 'paid' || !docs.ok) {
+    if (!bookingChecklist(db, b).ready) {
       return res.status(403).send(layout({ title: 'Not yet available', body: html`<h1>Boarding passes aren't ready yet</h1>
-        <p>${b.status !== 'paid' ? 'They are issued once your booking is paid and your pet documents are approved.' : 'They are issued once your pet documents are approved.'}
+        <p>They are issued once your booking is paid and everything on your checklist is done.
         <a href="/booking/${b.reference}?t=${b.access_token}">Back to your booking</a></p>` }));
     }
     const pdf = await renderBoardingPasses(b, { baseUrl: base(req) });
