@@ -124,11 +124,11 @@
     const esc = D().esc;
     const items = rows.map((m) => {
       const { main, quoted } = splitQuoted(m.body);
-      return `<li class="email email-${m.dir}"><p class="email-head"><strong>${m.dir === 'in' ? 'Customer' : 'Us'}</strong> · ${fmtWhen(m.at)} · ${m.dir === 'in' ? `From ${esc(m.fromName ? `${m.fromName} <${m.from}>` : m.from)}` : `From us to ${esc(m.to)}`}${m.auto ? ' · sent automatically' : ''}</p>
+      return `<li class="email email-${m.dir}"><p class="email-head"><strong>${m.dir === 'in' ? 'Customer' : 'Us'}</strong> · ${fmtWhen(m.at)} · ${m.dir === 'in' ? `From ${esc(m.fromName ? `${m.fromName} <${m.from}>` : m.from)}` : `From us to ${esc(m.to)}`}${m.auto ? ' · auto' : ''}</p>
         <p class="email-subject">${esc(m.subject)}</p><div class="email-body">${esc(main || '(no text)')}</div>
-        ${quoted ? `<details><summary>Earlier messages quoted in this email</summary><div class="email-body hint">${esc(quoted)}</div></details>` : ''}</li>`;
+        ${quoted ? `<details><summary>Quoted text</summary><div class="email-body hint">${esc(quoted)}</div></details>` : ''}</li>`;
     });
-    if (opening) items.unshift(`<li class="email email-in"><p class="email-head"><strong>Customer</strong> · ${fmtWhen(opening.created)} · sent with the website enquiry form</p><div class="email-body">${D().esc(opening.message)}</div></li>`);
+    if (opening) items.unshift(`<li class="email email-in"><p class="email-head"><strong>Customer</strong> · ${fmtWhen(opening.created)} · website form</p><div class="email-body">${D().esc(opening.message)}</div></li>`);
     return items.length ? `<ol class="email-thread">${items.join('')}</ol>` : '<p class="hint">No emails yet.</p>';
   }
   function replyHtml(ref, to, lastSubject, send = true) {
@@ -136,16 +136,13 @@
     let subj = /^re:/i.test(lastSubject || '') ? lastSubject : `Re: ${lastSubject || `Your booking ${ref}`}`;
     if (!findRef(subj)) subj += ` [${ref}]`;
     const sim = '<button type="button" class="dadm-link" id="sim-reply">Pretend the customer replies</button>';
-    if (!send) return `<p class="hint">This is a record of the conversation in Outlook: emails with ${esc(ref)} in the subject, from the customer or from you, are filed here automatically. <a href="mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}">Email the customer in Outlook</a></p>
-      <p class="adm-note">Demo: on the real server the bookings@ Inbox and Sent folders are read every couple of minutes. ${sim}</p>`;
+    if (!send) return `<p><a href="mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}">Email in Outlook</a> · <span class="hint">Demo:</span> ${sim}</p>`;
     return `<h3>Reply</h3>
       <form class="email-reply" id="reply" data-ref="${esc(ref)}"><label>To<input name="to" type="email" required value="${esc(to)}"></label>
         <label>Subject<input name="subject" required value="${esc(subj)}"></label>
         <label>Message<textarea name="text" rows="6" required></textarea></label>
         <button class="btn" type="submit">Send from ${MAILBOX}</button></form>
-      <p><a href="mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}">Reply in Outlook</a> <span class="hint">(opens a new email with ${esc(ref)} in the subject. Keep the reference in the subject and the reply is filed here automatically.)</span></p>
-      <p class="adm-note">Demo: nothing is emailed. On the real server, a reply sent here goes from ${MAILBOX} and is copied to its Sent folder, so it shows in Outlook too. Replies you write in Outlook, and the customer's answers, are read from the mailbox every couple of minutes and filed under the reference in the subject.
-        <button type="button" class="dadm-link" id="sim-reply">Pretend the customer replies</button></p>`;
+      <p><a href="mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}">Reply in Outlook</a> · <span class="hint">Demo:</span> ${sim}</p>`;
   }
   // Wires the reply form and the demo "customer replies" button; after() redraws the page.
   function wireReply(ref, enquiry, after) {
@@ -156,7 +153,7 @@
       if (!findRef(subject)) subject += ` [${ref}]`;
       addEmail({ ref, dir: 'out', from: MAILBOX, to: d.get('to'), subject, body: d.get('text'), at: new Date().toISOString() });
       if (enquiry && enquiry.status === 'new') enquiry.status = 'in_progress';
-      D().save(); after(`Sent to ${d.get('to')} (demo: not really emailed).`);
+      D().save(); after(`Sent to ${d.get('to')} (demo).`);
     });
     const sim = document.getElementById('sim-reply');
     if (sim) sim.addEventListener('click', () => {
@@ -166,7 +163,7 @@
         subject: last ? (/^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject}`) : `About ${ref}`,
         body: `Thank you, that's really helpful.\n\nOn ${fmtWhen(last ? last.at : new Date().toISOString())}, Companion Travel wrote:\n> ${String(last ? splitQuoted(last.body).main : '').split('\n').join('\n> ')}` });
       if (enquiry) enquiry.status = 'new';
-      D().save(); after('A customer reply arrived and was filed by the reference in its subject. The enquiry is back to "Needs a reply".');
+      D().save(); after('Customer reply filed.');
     });
   }
 
@@ -423,7 +420,7 @@
         ${D().activity(b).map((e) => `<tr><td data-label="When">${fmtWhen(e.at)}</td><td data-label="Who">${esc(e.who)}</td><td data-label="What">${esc(e.text)}</td></tr>`).join('')}</tbody></table></div></div>
       <div class="card" id="emails"><h2>Emails</h2>
         ${(() => { const enq = (db.enquiries || []).filter((e) => e.ref === b.ref); return enq.length ? `<p>Enquiries: ${enq.map((e) => `<a href="#/admin/enquiry/${e.id}">${e.ref} from ${D().fmtDate(e.created.slice(0, 10))}</a> (${ENQ_LABEL[e.status]})`).join(', ')}</p>` : ''; })()}
-        ${emailsFor(b.ref).length ? threadHtml(emailsFor(b.ref)) : `<p class="hint">No emails about ${b.ref} yet.</p>`}
+        ${emailsFor(b.ref).length ? threadHtml(emailsFor(b.ref)) : `<p class="hint">No emails yet.</p>`}
         ${replyHtml(b.ref, b.email, (emailsFor(b.ref).slice(-1)[0] || {}).subject, false)}</div>`);
     wireReply(b.ref, (db.enquiries || []).filter((e) => e.ref === b.ref).slice(-1)[0], (msg) => viewBooking(b.ref, msg));
     const save = (msg) => { D().save(); viewBooking(b.ref, msg); };
@@ -562,13 +559,12 @@
   function viewEnquiries(q, notice) {
     const status = ['new', 'in_progress', 'closed', 'all', 'unmatched'].includes(q.status) ? q.status : 'new';
     const esc = D().esc, db = D().db;
-    const tabs = `<nav class="dadm-tabs">${['new', 'in_progress', 'closed', 'all'].map((s) => `<a href="#/admin/enquiries?status=${s}"${s === status ? ' aria-current="page"' : ''}>${ENQ_LABEL[s] || 'All'}</a>`).join('')}<a href="#/admin/enquiries?status=unmatched"${status === 'unmatched' ? ' aria-current="page"' : ''}>Unmatched emails (${unmatched().length})</a></nav>`;
-    const mailboxLine = `<p class="hint">Mailbox ${MAILBOX} · on the real server it's checked every couple of minutes. Each email is filed under the CT-… or EQ-… reference in its subject.</p>`;
+    const tabs = `<nav class="dadm-tabs">${['new', 'in_progress', 'closed', 'all'].map((s) => `<a href="#/admin/enquiries?status=${s}"${s === status ? ' aria-current="page"' : ''}>${ENQ_LABEL[s] || 'All'}</a>`).join('')}<a href="#/admin/enquiries?status=unmatched"${status === 'unmatched' ? ' aria-current="page"' : ''}>Unmatched (${unmatched().length})</a></nav>`;
+    const mailboxLine = `<p class="hint">${MAILBOX}</p>`;
     let body;
     if (status === 'unmatched') {
       const rows = unmatched();
-      body = `<p class="hint">Emails to bookings@ with no booking or enquiry reference in the subject. File one under a reference, start a new enquiry from it, or dismiss it if it isn't from a customer.</p>
-        ${rows.length ? `<div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Received</th><th>From</th><th>Subject and message</th><th></th></tr></thead><tbody>${rows.map((m) => `<tr>
+      body = `${rows.length ? `<div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Received</th><th>From</th><th>Subject and message</th><th></th></tr></thead><tbody>${rows.map((m) => `<tr>
           <td data-label="Received">${fmtWhen(m.at)}</td><td data-label="From">${esc(m.fromName || '')}<br><small>${esc(m.from)}</small></td>
           <td data-label="Message"><strong>${esc(m.subject)}</strong><br><small>${esc(String(m.body).slice(0, 300))}</small></td>
           <td data-label=""><form class="inline" data-file="${m.id}"><input name="ref" required maxlength="12" placeholder="CT-ABC123" aria-label="Reference"><button class="btn btn-small" type="submit">File</button></form>

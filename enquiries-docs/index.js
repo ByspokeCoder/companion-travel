@@ -614,7 +614,7 @@ module.exports = function createEnquiriesDocsRouter({
     });
   });
 
-  const ENQ_TABS = (current) => `<nav class="tabs">${[['new', ENQUIRY_STATUS.new], ['in_progress', ENQUIRY_STATUS.in_progress], ['closed', ENQUIRY_STATUS.closed], ['all', 'All'], ['unmatched', `Unmatched emails (${emails.unmatched().length})`]]
+  const ENQ_TABS = (current) => `<nav class="tabs">${[['new', ENQUIRY_STATUS.new], ['in_progress', ENQUIRY_STATUS.in_progress], ['closed', ENQUIRY_STATUS.closed], ['all', 'All'], ['unmatched', `Unmatched (${emails.unmatched().length})`]]
     .map(([k, l]) => `<a href="/admin/enquiries?status=${k}"${k === current ? ' aria-current="page"' : ''}>${esc(l)}</a>`).join('')}</nav>`;
   const done = (req) => (req.query.done ? `<div class="alert ok" role="status">${esc(String(req.query.done).slice(0, 200))}</div>` : '');
   const backTo = (v, fallback) => (/^\/admin\/[\w\-/?=&%.]*$/.test(String(v || '')) ? String(v) : fallback);
@@ -626,8 +626,7 @@ module.exports = function createEnquiriesDocsRouter({
     let body;
     if (status === 'unmatched') {
       const rows = emails.unmatched();
-      body = `<p class="muted">Emails to bookings@ with no booking or enquiry reference in the subject. File one under a reference (CT-… or EQ-…), start a new enquiry from it, or dismiss it if it isn't from a customer.</p>
-        ${rows.length ? `<table><thead><tr><th>Received</th><th>From</th><th>Subject and message</th><th></th></tr></thead><tbody>${rows.map((m) => `<tr>
+      body = `${rows.length ? `<table><thead><tr><th>Received</th><th>From</th><th>Subject and message</th><th></th></tr></thead><tbody>${rows.map((m) => `<tr>
           <td data-label="Received">${emails.when(m.sent_at)}</td><td data-label="From">${esc(m.from_name || '')}<br><a href="mailto:${esc(m.from_addr)}">${esc(m.from_addr)}</a></td>
           <td data-label="Message"><strong>${esc(m.subject)}</strong><br><span class="muted">${esc(String(m.body || '').slice(0, 300))}</span></td>
           <td data-label="">

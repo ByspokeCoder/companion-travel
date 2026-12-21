@@ -622,7 +622,7 @@ test('emails: enquiry reference in the subject files the conversation, Outlook r
     assert.match(decodeURIComponent(r.headers.get('location')), /0 new emails/);
 
     const page = await (await fetch(`${base}/admin/enquiries/${ann.id}`, { headers: { cookie: admin } })).text();
-    assert.match(page, /Yes we do!/); assert.match(page, /Great, thanks\./); assert.match(page, /Earlier messages quoted/);
+    assert.match(page, /Yes we do!/); assert.match(page, /Great, thanks\./); assert.match(page, /Quoted text/);
     assert.match(page, new RegExp(`mailto:ann%40example.com\\?subject=[^"]*${ann.reference}`));
 
     // Reply from the console: sent from bookings@, threaded, filed, status Replied.
@@ -647,7 +647,7 @@ test('emails: without a mailbox nothing is sent, and staff are told to reply in 
     const e = db.prepare('SELECT * FROM enquiries').get();
     const admin = cookieOf(await post(`${base}/admin/login`, { password: 'pw', next: '/admin/enquiries' }));
     const html = await (await fetch(`${base}/admin/enquiries/${e.id}`, { headers: { cookie: admin } })).text();
-    assert.match(html, /isn't connected yet/); assert.match(html, /Reply in Outlook/); assert.doesNotMatch(html, /action="\/admin\/emails\/send"/);
+    assert.match(html, /Mailbox not connected/); assert.match(html, /Reply in Outlook/); assert.doesNotMatch(html, /action="\/admin\/emails\/send"/);
     assert.match(html, /Do you coach nervous cats/);
   } finally { server.close(); }
 });
