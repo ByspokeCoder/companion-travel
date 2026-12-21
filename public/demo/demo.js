@@ -1005,6 +1005,153 @@
   const adminShell = (title, body) => (window.CTDemoAdmin && window.CTDemoAdmin.shell ? window.CTDemoAdmin.shell('schedule', title, body) : page(`${title} · Admin`, body));
   const liveBookings = (code) => db.bookings.filter((b) => b.trip === code && b.status !== 'cancelled');
 
+  // ---------- Admin: calendar, out of service and single departures (Andrew, 21 Dec 2026; same as the server) ----------
+  const REASONS = { repairs: 'Annual repairs or servicing', private_hire: 'Private hire', other: 'Other' };
+  const breakLabel = (b) => [REASONS[b.reason] || b.reason, b.note].filter(Boolean).join(': ');
+  const tripEnd = window.CTTimetable.tripEnd, breakOn = window.CTTimetable.breakOn;
+  const shortRoute = (t) => `${esc(t.origin)} → ${esc(t.destination)}`;
+  const monthName = (ym) => fmtDate(`${ym}-01`, { month: 'long', year: 'numeric' });
+  const addMonths = (ym, n) => { const d = new Date(`${ym}-15T12:00:00`); d.setMonth(d.getMonth() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  /** Live bookings on these trips, with what staff need to contact the customer. */
+  const bookingsOn = (trips) => [].concat.apply([], trips.map((t) => liveBookings(t.code).map((b) => ({ b, t }))));
+  const tripsBetween = (from, to) => TRIPS.filter((t) => t.status !== 'cancelled' && t.date <= to && tripEnd(t) >= from);
+  function affectedTable(list) {
+    return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Booking</th><th>Departure</th><th>Customer</th><th>Email</th><th>Phone</th><th>Their journey</th><th>Status</th></tr></thead><tbody>
+      ${list.map(({ b, t }) => `<tr><td><a href="#/admin/bookings/${b.ref}">${b.ref}</a></td><td>${fmtDate(t.date)} <small>${t.code}</small></td><td>${esc(b.name)}</td>
+        <td><a href="mailto:${esc(b.email)}">${esc(b.email)}</a></td><td>${esc(b.phone || '-')}</td><td>${esc(b.from)} to ${esc(b.to)}</td><td>${badge(b)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  /** Asks before changing booked dates, listing the customers. `yes` runs the change. */
+  function confirmBooked({ title, intro, list, back, yesLabel, yes }) {
+    adminShell(title, `<p><a href="#${back}">← Back</a></p><h1>${title}</h1>
+      <div class="alert" role="alert">${intro}</div>
+      <h2>Customers affected (${list.length})</h2>${affectedTable(list)}
+      <p class="hint">Their bookings are not changed or refunded automatically. Contact each customer, then move, cancel or refund the booking from its page.</p>
+      <p><button class="btn btn-danger" type="button" id="yes">${yesLabel}</button> <a class="btn btn-light" href="#${back}">Don't change anything</a></p>`);
+    document.getElementById('yes').addEventListener('click', yes);
+    window.scrollTo(0, 0);
+  }
+  function calendarHtml(ym) {
+    const first = `${ym}-01`, dow = (new Date(`${first}T12:00:00`).getDay() + 6) % 7, start = addDays(first, -dow);
+    const brks = weeklySettings().breaks || [], today = isoDay(new Date()), weeks = [];
+    for (let w = 0; w < 6; w++) {
+      const days = [];
+      for (let d = 0; d < 7; d++) days.push(addDays(start, w * 7 + d));
+      if (w > 3 && days[0].slice(0, 7) !== ym) break;
+      weeks.push(days);
+    }
+    return `<div class="card" id="calendar"><h2>Calendar</h2>
+      <p class="cal-nav"><a href="#/admin/schedule?month=${addMonths(ym, -1)}">← ${monthName(addMonths(ym, -1))}</a> <strong>${monthName(ym)}</strong> <a href="#/admin/schedule?month=${addMonths(ym, 1)}">${monthName(addMonths(ym, 1))} →</a></p>
+      <p class="hint">Each departure shows where it starts and how many bookings it has. Click a day to cancel or reopen a departure, add an extra one, or take the coach out of service.</p>
+      <div class="tbl-wrap"><table class="tbl cal"><thead><tr>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<th>${d}</th>`).join('')}</tr></thead><tbody>
+      ${weeks.map((days) => `<tr>${days.map((day) => {
+        const off = brks.find((b) => b.from <= day && b.to >= day);
+        const here = TRIPS.filter((t) => t.date === day);
+        return `<td class="cal-day${day.slice(0, 7) !== ym ? ' cal-other' : ''}${off ? ' cal-off' : ''}${day === today ? ' cal-today' : ''}">
+          <a class="cal-num" href="#/admin/schedule/day/${day}">${Number(day.slice(8))}</a>
+          ${off && (off.from === day || day === days[0]) ? `<div class="cal-offnote">Out of service: ${esc(breakLabel(off))}</div>` : ''}
+          ${here.map((t) => { const n = liveBookings(t.code).length, st = t.status || 'open'; return `<div class="cal-trip cal-${st}"><a href="#/admin/schedule/day/${day}">${esc(t.origin)} →</a> ${st !== 'open' ? `<span class="badge badge-${st}">${st}</span>` : ''}<br><small>${n} booking${n === 1 ? '' : 's'}</small></div>`; }).join('')}
+        </td>`;
+      }).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+  }
+  function breaksHtml() {
+    const list = (weeklySettings().breaks || []).filter((b) => b.to >= isoDay(new Date()));
+    return `<div class="card" id="breaks"><h2>Out of service</h2>
+      ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>From</th><th>To</th><th>Why</th><th>Departures cancelled</th><th></th></tr></thead><tbody>
+        ${list.map((b) => `<tr><td>${longDay(b.from)}</td><td>${longDay(b.to)}</td><td>${esc(breakLabel(b))}</td><td>${TRIPS.filter((t) => t.breakId === b.id).length}</td>
+          <td><button class="btn btn-small btn-light" type="button" data-unbreak="${b.id}">Put back in service</button></td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="hint">None planned. To add one, click the first day on the calendar.</p>'}</div>`;
+  }
+  function wireBreaks() {
+    document.querySelectorAll('[data-unbreak]').forEach((btn) => btn.addEventListener('click', () => {
+      if (!window.confirm('Put the coach back in service for these dates? The departures cancelled for this reopen for booking.')) return;
+      const id = Number(btn.getAttribute('data-unbreak')), w = weeklySettings();
+      w.breaks = (w.breaks || []).filter((b) => b.id !== id);
+      saveWeekly(w);
+      let n = 0;
+      TRIPS.forEach((t) => { if (t.breakId === id) { t.status = 'open'; delete t.breakId; delete t.note; n++; } });
+      n += weeklyTopUp(TRIPS).length;
+      saveTrips();
+      go(`/admin/schedule?back=${n}`);
+    }));
+  }
+  function addBreak(from, to, reason, note) {
+    const w = weeklySettings();
+    w.breaks = w.breaks || [];
+    const id = w.breaks.reduce((m, b) => Math.max(m, b.id), 0) + 1, b = { id, from, to, reason, note };
+    w.breaks.push(b);
+    saveWeekly(w);
+    const hit = tripsBetween(from, to);
+    hit.forEach((t) => { t.status = 'cancelled'; t.breakId = id; t.note = breakLabel(b); });
+    saveTrips();
+    go(`/admin/schedule?month=${from.slice(0, 7)}&off=${hit.length}`);
+  }
+  function viewAdminDay(day, q, st) {
+    if (!ISO.test(day || '')) return go('/admin/schedule');
+    st = st || {};
+    const trips = TRIPS.filter((t) => t.date === day), off = breakOn(weeklySettings(), day);
+    const onRoad = TRIPS.filter((t) => t.date < day && t.status !== 'cancelled' && tripEnd(t) >= day);
+    const back = `/admin/schedule/day/${day}`;
+    adminShell(`Schedule ${day}`, `<p><a href="#/admin/schedule?month=${day.slice(0, 7)}">← Calendar</a></p>
+      <h1>${longDay(day)}</h1>
+      ${st.done ? `<div class="alert alert-ok">${st.done}</div>` : ''}${st.error ? `<div class="alert" role="alert">${esc(st.error)}</div>` : ''}
+      ${off ? `<div class="alert">Out of service ${longDay(off.from)} to ${longDay(off.to)}: ${esc(breakLabel(off))}. <a href="#/admin/schedule">See out of service dates</a></div>` : ''}
+      <h2>Departures this day</h2>
+      ${trips.length ? '' : `<p>No departure starts this day.${onRoad.length ? ` The coach is on the road: ${onRoad.map((t) => `<a href="#/admin/schedule/day/${t.date}">${shortRoute(t)} from ${fmtDate(t.date)}</a>`).join(', ')}.` : ''}</p>`}
+      ${trips.map((t) => { const list = bookingsOn([t]), stt = t.status || 'open'; return `<div class="card">
+        <h3>${shortRoute(t)} <span class="badge badge-${stt}">${stt}</span></h3>
+        <p>${longDay(t.date)} ${t.days[0].stops[0].time} to ${longDay(tripEnd(t))} · <small>${t.code}</small>${t.note ? `<br>Reason: ${esc(t.note)}` : ''}</p>
+        <p>${list.length} booking${list.length === 1 ? '' : 's'}. <a href="#/admin/schedule/${t.code}">Add or remove stops, change times</a> · <a href="#/admin/bookings?trip=${t.code}">Bookings</a></p>
+        ${stt === 'cancelled' ? `${list.length ? `<p><strong>Customers to contact:</strong> this departure is cancelled but these bookings are still live.</p>${affectedTable(list)}` : ''}
+          <button class="btn btn-small" type="button" data-reopen="${t.code}">Reopen this departure</button>`
+        : `<form class="inline" data-cancel="${t.code}"><label>Reason <input name="reason" placeholder="e.g. private hire" maxlength="200"></label>
+          <button class="btn btn-small btn-danger" type="submit">Cancel this departure</button></form>`}</div>`; }).join('')}
+      <details class="card" ${trips.length ? '' : 'open'}><summary><strong>Add an extra departure on this day</strong></summary>
+        <form id="day-add"><p class="hint">Starts with the stops and times of the latest departure from the same place. You can change them on the next page.</p>
+          <div class="grid2"><label>Route<select name="route"><option value="south">Malaga to Maidstone (3 days)</option><option value="north">Maidstone to Malaga (3 days)</option></select></label>
+          <label>Status<select name="status"><option value="open">Open for booking</option><option value="closed">Closed (not bookable yet)</option></select></label></div>
+          <button class="btn" type="submit">Add departure</button></form></details>
+      <details class="card"><summary><strong>Take the coach out of service</strong> <small>repairs, private hire and so on</small></summary>
+        <form id="day-off"><p class="hint">Every departure on the road during these days is cancelled and hidden from customers, and the weekly timetable won't add any. If any have bookings you'll see the customers first.</p>
+          <div class="grid2"><label>First day<input type="date" name="from" value="${day}" required></label>
+          <label>Last day<input type="date" name="to" value="${addDays(day, 6)}" required></label>
+          <label>Why<select name="reason">${Object.keys(REASONS).map((k) => `<option value="${k}">${REASONS[k]}</option>`).join('')}</select></label>
+          <label>Note <small>optional, for staff</small><input name="note" maxlength="200" placeholder="e.g. MOT and annual service"></label></div>
+          <button class="btn" type="submit">Take out of service</button></form></details>`);
+    document.querySelectorAll('[data-cancel]').forEach((f) => f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const t = tripBy(f.getAttribute('data-cancel')), reason = f.reason.value.trim().slice(0, 200), list = bookingsOn([t]);
+      const doIt = () => { t.status = 'cancelled'; t.note = reason || ''; saveTrips(); viewAdminDay(day, {}, { done: `${shortRoute(t)} cancelled.${list.length ? ' Contact the customers listed below.' : ''}` }); };
+      if (!list.length) return doIt();
+      confirmBooked({ title: 'This departure has bookings', back, list, yesLabel: 'Cancel the departure anyway', yes: doIt,
+        intro: `Cancelling ${shortRoute(t)} on ${longDay(t.date)} hides it from customers. ${list.length} booking${list.length === 1 ? ' is' : 's are'} on it.` });
+    }));
+    document.querySelectorAll('[data-reopen]').forEach((btn) => btn.addEventListener('click', () => {
+      const t = tripBy(btn.getAttribute('data-reopen')), b = breakOn(weeklySettings(), t.date, tripEnd(t));
+      if (b) return viewAdminDay(day, {}, { error: `The coach is out of service then (${breakLabel(b)}, ${b.from} to ${b.to}). Put it back in service first.` });
+      t.status = 'open'; delete t.breakId; delete t.note; saveTrips();
+      viewAdminDay(day, {}, { done: `${shortRoute(t)} is open for booking again.` });
+    }));
+    document.getElementById('day-add').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target, b = breakOn(weeklySettings(), day, addDays(day, 2));
+      if (b) return viewAdminDay(day, {}, { error: `The coach is out of service then (${breakLabel(b)}). Put it back in service first.` });
+      const code = addWeekTrip(TRIPS, f.route.value === 'south' ? 'Malaga' : 'Maidstone', day, f.status.value === 'closed' ? 'closed' : 'open');
+      saveTrips();
+      go(`/admin/schedule/${code}?added=1`);
+    });
+    document.getElementById('day-off').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target, from = f.from.value, to = f.to.value, reason = f.reason.value, note = f.note.value.trim().slice(0, 200);
+      if (!ISO.test(from) || !ISO.test(to)) return viewAdminDay(day, {}, { error: 'Choose the first and last day out of service' });
+      if (to < from) return viewAdminDay(day, {}, { error: 'The last day out of service must be on or after the first' });
+      if (reason === 'other' && !note) return viewAdminDay(day, {}, { error: 'Add a note saying why the coach is out of service' });
+      const list = bookingsOn(tripsBetween(from, to));
+      if (!list.length) return addBreak(from, to, reason, note);
+      confirmBooked({ title: 'These dates have bookings', back, list, yesLabel: 'Take out of service anyway', yes: () => addBreak(from, to, reason, note),
+        intro: `Taking the coach out of service from ${longDay(from)} to ${longDay(to)} cancels departures that customers have booked.` });
+    });
+  }
+
   function viewAdminSchedule(q) {
     if (window.CTDemoAdmin && window.CTDemoAdmin.seed) window.CTDemoAdmin.seed();
     const today = isoDay(new Date()), past = q && q.past === '1';
@@ -1017,10 +1164,16 @@
       return `<div class="tbl-wrap"><table class="tbl sched-table"><thead><tr><th>Time</th><th>Place</th><th>What happens</th></tr></thead>
         ${groups.map((g) => `<tbody><tr class="sched-day"><th colspan="3">${longDay(g.date)}</th></tr>${g.rows.map((r) => `<tr><td>${r.time}${r.until ? '–' + r.until : ''}</td><td>${esc(r.location)}</td><td>${esc(r.activity)}</td></tr>`).join('')}</tbody>`).join('')}</table></div>`;
     };
-    const w = weeklySettings(), notice = q && q.added !== undefined ? `Weekly timetable saved. ${Number(q.added) ? `${q.added} new trip${q.added === '1' ? '' : 's'} added.` : 'No trips were missing.'}` : '';
+    const w = weeklySettings();
+    let notice = q && q.added !== undefined ? `Weekly timetable saved. ${Number(q.added) ? `${q.added} new trip${q.added === '1' ? '' : 's'} added.` : 'No trips were missing.'}` : '';
+    if (q && q.off !== undefined) notice = `Out of service saved. ${Number(q.off)} departure${q.off === '1' ? '' : 's'} cancelled.`;
+    if (q && q.back !== undefined) notice = `Back in service. ${Number(q.back)} departure${q.back === '1' ? '' : 's'} open for booking again.`;
+    const next = TRIPS.filter((t) => t.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const ym = q && /^\d{4}-\d{2}$/.test(q.month || '') ? q.month : (next ? next.date.slice(0, 7) : today.slice(0, 7));
     adminShell('Schedule', `<h1>Coach schedule</h1>
       <p class="lead">The days and times the coach calls at each place. Customers can only book the dates listed here: they choose a departure, then one of these dates, then a destination.</p>
       <div id="sched-err"></div>${notice ? `<div class="alert alert-ok">${notice}</div>` : ''}
+      ${past ? '' : calendarHtml(ym) + breaksHtml()}
       <form class="card" id="weekly"><h2>Weekly timetable</h2>
         <p class="hint">Both directions every week: ${esc(w.firstOrigin)} to ${esc(otherEnd(w.firstOrigin))} leaves on the weekday of the first journey, then after a rest day the coach comes back. New trips copy the stops and times of the latest trip from the same place. You can still change or cancel any single trip below.</p>
         <div class="grid2"><label class="check"><input type="checkbox" name="enabled" value="1" ${w.enabled ? 'checked' : ''}> <span>Repeat every week</span></label><span></span>
@@ -1044,6 +1197,7 @@
           <small>${takenFor(t.code).seats.size} of ${ALL_SEATS.length} seats sold</small></summary>
         <p>${longDay(t.date)} to ${longDay(end(t))} · <small>${t.code}</small></p>
         <p><a class="btn btn-small" href="#/admin/schedule/${t.code}">Edit dates and times</a></p>${table(t)}</details>`).join('')}</div>`);
+    wireBreaks();
     document.getElementById('weekly').addEventListener('submit', (e) => {
       e.preventDefault();
       const f = new FormData(e.target), cur = weeklySettings();
@@ -1058,6 +1212,8 @@
       e.preventDefault();
       const f = new FormData(e.target), start = f.get('start'), south = f.get('route') === 'south';
       if (!ISO.test(start || '')) { document.getElementById('sched-err').innerHTML = '<div class="alert">Choose the first day.</div>'; return; }
+      const off = breakOn(weeklySettings(), start, addDays(start, 2));
+      if (off) { document.getElementById('sched-err').innerHTML = `<div class="alert">The coach is out of service then (${esc(breakLabel(off))}). Put it back in service first.</div>`; return; }
       const code = addWeekTrip(TRIPS, south ? 'Malaga' : 'Maidstone', start, f.get('status') === 'closed' ? 'closed' : 'open');
       saveTrips();
       go(`/admin/schedule/${code}?added=1`);
@@ -1075,23 +1231,27 @@
       <td class="c-time" data-label="Time"><input type="time" name="time" value="${esc(r.time)}" aria-label="Time"></td>
       <td class="c-time" data-label="Until"><input type="time" name="until" value="${esc(r.until || '')}" aria-label="Until"></td>
       <td class="c-place" data-label="Place"><input name="location" value="${esc(r.location)}" list="places" aria-label="Place"></td>
-      <td class="c-act" data-label="What happens"><input name="activity" value="${esc(r.activity)}" list="activities" aria-label="What happens"></td></tr>`;
+      <td class="c-act" data-label="What happens"><input name="activity" value="${esc(r.activity)}" list="activities" aria-label="What happens"></td>
+      <td class="c-rm" data-label=""><button type="button" class="btn btn-light btn-small sched-rm">Remove</button></td></tr>`;
     const status = t.status || 'open';
-    adminShell(`Schedule ${code}`, `<p><a href="#/admin/schedule">← Schedule</a></p>
+    adminShell(`Schedule ${code}`, `<p><a href="#/admin/schedule/day/${t.date}">← ${longDay(t.date)}</a> · <a href="#/admin/schedule?month=${t.date.slice(0, 7)}">Calendar</a></p>
       <h1>${esc(t.origin)} → ${esc(t.destination)} <span class="badge badge-${status}">${status}</span></h1>
       <p class="hint">${code}${booked.length ? ` · ${booked.length} booking${booked.length === 1 ? '' : 's'} on this trip: if you change a time, let those customers know.` : ''}</p>
       ${st.notice || (q && q.added) ? `<div class="alert alert-ok">${st.notice || 'Trip added with the standard times. Check the dates and times, then save.'}</div>` : ''}
       ${st.error ? `<div class="alert" role="alert">${esc(st.error)}</div>` : ''}
+      ${st.affected && st.affected.length ? `<h2>Customers affected (${st.affected.length})</h2>${affectedTable(st.affected)}
+        <p class="hint">Nothing was saved. These customers join or leave at a stop you took out. Contact them and move or cancel their bookings first, or keep that stop on this departure. You can still remove it from later weeks with no bookings: edit one of those and tick the box at the bottom.</p>` : ''}
+      ${st.skipped && st.skipped.length ? `<div class="alert">Not changed because they already have bookings: ${st.skipped.map((x) => `<a href="#/admin/schedule/${x.code}">${fmtDate(x.date)}</a>`).join(', ')}. Edit those one at a time if their customers aren't affected.</div>` : ''}
       <form class="card" id="sched-form">
-        <p class="hint">One line per stop, in the order the coach calls. "Time" is when the coach arrives (or departs, for the first stop of a day); "Until" is when it leaves after a break. An overnight stay is two lines: arriving in the evening, then departing from the same place next morning. Customers can join and leave at any stop. Clear a line to remove it.</p>
-        <div class="tbl-wrap"><table class="tbl sched-edit"><thead><tr><th>Date</th><th>Time</th><th>Until</th><th>Place</th><th>What happens</th></tr></thead>
+        <p class="hint">One line per stop, in the order the coach calls. "Time" is when the coach arrives (or departs, for the first stop of a day); "Until" is when it leaves after a break. An overnight stay is two lines: arriving in the evening, then departing from the same place next morning. Customers can join and leave at any stop. Use "+ Add a stop" to add one and "Remove" to take one out.</p>
+        <div class="tbl-wrap"><table class="tbl sched-edit"><thead><tr><th>Date</th><th>Time</th><th>Until</th><th>Place</th><th>What happens</th><th></th></tr></thead>
           <tbody id="sched-rows">${rows.concat([blank, blank, blank]).map(rowHtml).join('')}</tbody></table></div>
         <datalist id="places">${places.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
         <datalist id="activities">${['Depart', 'Animal welfare stop', 'Lunch', 'Overnight stay, pet-friendly hotel', 'Arrive'].map((a) => `<option value="${a}">`).join('')}</datalist>
         <p><button type="button" class="btn btn-light btn-small" id="add-stop">+ Add a stop</button></p>
         <div class="grid2"><label>Move the whole trip so it starts on <small>optional: keeps every time and the gaps between days</small><input type="date" name="move_to"></label>
           <label>Status<select name="status">${[['open', 'Open for booking'], ['closed', 'Closed (not bookable)'], ['cancelled', 'Cancelled']].map(([v, l]) => `<option value="${v}" ${status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-        <label class="check"><input type="checkbox" name="apply_later" value="1"> <span>Also use these stops and times for every later week from ${esc(t.origin)} that has no bookings yet (each keeps its own date)</span></label>
+        <label class="check"><input type="checkbox" name="apply_later" value="1"> <span>Also use these stops and times for every later week from ${esc(t.origin)}, and for new weeks the timetable adds (each keeps its own date). Weeks that already have bookings are not changed.</span></label>
         <button class="btn" type="submit">Save schedule</button></form>`);
     const body = document.getElementById('sched-rows'), form = document.getElementById('sched-form');
     document.getElementById('add-stop').addEventListener('click', () => {
@@ -1100,6 +1260,12 @@
       const filled = Array.from(all).filter((r) => r.querySelector('[name="date"]').value);
       if (filled.length) row.querySelector('[name="date"]').value = filled[filled.length - 1].querySelector('[name="date"]').value;
       body.appendChild(row); row.querySelector('[name="time"]').focus();
+    });
+    body.addEventListener('click', (e) => {
+      const btn = e.target.closest('.sched-rm');
+      if (!btn) return;
+      const row = btn.closest('tr');
+      if (body.querySelectorAll('tr').length > 1) row.remove(); else row.querySelectorAll('input').forEach((i) => { i.value = ''; });
     });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1115,16 +1281,21 @@
         // Every booked passenger's stops must still be on the trip, in the same order.
         const pts = points({ days: sch.days }).map((p) => p.location);
         const broken = liveBookings(code).filter((b) => { const i = pts.indexOf(b.from), j = pts.lastIndexOf(b.to); return i < 0 || j <= i; });
-        if (broken.length) throw new Error(`These bookings join or leave at a stop this change removes or reorders: ${broken.map((b) => `${b.ref} (${b.from} to ${b.to})`).join(', ')}. Cancel them first.`);
+        if (broken.length) {
+          viewAdminTrip(code, {}, { rows: kept, error: `This change takes out or reorders a stop that customers have booked: ${broken.map((b) => `${b.ref} (${b.from} to ${b.to})`).join(', ')}.`, affected: broken.map((b) => ({ b, t })) });
+          return window.scrollTo(0, 0);
+        }
         Object.assign(t, sch, { status: form.status.value });
-        let later = '';
+        let later = '', skipped = [];
         if (form.apply_later.checked) {
-          const upd = TRIPS.filter((x) => x !== t && x.origin === t.origin && x.date > t.date && x.status !== 'cancelled' && !liveBookings(x.code).length);
+          const rest = TRIPS.filter((x) => x !== t && x.origin === t.origin && x.date > t.date && x.status !== 'cancelled').sort((a, b) => a.date.localeCompare(b.date));
+          const upd = rest.filter((x) => !liveBookings(x.code).length);
+          skipped = rest.filter((x) => liveBookings(x.code).length);
           upd.forEach((x) => { x.days = JSON.parse(JSON.stringify(t.days)); x.destination = t.destination; });
           later = ` ${upd.length} later week${upd.length === 1 ? '' : 's'} updated to match.`;
         }
         saveTrips();
-        viewAdminTrip(code, {}, { notice: `Schedule saved.${later} The booking calendar now uses these dates and times.` });
+        viewAdminTrip(code, {}, { skipped, notice: `Schedule saved.${later} The booking calendar now uses these dates and times.` });
       } catch (err) {
         viewAdminTrip(code, {}, { rows: kept, error: err.message });
       }
@@ -1152,7 +1323,7 @@
       case 'booking': return viewBooking(parts[1]);
       case 'pass': return viewPass(parts[1]);
       case 'admin': // Demo admin console (admin.js); its Schedule screen lives in this file.
-        if (parts[1] === 'schedule') return parts[2] ? viewAdminTrip(parts[2], q) : viewAdminSchedule(q);
+        if (parts[1] === 'schedule') return parts[2] === 'day' ? viewAdminDay(parts[3], q) : parts[2] ? viewAdminTrip(parts[2], q) : viewAdminSchedule(q);
         if (window.CTDemoAdmin) return window.CTDemoAdmin(parts.slice(1), q);
         break;
       default: return viewBook(q);

@@ -699,8 +699,10 @@ test('admin schedule: add a trip, edit its dates and times, and booking follows 
   const kb = [];
   for (const r of keep) for (const k of ['date', 'time', 'until', 'location', 'activity']) kb.push([k, r[k] || '']);
   res = await post(`${base}/admin/schedule/MAL-MAI-2027-06-01`, kb, H);
-  assert.equal(res.status, 400);
-  assert.match(await res.text(), /Malaga to Valencia/);
+  assert.equal(res.status, 409);
+  text = await res.text();
+  assert.match(text, /Malaga to Valencia/);
+  assert.match(text, /Customers affected \(1\)/);
 
   // Trip settings no longer edit route and times; saving keeps them
   text = await (await fetch(`${base}/admin/trips/MAL-MAI-2027-06-01`, { headers: H })).text();
@@ -764,6 +766,87 @@ test('weekly timetable: both directions every week, back after a rest day in the
   assert.deepEqual(mal.slice(0, 3), ['2027-06-01', '2027-06-08', '2027-06-15']);
   const mai = journeys.filter(j => j.points[0].l === 'Maidstone').map(j => j.points[0].d);
   assert.deepEqual(mai.slice(0, 3), ['2027-06-05', '2027-06-12', '2027-06-19']);
+});
+
+// Calendar, out of service and single departures (Andrew, 21 Dec 2026).
+test('schedule calendar: cancel a departure, out of service dates, and stops for later weeks', async (t) => {
+  const W = require('../lib/weekly');
+  const { db, base, close } = await startServer({ weekly: true });
+  t.after(close);
+  const login = await post(`${base}/admin/login`, { password: 'pw', next: '/admin' });
+  const H = adminHeaders((login.headers.get('set-cookie') || '').split(';')[0]);
+  const bookable = async () => (await (await fetch(`${base}/api/journeys`)).json()).map(j => j.code);
+
+  // The calendar shows the month of the first departure, with links to each day
+  let text = await (await fetch(`${base}/admin/schedule?month=2027-06`, { headers: H })).text();
+  assert.match(text, /June 2027/);
+  assert.match(text, /href="\/admin\/schedule\/day\/2027-06-08"/);
+  text = await (await fetch(`${base}/admin/schedule/day/2027-06-08`, { headers: H })).text();
+  assert.match(text, /Cancel this departure/);
+  assert.match(text, /Take the coach out of service/);
+
+  // Cancelling a booked departure asks first and lists the customer; the booking is left alone
+  const bk = B.createBooking(db, 'MAL-MAI-2027-06-08', req({ customer: { name: 'Ana Ruiz', email: 'ana@example.com', phone: '07700 900001' } }));
+  let res = await post(`${base}/admin/schedule/MAL-MAI-2027-06-08/cancel`, { reason: 'Private hire' }, H);
+  assert.equal(res.status, 409);
+  text = await res.text();
+  assert.match(text, /ana@example.com/);
+  assert.equal(B.getTripByCode(db, 'MAL-MAI-2027-06-08').status, 'open');
+  res = await post(`${base}/admin/schedule/MAL-MAI-2027-06-08/cancel`, { reason: 'Private hire', confirm: '1' }, H);
+  assert.equal(res.status, 303);
+  assert.equal(B.getTripByCode(db, 'MAL-MAI-2027-06-08').status, 'cancelled');
+  assert.notEqual(db.prepare('SELECT status FROM bookings WHERE reference = ?').get(bk.reference).status, 'cancelled');
+  assert.ok(!(await bookable()).includes('MAL-MAI-2027-06-08'));
+  text = await (await fetch(`${base}/admin/schedule/day/2027-06-08`, { headers: H })).text();
+  assert.match(text, /Customers to contact/);
+  res = await post(`${base}/admin/schedule/MAL-MAI-2027-06-08/reopen`, {}, H);
+  assert.equal(B.getTripByCode(db, 'MAL-MAI-2027-06-08').status, 'open');
+
+  // Out of service for a week: both departures go, and topping up never adds them back
+  res = await post(`${base}/admin/schedule/breaks`, { from: '2027-06-15', to: '2027-06-21', reason: 'repairs', note: 'Annual service' }, H);
+  assert.equal(res.status, 303);
+  assert.equal(B.getTripByCode(db, 'MAL-MAI-2027-06-15').status, 'cancelled');
+  assert.equal(B.getTripByCode(db, 'MAI-MAL-2027-06-19').status, 'cancelled');
+  assert.ok(!(await bookable()).includes('MAL-MAI-2027-06-15'));
+  // Booked dates need confirming
+  B.createBooking(db, 'MAL-MAI-2027-06-22', req({ customer: { name: 'Ben Hall', email: 'ben@example.com', phone: '07700 900002' } }));
+  res = await post(`${base}/admin/schedule/breaks`, { from: '2027-06-22', to: '2027-06-22', reason: 'private_hire' }, H);
+  assert.equal(res.status, 409);
+  assert.match(await res.text(), /ben@example.com/);
+  assert.equal(B.getTripByCode(db, 'MAL-MAI-2027-06-22').status, 'open');
+  // Extra departures can't go in an out of service week
+  res = await post(`${base}/admin/schedule/new`, { route: 'south', start: '2027-06-16', status: 'open' }, H);
+  assert.match(decodeURIComponent(res.headers.get('location')), /out of service/);
+  // Weekly timetable keeps them out, even for weeks not yet added
+  const far = W.addBreak(db, { from: '2028-12-01', to: '2028-12-31', reason: 'other', note: 'Winter' });
+  W.topUp(db, new Date('2028-01-15T12:00:00Z'));
+  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM trips WHERE substr(depart_at, 1, 7) = '2028-12'`).get().n, 0);
+  text = await (await fetch(`${base}/admin/schedule`, { headers: H })).text();
+  assert.match(text, /Annual repairs or servicing: Annual service/);
+  // Back in service: cancelled departures reopen, missing weeks are added
+  const brk = W.breaks(db).find(b => b.from_date === '2027-06-15');
+  res = await post(`${base}/admin/schedule/breaks/${brk.id}/remove`, {}, H);
+  assert.equal(B.getTripByCode(db, 'MAL-MAI-2027-06-15').status, 'open');
+  W.removeBreak(db, far.id, new Date('2028-01-15T12:00:00Z'));
+  assert.ok(db.prepare(`SELECT COUNT(*) AS n FROM trips WHERE substr(depart_at, 1, 7) = '2028-12'`).get().n > 0);
+
+  // Remove a stop (Barcelona) for later weeks: booked weeks are skipped and reported
+  const trip = B.getTripByCode(db, 'MAL-MAI-2027-06-29');
+  const rows = itin.toRows(trip).filter(r => r.location !== 'Barcelona');
+  const body = [];
+  for (const r of rows) for (const k of ['date', 'time', 'until', 'location', 'activity']) body.push([k, r[k] || '']);
+  body.push(['status', 'open'], ['apply_later', '1']);
+  B.createBooking(db, 'MAL-MAI-2027-07-06', req());
+  res = await post(`${base}/admin/schedule/MAL-MAI-2027-06-29`, body, H);
+  assert.equal(res.status, 303);
+  const at = (code) => itin.toRows(B.getTripByCode(db, code)).map(r => r.location);
+  assert.ok(!at('MAL-MAI-2027-06-29').includes('Barcelona'));
+  assert.ok(!at('MAL-MAI-2027-07-13').includes('Barcelona'));
+  assert.ok(at('MAL-MAI-2027-07-06').includes('Barcelona'), 'booked week left alone');
+  assert.ok(at('MAL-MAI-2027-06-22').includes('Barcelona'), 'earlier week left alone');
+  text = await (await fetch(`${base}${res.headers.get('location')}`, { headers: H })).text();
+  assert.match(text, /Not changed because they already have bookings/);
+  assert.match(text, /href="\/admin\/schedule\/MAL-MAI-2027-07-06"/);
 });
 
 // Overnight hotels (Andrew, 17-18 Dec 2026): a hotel is chosen for each night on the journey, one room

@@ -91,3 +91,15 @@
   .adm-plain .tbl-cards td::before { text-transform: none; letter-spacing: 0; font-size: 12px; color: #5f6368; }
 }
 @media print { .adm-header { display: none !important; } }
+/* Schedule calendar (Andrew, 21 Dec 2026) */
+.adm-plain .cal-nav { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+.adm-plain .tbl-wrap .tbl.cal { min-width: 640px; table-layout: fixed; }
+.adm-plain .cal td { vertical-align: top; height: 72px; }
+.adm-plain .cal-num { font-weight: 600; text-decoration: none; display: block; }
+.adm-plain .cal-other { color: #999; background: #fafafa; }
+.adm-plain .cal-off { background: #eee; }
+.adm-plain .cal-today .cal-num { text-decoration: underline; }
+.adm-plain .cal-offnote { font-size: 12px; color: #555; }
+.adm-plain .cal-trip { font-size: 12px; margin-top: 4px; }
+.adm-plain .cal-trip.cal-cancelled a { text-decoration: line-through; }
+.adm-plain .sched-edit .c-rm { width: 1%; white-space: nowrap; }

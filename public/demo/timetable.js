@@ -70,6 +70,7 @@
       if (date > end) break;
       [[date, w.firstOrigin], [addDays(date, w.returnDays === 3 ? 3 : 4), otherEnd(w.firstOrigin)]].forEach(([d2, origin]) => {
         if (d2 > end || addDays(d2, 3) < today || w.done.includes(d2)) return;
+        if (breakOn(w, d2, addDays(d2, 2))) return; // out of service: not marked done, so it comes back if the period is removed
         if (!trips.some((t) => t.date === d2)) added.push(addWeekTrip(trips, origin, d2));
         w.done.push(d2);
       });
@@ -77,6 +78,10 @@
     saveWeekly(w);
     return added;
   }
+
+  /** The out of service period (Andrew, 21 Dec 2026) covering any day from `from` to `to`, if any. */
+  const breakOn = (w, from, to) => (w.breaks || []).find((b) => b.from <= (to || from) && b.to >= from) || null;
+  const tripEnd = (t) => addDays(t.date, t.days[t.days.length - 1].day - 1);
 
   /** Every stop; an overnight town is one stop (arrive 18:00, board again 08:00). */
   function points(trip) {
@@ -95,5 +100,5 @@
   const journeyData = (trips) => trips.map((t) => ({ code: t.code, points: points(t).map((p) => ({ l: p.location, d: addDays(t.date, p.day - 1), t: p.time, ad: p.arriveDay ? addDays(t.date, p.arriveDay - 1) : null, at: p.arriveTime })) }));
   const save = (trips) => { try { localStorage.setItem(TRIP_STORE, JSON.stringify(trips)); } catch (e) { /* private mode */ } };
 
-  window.CTTimetable = { TIMES, ACTS, SOUTH, buildDays, SOUTH_DAYS, NORTH_DAYS, TRIP_STORE, WEEKLY_STORE, load: loadTrips, save, weeklySettings, saveWeekly, weeklyTopUp, addWeekTrip, otherEnd, points, openTrips, journeyData };
+  window.CTTimetable = { TIMES, ACTS, SOUTH, buildDays, SOUTH_DAYS, NORTH_DAYS, TRIP_STORE, WEEKLY_STORE, load: loadTrips, save, weeklySettings, saveWeekly, weeklyTopUp, addWeekTrip, otherEnd, points, openTrips, journeyData, breakOn, tripEnd, addDays };
 })();
