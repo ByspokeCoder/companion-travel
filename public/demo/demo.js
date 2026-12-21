@@ -220,6 +220,9 @@
       detail: { approved: 'Approved', pending: 'Uploaded, waiting for our check', rejected: 'Not accepted, please upload again', missing: 'Not uploaded yet' }[i.status] || '',
     })) }));
     if ((b.hotels || []).length) groups.push({ title: 'Hotels', items: b.hotels.map((h, n) => manual(`hotel:${h.i != null ? h.i : n}`, `${h.hotel_name}, ${h.stop}, night of ${shortDay(h.date)} booked`, h.single != null ? CTHotels.roomsText(h) : '')) });
+    const notes = b.notes || {};
+    if (b.status === 'paid') groups[0].items[0].doneAt = b.paidAt || null;
+    groups.forEach((g) => g.items.forEach((i) => { i.staffNote = (notes[i.key] || {}).note || ''; i.staffNoteAt = (notes[i.key] || {}).at || null; }));
     const items = [].concat.apply([], groups.map((g) => g.items.map((i) => Object.assign({ group: g.title }, i))));
     const outstanding = items.filter((i) => !i.done);
     return { ready: b.status === 'paid' && !outstanding.length, issuedAt: b.passesIssuedAt || null, travelDate: start, groups, items, outstanding,

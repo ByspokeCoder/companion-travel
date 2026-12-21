@@ -136,12 +136,17 @@ test('admin: checklist on the booking page, ticks and the Outstanding list', asy
   res = await post(`${base}/admin/bookings/${b.reference}/checks`, { key, done: '1', note: 'seen' }, cookie);
   assert.equal(res.status, 303);
   assert.ok(REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === key).done);
+  res = await post(`${base}/admin/bookings/${b.reference}/notes`, { key: 'payment', note: 'Paying by bank transfer on Friday' }, cookie);
+  assert.equal(res.status, 303);
+  assert.equal(REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === 'payment').staffNote, 'Paying by bank transfer on Friday');
   res = await post(`${base}/admin/bookings/${b.reference}/remind`, {}, cookie);
   assert.equal(res.status, 303);
   res = await get(`/admin/bookings/${b.reference}`);
   text = await res.text();
   assert.match(text, /Reminder not sent|Reminder emailed/);
   assert.match(text, /Activity log/);
+  assert.match(text, /value="Paying by bank transfer on Friday"/);
+  assert.match(text, /Note on Paid in full: Paying by bank transfer on Friday/);
   assert.match(text, /Booking received: 2 people, 1 pet/);
   assert.match(text, /Ticked: Sam Walker: Passport checked by us \(seen\)/);
 });
