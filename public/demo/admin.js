@@ -389,7 +389,7 @@
         ${D().activity(b).map((e) => `<tr><td data-label="When">${fmtWhen(e.at)}</td><td data-label="Who">${esc(e.who)}</td><td data-label="What">${esc(e.text)}</td></tr>`).join('')}</tbody></table></div></div>
       <div class="card" id="emails"><h2>Emails</h2>
         ${(() => { const enq = (db.enquiries || []).filter((e) => e.ref === b.ref); return enq.length ? `<p>Enquiries: ${enq.map((e) => `<a href="#/admin/enquiry/${e.id}">${e.ref} from ${D().fmtDate(e.created.slice(0, 10))}</a> (${ENQ_LABEL[e.status]})`).join(', ')}</p>` : ''; })()}
-        ${threadHtml(emailsFor(b.ref))}
+        ${emailsFor(b.ref).length ? threadHtml(emailsFor(b.ref)) : `<p class="hint">No emails about ${b.ref} yet. Any email with ${b.ref} in the subject, from the customer or from you in Outlook, appears here.</p>`}
         ${replyHtml(b.ref, b.email, (emailsFor(b.ref).slice(-1)[0] || {}).subject)}</div>`);
     wireReply(b.ref, (db.enquiries || []).filter((e) => e.ref === b.ref).slice(-1)[0], (msg) => viewBooking(b.ref, msg));
     const save = (msg) => { D().save(); viewBooking(b.ref, msg); };
