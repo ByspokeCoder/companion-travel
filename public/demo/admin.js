@@ -126,10 +126,13 @@
     if (opening) items.unshift(`<li class="email email-in"><p class="email-head"><strong>Customer</strong> · ${fmtWhen(opening.created)} · sent with the website enquiry form</p><div class="email-body">${D().esc(opening.message)}</div></li>`);
     return items.length ? `<ol class="email-thread">${items.join('')}</ol>` : '<p class="hint">No emails yet.</p>';
   }
-  function replyHtml(ref, to, lastSubject) {
+  function replyHtml(ref, to, lastSubject, send = true) {
     const esc = D().esc;
     let subj = /^re:/i.test(lastSubject || '') ? lastSubject : `Re: ${lastSubject || `Your booking ${ref}`}`;
     if (!findRef(subj)) subj += ` [${ref}]`;
+    const sim = '<button type="button" class="dadm-link" id="sim-reply">Pretend the customer replies</button>';
+    if (!send) return `<p class="hint">This is a record of the conversation in Outlook: emails with ${esc(ref)} in the subject, from the customer or from you, are filed here automatically. <a href="mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}">Email the customer in Outlook</a></p>
+      <p class="adm-note">Demo: on the real server the bookings@ Inbox and Sent folders are read every couple of minutes. ${sim}</p>`;
     return `<h3>Reply</h3>
       <form class="email-reply" id="reply" data-ref="${esc(ref)}"><label>To<input name="to" type="email" required value="${esc(to)}"></label>
         <label>Subject<input name="subject" required value="${esc(subj)}"></label>
@@ -318,8 +321,8 @@
         <p class="adm-note">${NO_PROVIDER}</p></div>` : ''}
       <div class="card" id="emails"><h2>Emails</h2>
         ${(() => { const enq = (db.enquiries || []).filter((e) => e.ref === b.ref); return enq.length ? `<p>Enquiries: ${enq.map((e) => `<a href="#/admin/enquiry/${e.id}">${e.ref} from ${D().fmtDate(e.created.slice(0, 10))}</a> (${ENQ_LABEL[e.status]})`).join(', ')}</p>` : ''; })()}
-        ${emailsFor(b.ref).length ? threadHtml(emailsFor(b.ref)) : `<p class="hint">No emails about ${b.ref} yet. Any email with ${b.ref} in the subject, from the customer or from you in Outlook, appears here.</p>`}
-        ${replyHtml(b.ref, b.email, (emailsFor(b.ref).slice(-1)[0] || {}).subject)}</div>`);
+        ${emailsFor(b.ref).length ? threadHtml(emailsFor(b.ref)) : `<p class="hint">No emails about ${b.ref} yet.</p>`}
+        ${replyHtml(b.ref, b.email, (emailsFor(b.ref).slice(-1)[0] || {}).subject, false)}</div>`);
     wireReply(b.ref, (db.enquiries || []).filter((e) => e.ref === b.ref).slice(-1)[0], (msg) => viewBooking(b.ref, msg));
     const save = (msg) => { D().save(); viewBooking(b.ref, msg); };
     const pd = document.getElementById('pay-dep');

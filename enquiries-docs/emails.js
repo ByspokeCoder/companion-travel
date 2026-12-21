@@ -227,10 +227,11 @@ function createEmails({ db, mailbox = null, log = (...a) => console.log('[emails
     if (opening) items.unshift(`<li class="email email-in"><p class="email-head"><strong>Customer</strong> · ${when(opening.at)} · sent with the website enquiry form</p><div class="email-body">${esc(opening.message)}</div></li>`);
     return items.length ? `<ol class="email-thread">${items.join('')}</ol>` : '<p class="muted">No emails yet.</p>';
   }
-  function replyForm({ ref, to, subject, back }) {
+  function replyForm({ ref, to, subject, back, send = true }) {
     const subj = /^re:/i.test(subject || '') ? subject : `Re: ${subject || `Your booking ${ref}`}`;
     const withRef = findReference(subj) ? subj : `${subj} [${ref}]`;
     const outlook = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(withRef)}`;
+    if (!send) return `<p class="muted">This is a record of the conversation in Outlook: emails with ${esc(ref)} in the subject are filed here automatically. <a href="${esc(outlook)}">Email the customer in Outlook</a></p>`;
     return `<h3>Reply</h3>
       ${mailbox ? `<form method="post" action="/admin/emails/send" class="email-reply">
         <input type="hidden" name="ref" value="${esc(ref)}"><input type="hidden" name="back" value="${esc(back)}">
@@ -254,8 +255,8 @@ function createEmails({ db, mailbox = null, log = (...a) => console.log('[emails
     const back = `/admin/bookings/${b.reference}`;
     return `<div class="card" id="emails"><h2>Emails</h2>
       ${enq.length ? `<p>Enquiries: ${enq.map((x) => `<a href="/admin/enquiries/${x.id}">${esc(x.reference)} from ${esc(String(x.created_at).slice(0, 10))}</a> (${esc(ENQUIRY_STATUS[x.status] || x.status)})`).join(', ')}</p>` : ''}
-      ${rows.length ? thread(rows) : `<p class="muted">No emails about ${esc(b.reference)} yet. Any email with ${esc(b.reference)} in the subject, from the customer or from you in Outlook, appears here.</p>`}
-      ${replyForm({ ref: b.reference, to: b.customer_email, subject: rows.length ? rows[rows.length - 1].subject : `Your booking ${b.reference}`, back })}</div>`;
+      ${rows.length ? thread(rows) : `<p class="muted">No emails about ${esc(b.reference)} yet.</p>`}
+      ${replyForm({ ref: b.reference, to: b.customer_email, subject: rows.length ? rows[rows.length - 1].subject : `Your booking ${b.reference}`, back, send: false })}</div>`;
   }
   const lastEmail = (enquiryId) => db.prepare('SELECT direction, sent_at FROM email_messages WHERE enquiry_id = ? AND internal = 0 ORDER BY sent_at DESC, id DESC LIMIT 1').get(enquiryId);
   const countFor = (enquiryId) => db.prepare('SELECT COUNT(*) n FROM email_messages WHERE enquiry_id = ? AND internal = 0').get(enquiryId).n;
