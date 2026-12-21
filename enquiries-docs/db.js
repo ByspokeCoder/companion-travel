@@ -70,6 +70,8 @@ function migrate(db) {
     // same pet: the old file is kept for the record but no longer counts.
     superseded_by: 'INTEGER',
     uploaded_by: "TEXT NOT NULL DEFAULT 'customer'", // 'customer' or 'admin' (staff replaced the file)
+    // A passenger's passport or ID card (Andrew, 21 Dec 2026): booking_passengers.id, booking_dog_id is null.
+    passenger_id: 'INTEGER',
   };
   for (const [c, type] of Object.entries(indexCols)) if (!docCols.includes(c)) db.exec(`ALTER TABLE pet_documents ADD COLUMN ${c} ${type}`);
   // Email conversations (Andrew, 2026-12-21): every enquiry has a reference (EQ-XXXXXX, or the

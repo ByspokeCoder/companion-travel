@@ -73,8 +73,8 @@ function createDocumentStore({ uploadDir, key }) {
   };
 
   /** Relative path for a new file: bookings/<ref>/<pet folder>/<date>_<type>_<random>.<ext>.enc */
-  function pathFor({ reference, petId, petName, docType, ext, when = new Date() }) {
-    const pet = petId ? `pet-${petId}-${slug(petName, 30)}` : 'whole-booking';
+  function pathFor({ reference, petId, petName, passengerId, passengerName, docType, ext, when = new Date() }) {
+    const pet = passengerId ? `passenger-${passengerId}-${slug(passengerName, 30)}` : petId ? `pet-${petId}-${slug(petName, 30)}` : 'whole-booking';
     const name = `${when.toISOString().slice(0, 10)}_${slug(docType)}_${crypto.randomBytes(4).toString('hex')}.${slug(ext, 5)}.enc`;
     return path.posix.join('bookings', slug(reference, 20).toUpperCase(), pet, name);
   }

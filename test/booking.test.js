@@ -259,12 +259,18 @@ test('book, pay (demo), print boarding pass, admin check-in', async (t) => {
     const ins = db.prepare(`INSERT INTO pet_documents (booking_id, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, status)
       VALUES (?, ?, 'x.pdf', ?, 'application/pdf', 1, 'x', 'approved')`);
     for (const type of ['pet_passport', 'rabies_vaccination', 'microchip_record', 'health_certificate', 'declaration', 'tapeworm_treatment']) ins.run(bid, type, `${ref}-${type}`);
-    // Documents approved, but staff still have to check the passport and book the hotels
+    // Pet documents approved, but the passport photo still has to be uploaded and approved, and the hotels booked
+    let c0 = require('../lib/requirements').bookingChecklist(db, require('../lib/booking').getBooking(db, bid));
+    assert.ok(c0.customerTodo.some(i => i.key.startsWith('id_check:')), 'passport photo needed');
+    for (const p of db.prepare('SELECT id FROM booking_passengers WHERE booking_id = ?').all(bid)) {
+      db.prepare(`INSERT INTO pet_documents (booking_id, passenger_id, requirement_key, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, status)
+        VALUES (?, ?, 'passenger_id', 'passenger_id', 'p.jpg', ?, 'image/jpeg', 1, 'x', 'approved')`).run(bid, p.id, `${ref}-pax-${p.id}`);
+    }
     const REQ = require('../lib/requirements');
     const B = require('../lib/booking');
     let c = REQ.bookingChecklist(db, B.getBooking(db, bid));
     assert.equal(c.ready, false);
-    assert.ok(c.staffTodo.some(i => i.key.startsWith('id_check:')));
+    assert.ok(c.staffTodo.every(i => i.key.startsWith('hotel:')));
     assert.equal(c.customerTodo.length, 0);
     for (const i of c.staffTodo) assert.ok(REQ.setCheck(db, B.getBooking(db, bid), i.key, true, 'ok'));
     assert.equal(REQ.setCheck(db, B.getBooking(db, bid), 'payment', true), false, 'only staff items can be ticked');
@@ -350,6 +356,11 @@ const approveAll = (db, ref) => {
   const ins = db.prepare(`INSERT INTO pet_documents (booking_id, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, status)
     VALUES (?, ?, 'x.pdf', ?, 'application/pdf', 1, 'x', 'approved')`);
   for (const type of ['pet_passport', 'rabies_vaccination', 'microchip_record', 'health_certificate', 'declaration', 'tapeworm_treatment']) ins.run(id, type, `${ref}-${type}-${Math.random()}`);
+  // the passengers' passport photos
+  for (const p of db.prepare('SELECT id FROM booking_passengers WHERE booking_id = ?').all(id)) {
+    db.prepare(`INSERT INTO pet_documents (booking_id, passenger_id, requirement_key, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, status)
+      VALUES (?, ?, 'passenger_id', 'passenger_id', 'p.jpg', ?, 'image/jpeg', 1, 'x', 'approved')`).run(id, p.id, `${ref}-pax-${p.id}-${Math.random()}`);
+  }
   // and the staff items on the requirements checklist (passport checked, hotels booked)
   const REQ = require('../lib/requirements'), B = require('../lib/booking');
   for (const i of REQ.bookingChecklist(db, B.getBooking(db, id)).staffTodo) REQ.setCheck(db, B.getBooking(db, id), i.key, true);

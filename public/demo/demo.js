@@ -192,6 +192,14 @@
   // customer is emailed (demo: added to the booking's emails, nothing is sent).
   const REMINDER_FROM_DAYS = 30, REMINDER_EVERY_DAYS = 7, REMINDER_LAST_WEEK_EVERY_DAYS = 2;
   const shortDay = (iso) => iso ? fmtDate(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  // Passport or ID photos (same as the server's passenger_id uploads): one row per passenger whose journey checks ID.
+  const ID_REQ = { key: 'passenger_id', label: 'Passport or ID card', proof: 'Upload a clear photo of the page with the photo and details.', hint: 'The same document as the details you gave when booking.', type: 'passenger_id' };
+  function idPhoto(b, n) {
+    const own = (b.docs || []).filter((d) => !d.replacedBy && d.req === 'passenger_id' && d.pax === n);
+    const best = own.slice().sort((x, y) => (RANK[y.status] || 0) - (RANK[x.status] || 0))[0], latest = own[own.length - 1];
+    return { status: best ? best.status : 'missing', file: latest ? latest.file : '', note: best && best.status === 'rejected' ? best.note || '' : '' };
+  }
+  const paxNeedingId = (b) => b.passengers.map((p, n) => ({ p, n })).filter(({ p }) => CTCountries.idRule(p.id_country, p.id_type, legDirection(b.from, b.to)).required);
   function checklist(b) {
     const { t, from, to } = legOf(b), dir = legDirection(b.from, b.to), ticks = b.checks || {};
     const start = addDays(t.date, ((from && from.day) || 1) - 1), arrive = addDays(t.date, ((to && (to.arriveDay || to.day)) || 1) - 1);
@@ -211,7 +219,8 @@
       groups.push({ title: p.name, items: [
         { key: `id_details:${n}`, label: `${kind} details valid for the journey`, who: 'customer', done: !problem, status: problem ? 'needed' : 'done',
           detail: problem || [p.id_number, p.id_country, `expires ${shortDay(p.id_expiry)}`].join(', ') },
-        manual(`id_check:${n}`, `${kind} checked by us`, 'Mark it in Passengers'),
+        (() => { const st = idPhoto(b, n).status; return { key: `id_check:${n}`, label: `${kind} photo checked`, done: st === 'approved', who: st === 'pending' ? 'staff' : 'customer',
+          status: st === 'approved' ? 'done' : st === 'missing' ? 'needed' : st, detail: { approved: 'Approved', pending: 'Uploaded', rejected: 'Not accepted, please upload again', missing: 'Not uploaded' }[st] }; })(),
       ] });
     });
     docStatus(b).lists.forEach((l) => groups.push({ title: `${l.pet.name} (${l.pet.species && l.pet.species !== 'other' ? l.pet.species : 'pet'}${l.pet.size === 'large' ? ', 20 kg or more' : ''})`, items: l.items.map((i) => ({
@@ -241,14 +250,16 @@
     if (b.paidAt) add(b.paidAt, 'Customer', b.depositPaidAt ? `Balance received, paid in full (${money(b.total)})` : `Full payment received: ${money(b.total)}`);
     if (b.cancelledAt) add(b.cancelledAt, 'Staff', `Booking cancelled${b.cancelReason ? `: ${b.cancelReason}` : ''}`);
     (b.docs || []).forEach((d) => {
-      const r = REQS.find((x) => x.key === d.req);
-      add(d.uploaded, d.by === 'admin' ? 'Staff' : 'Customer', `${d.by === 'admin' ? 'Staff uploaded' : 'Uploaded'} ${r ? r.label : String(d.type || 'document').replace(/_/g, ' ')}${petName(d.pet) ? ` for ${petName(d.pet)}` : ''} (${d.file})`);
+      add(d.uploaded, d.by === 'admin' ? 'Staff' : 'Customer', `${d.by === 'admin' ? 'Staff uploaded' : 'Uploaded'} ${docLogLabel(b, d)} (${d.file})`);
     });
     (b.refunds || []).forEach((r) => { add(r.created, 'Staff', `Refund of ${money(r.amount)} recorded${r.reason ? `: ${r.reason}` : ''}`); if (r.processed) add(r.processed, 'Staff', `Refund of ${money(r.amount)} ${r.status === 'withdrawn' ? 'withdrawn' : 'paid back'}`); });
     (b.log || []).forEach((e) => add(e.at, e.who, e.text));
     return out.sort((x, y) => String(x.at).localeCompare(String(y.at)));
   }
-  const docLogLabel = (b, d) => { const r = REQS.find((x) => x.key === d.req); const p = allPets(b).find((x) => x.id === d.pet); return `${r ? r.label : String(d.type || 'document').replace(/_/g, ' ')}${p ? ` for ${p.name}` : ''}`; };
+  const docLogLabel = (b, d) => {
+    if (d.req === 'passenger_id') return `Passport or ID card for ${(b.passengers[d.pax] || {}).name || 'passenger'}`;
+    const r = REQS.find((x) => x.key === d.req); const p = allPets(b).find((x) => x.id === d.pet); return `${r ? r.label : String(d.type || 'document').replace(/_/g, ' ')}${p ? ` for ${p.name}` : ''}`;
+  };
   const MAILBOX = 'bookings@companiontravel.co.uk';
   const demoEmail = (m) => { db.emails = db.emails || []; db.emails.push(Object.assign({ id: Date.now() + Math.random(), dir: 'out', from: MAILBOX, at: new Date().toISOString(), auto: true }, m)); };
   const itemLine = (i) => `- ${i.group === 'Payment' ? '' : i.group + ': '}${i.label}${i.detail && i.status !== 'done' ? ` (${i.detail})` : ''}`;
@@ -1029,6 +1040,12 @@
       ${summary(b)}
       ${amountDue(b) ? `<div class="card"><h2>Payment</h2><p>${dueText(b)}</p><a class="btn" href="#/pay/${b.ref}">${payLabel(b)} now</a></div>` : ''}
       ${b.status !== 'cancelled' ? checklistCard(c) : ''}
+      ${b.status !== 'cancelled' && paxNeedingId(b).length ? `<div class="card"><h2>Passports and ID</h2><ul class="doc-rows">${paxNeedingId(b).map(({ p, n }) => { const i = idPhoto(b, n); return `<li class="doc-row">
+          <div class="doc-what"><strong>${esc(p.name)}: ${esc(ID_REQ.label)}</strong><span class="doc-proof">${esc(ID_REQ.proof)}</span><span class="hint">${esc(ID_REQ.hint)}</span></div>
+          <div class="doc-file"><label class="btn btn-small${i.file ? ' btn-light' : ''}">${i.file ? 'Replace' : 'Upload'}<input type="file" class="doc-input" accept="image/*,application/pdf" data-req="passenger_id" data-type="passenger_id" data-pax="${n}" hidden></label>
+            <span class="doc-name">${i.file ? esc(i.file) : 'No file yet'}</span></div>
+          <div class="doc-state"><span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${STATUS_LABEL[i.status]}</span>${i.note ? `<small class="doc-note">${esc(i.note)}</small>` : ''}</div>
+        </li>`; }).join('')}</ul></div>` : ''}
       ${pets.length && st.lists[0] && st.lists[0].items.length ? `<div class="card"><h2>Pet documents</h2>
         <p>${st.ok ? 'All documents are approved.' : 'We check every document before the journey. Your boarding passes are issued once everything below is approved.'}</p>
         ${st.lists.map((l) => `<h3>${esc(l.pet.name)}</h3><ul class="doc-rows">${l.items.map((i) => `<li class="doc-row">
@@ -1038,21 +1055,23 @@
           <div class="doc-state"><span class="badge badge-${i.status === 'missing' ? 'pending' : i.status}">${STATUS_LABEL[i.status]}</span>${i.note ? `<small class="doc-note">${esc(i.note)}</small>` : ''}</div>
         </li>`).join('')}</ul>`).join('')}
         <p class="hint">PDF or photo. On a phone you can take a picture or choose a file.</p>
-      </div>
+      </div>` : ''}
       ${b.docs.some((d) => d.status === 'pending' && !d.replacedBy) ? `<div class="card demo-admin"><h2>Demo only: our document check</h2>
         <p class="hint">In the real service, Companion Travel checks each document and approves it. Here you can play that part.</p>
-        <button class="btn btn-light" id="approve">Approve the uploaded documents</button></div>` : ''}` : ''}
+        <button class="btn btn-light" id="approve">Approve the uploaded documents</button></div>` : ''}
       <div class="card"><h2>Boarding passes</h2>
         ${ready ? `<p>One pass per passenger, showing your seat and pet bay numbers. Print them or save them as a PDF.</p><a class="btn" href="#/pass/${b.ref}">Show boarding passes</a>`
           : `<p>Your boarding passes appear here automatically, and we email you, once everything on your checklist is done.</p>
-            ${c.staffTodo.some((i) => i.manual) ? `<div class="demo-admin"><p class="hint">Demo only: passport checks and hotel bookings are ticked by staff in the <a href="#/admin/booking/${b.ref}">admin console</a>.</p></div>` : ''}`}</div>`);
+            ${c.staffTodo.some((i) => i.manual) ? `<div class="demo-admin"><p class="hint">Demo only: hotel bookings are marked by staff in the <a href="#/admin/booking/${b.ref}">admin console</a>.</p></div>` : ''}`}</div>`);
     app.querySelectorAll('.doc-input').forEach((inp) => inp.addEventListener('change', () => {
       const file = inp.files && inp.files[0];
       if (!file) return;
       // Only the file's name is kept: the demo doesn't store your documents.
-      const doc = { id: Date.now(), req: inp.dataset.req, type: inp.dataset.type, pet: Number(inp.dataset.pet), file: file.name, status: 'pending', uploaded: new Date().toISOString() };
-      // The new file replaces earlier ones on the same row for the same pet (kept, marked replaced).
-      b.docs.forEach((d) => { if (!d.replacedBy && d.req === doc.req && d.pet === doc.pet) d.replacedBy = doc.id; });
+      const doc = inp.dataset.pax != null
+        ? { id: Date.now(), req: 'passenger_id', type: 'passenger_id', pax: Number(inp.dataset.pax), file: file.name, status: 'pending', uploaded: new Date().toISOString() }
+        : { id: Date.now(), req: inp.dataset.req, type: inp.dataset.type, pet: Number(inp.dataset.pet), file: file.name, status: 'pending', uploaded: new Date().toISOString() };
+      // The new file replaces earlier ones on the same row for the same pet or passenger (kept, marked replaced).
+      b.docs.forEach((d) => { if (!d.replacedBy && d.req === doc.req && d.pet === doc.pet && d.pax === doc.pax) d.replacedBy = doc.id; });
       b.docs.push(doc);
       save(); viewBooking(ref, 'Thanks, your document is uploaded and waiting for review.');
     }));

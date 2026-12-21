@@ -232,7 +232,7 @@
             <td>${tripDate(b)}<br><small>${esc(b.from)} → ${esc(b.to)}</small></td><td class="num">${m(b.total)}</td><td>${bBadge(b)}</td></tr>`), 'No bookings yet.')}
           <p><a href="#/admin/bookings">All bookings</a></p></section>
         <section class="card"><h2>Documents waiting</h2>
-          ${list(['Document', 'Booking', 'Pet', 'Uploaded'], docsPending.slice(0, 6).map(({ d, b }) => `<tr><td><a href="#/admin/booking/${b.ref}">${esc(typeLabel(d.type))}</a></td><td>${b.ref}</td><td>${esc(petName(b, d.pet))}</td><td>${fmtWhen(d.uploaded)}</td></tr>`), 'Nothing waiting for review.')}
+          ${list(['Document', 'Booking', 'For', 'Uploaded'], docsPending.slice(0, 6).map(({ d, b }) => `<tr><td><a href="#/admin/booking/${b.ref}">${esc(typeLabel(d.type))}</a></td><td>${b.ref}</td><td>${esc(whoFor(b, d))}</td><td>${fmtWhen(d.uploaded)}</td></tr>`), 'Nothing waiting for review.')}
           <p><a href="#/admin/documents">All documents</a></p></section>
         <section class="card"><h2>Enquiries needing a reply</h2>
           ${list(['Ref', 'From', 'Topic', 'Received'], enqNew.slice(0, 6).map((e) => `<tr><td><a href="#/admin/enquiry/${e.id}">${esc(e.ref || '')}</a></td><td>${esc(e.name)}</td><td>${esc(e.topic)}</td><td>${fmtWhen(e.created)}</td></tr>`), 'Nothing waiting.')}
@@ -240,7 +240,9 @@
       </div>`);
     document.getElementById('dash-find').addEventListener('submit', (e) => { e.preventDefault(); D().go(`/admin/bookings?q=${encodeURIComponent(new FormData(e.target).get('q'))}`); });
   }
-  const typeLabel = (t) => { const s = String(t || '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+  const typeLabel = (t) => { if (t === 'passenger_id') return 'Passport or ID card'; const s = String(t || '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+  // Who a document is for: the pet, or the passenger for a passport or ID photo.
+  const whoFor = (b, d) => (d.req === 'passenger_id' ? ((b.passengers[d.pax] || {}).name || 'Passenger') : petName(b, d.pet));
   const petName = (b, id) => { const p = D().allPets(b).find((x) => x.id === id); return p ? p.name : 'all pets'; };
 
   // ---------- Bookings ----------
@@ -300,8 +302,8 @@
       <div class="tbl-wrap"><table class="tbl req-tbl"><colgroup><col class="c-mark"><col class="c-req"><col class="c-who"><col class="c-status"><col class="c-notes"></colgroup>
         <thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
         ${c.groups.map((g) => `<tr class="req-group"><th colspan="5">${esc(g.title)}</th></tr>${g.items.map((i) => {
-          const extra = [i.status !== 'done' || i.key.indexOf('doc:') !== 0 ? i.detail : '', i.doneAt ? fmtWhen(i.doneAt) : ''].filter(Boolean).join(' · ');
-          const link = i.done ? '' : i.key.indexOf('doc:') === 0 ? `#/admin/documents?q=${b.ref}` : i.key.indexOf('id_check:') === 0 ? 'passengers' : i.key.indexOf('hotel:') === 0 ? 'hotels' : '';
+          const extra = [i.status !== 'done' || (i.key.indexOf('doc:') !== 0 && i.key.indexOf('id_check:') !== 0) ? i.detail : '', i.doneAt ? fmtWhen(i.doneAt) : ''].filter(Boolean).join(' · ');
+          const link = i.done ? '' : i.key.indexOf('doc:') === 0 || i.key.indexOf('id_check:') === 0 ? `#/admin/documents?q=${b.ref}` : i.key.indexOf('hotel:') === 0 ? 'hotels' : '';
           return `<tr>
           <td class="req-mark">${i.done ? '✓' : '✗'}</td>
           <td>${esc(i.label)}</td><td>${i.done ? '' : WHO[i.who]}</td>
@@ -314,13 +316,6 @@
     </div>`;
   }
   // Passport checks and hotel bookings are marked where the work happens; the checklist only shows status.
-  function idCheckCell(b, i) {
-    const item = D().checklist(b).items.find((x) => x.key === `id_check:${i}`);
-    if (b.status === 'cancelled') return '-';
-    if (!item) return '<small>Not needed on this journey</small>';
-    return item.done ? `Checked <small>${fmtWhen(item.doneAt)}</small> <button class="btn btn-light btn-small" data-check="${item.key}" data-done="0">Undo</button>`
-      : `<button class="btn btn-small" data-check="${item.key}" data-done="1">Mark passport checked</button>`;
-  }
   function hotelsCard(b) {
     if (!(b.hotels || []).length || b.status === 'cancelled') return '';
     const esc = D().esc, items = D().checklist(b).items;
@@ -397,8 +392,8 @@
         <div class="card"><h2>Journey</h2><p>${esc(b.from)} → ${esc(b.to)}<br>${D().dayDate(t, from.day)}, ${from.time}</p>
           <p><small>${esc(t.origin)} to ${esc(t.destination)} coach, ${D().fmtDate(t.date)}</small></p><p class="total">${m(b.total)}</p></div>
       </div>
-      <div class="card" id="passengers"><h2>Passengers</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Name</th><th>ID</th><th>ID check</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
-        ${b.passengers.map((p, pi) => `<tr><td data-label="Name">${esc(p.name)}</td><td data-label="ID">${p.id_type ? esc([CTCountries.idLabel(p.id_type) + (p.id_number ? ' ' + p.id_number : ''), p.id_country, p.id_expiry ? 'expires ' + D().fmtDate(p.id_expiry, { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(', ')) : '-'}</td><td data-label="ID check">${idCheckCell(b, pi)}</td><td data-label="Seat">${p.seat}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</td>
+      <div class="card" id="passengers"><h2>Passengers</h2><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>Name</th><th>ID</th><th>Seat</th><th>Pets and bays</th></tr></thead><tbody>
+        ${b.passengers.map((p, pi) => `<tr><td data-label="Name">${esc(p.name)}</td><td data-label="ID">${p.id_type ? esc([CTCountries.idLabel(p.id_type) + (p.id_number ? ' ' + p.id_number : ''), p.id_country, p.id_expiry ? 'expires ' + D().fmtDate(p.id_expiry, { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(', ')) : '-'}</td><td data-label="Seat">${p.seat}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</td>
           <td data-label="Pets">${p.pets.length ? p.pets.map((d) => `<div>${esc(d.name)} (${esc(d.species || 'pet')}): <strong>${d.kennel}</strong> ${d.kennelSize || ''}${b.status === 'cancelled' ? ' <small>(released)</small>' : ''}</div>`).join('') : '-'}</td></tr>`).join('')}
       </tbody></table></div></div>
       ${hotelsCard(b)}
@@ -450,7 +445,7 @@
 
   function docRow(b, d) {
     const esc = D().esc;
-    return `<li><div><strong>${esc(typeLabel(d.type))}</strong> · ${esc(petName(b, d.pet))}<br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small>${d.note ? `<br><small>Note: ${esc(d.note)}</small>` : ''}</div>
+    return `<li><div><strong>${esc(typeLabel(d.type))}</strong> · ${esc(whoFor(b, d))}<br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small>${d.note ? `<br><small>Note: ${esc(d.note)}</small>` : ''}</div>
       <div class="dadm-doc">${d.replacedBy ? badge('replaced', 'Replaced') : badge(d.status, DOC_LABEL[d.status] || d.status)}${docActions(b, d)}</div></li>`;
   }
   // Approve / reject a pending file; change a decision later (or send it back to pending);
@@ -520,7 +515,7 @@
     const type = q.type || '', find = String(q.q || '').trim().toLowerCase();
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const travelDay = (b) => { try { return iso(D().legStart(D().tripBy(b.trip), b.from)); } catch (e) { return ''; } };
-    const all = allDocs().map((x) => Object.assign(x, { day: travelDay(x.b), pet: petName(x.b, x.d.pet) }));
+    const all = allDocs().map((x) => Object.assign(x, { day: travelDay(x.b), pet: whoFor(x.b, x.d) }));
     const rows = all.filter((x) => (status === 'all' || (x.d.status === status && !x.d.replacedBy)) && (!day || x.day === day) && (!type || x.d.type === type)
       && (!find || [x.b.ref, x.b.name, x.b.email, x.pet].some((v) => String(v || '').toLowerCase().includes(find))))
       .sort((x, y) => (x.day || '9').localeCompare(y.day || '9') || x.b.ref.localeCompare(y.b.ref) || x.pet.localeCompare(y.pet) || String(x.d.uploaded || '').localeCompare(String(y.d.uploaded || '')));
@@ -533,12 +528,12 @@
       const head = dd !== last ? `<tr class="group"><th colspan="6" scope="colgroup">${esc(niceDay(dd))} · ${esc(b.trip)}</th></tr>` : '';
       last = dd;
       return `${head}<tr><td data-label="Booking"><a href="#/admin/booking/${b.ref}">${b.ref}</a><br><small>${esc(b.from)} to ${esc(b.to)}</small></td>
-        <td data-label="Customer">${esc(b.name)}</td><td data-label="Pet">${esc(pet)}</td>
+        <td data-label="Customer">${esc(b.name)}</td><td data-label="For">${esc(pet)}</td>
         <td data-label="Document"><strong>${esc(typeLabel(d.type))}</strong><br><small>${esc(d.file)}${d.uploaded ? ` · ${fmtWhen(d.uploaded)}` : ''}</small></td>
         <td data-label="Status">${d.replacedBy ? badge('replaced', 'Replaced') : badge(d.status, DOC_LABEL[d.status] || d.status)}</td>
         <td data-label="" class="doc-acts">${docActions(b, d)}</td></tr>`;
     }).join('');
-    shell('documents', 'Documents', `<h1>Pet documents</h1>
+    shell('documents', 'Documents', `<h1>Documents</h1>
       <nav class="dadm-tabs">${['pending', 'approved', 'rejected', 'all'].map((s) => `<a href="${link({ status: s })}"${s === status ? ' aria-current="page"' : ''}>${s[0].toUpperCase() + s.slice(1)}</a>`).join('')}</nav>
       <form class="card doc-filters" id="doc-filters">
         <label>Travel day<select name="day"><option value="">All days</option>${days.map((x) => `<option value="${x}"${x === day ? ' selected' : ''}>${esc(niceDay(x))} (${all.filter((y) => y.day === x).length})</option>`).join('')}</select></label>
@@ -546,7 +541,7 @@
         <label>Booking, customer or pet<input name="q" value="${esc(find)}" placeholder="CT-ABC123, name, email or pet"></label>
         <div><button class="btn" type="submit">Filter</button>${day || type || find ? ` <a href="#/admin/documents?status=${status}">Clear</a>` : ''}</div>
       </form>
-      <div class="card">${rows.length ? `<div class="tbl-wrap"><table class="tbl doc-index"><thead><tr><th>Booking</th><th>Customer</th><th>Pet</th><th>Document</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table></div>` : '<p>Nothing here.</p>'}</div>`);
+      <div class="card">${rows.length ? `<div class="tbl-wrap"><table class="tbl doc-index"><thead><tr><th>Booking</th><th>Customer</th><th>For</th><th>Document</th><th>Status</th><th></th></tr></thead><tbody>${body}</tbody></table></div>` : '<p>Nothing here.</p>'}</div>`);
     on('#doc-filters', 'submit', (e) => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
@@ -656,7 +651,7 @@
       { name: 'Emails', rows: [['Reference', 'Date', 'Direction', 'From', 'To', 'Subject', 'Message']]
         .concat((db.emails || []).filter((m) => !m.dismissed).map((m) => [m.ref || '(not filed)', m.at, m.dir === 'in' ? 'From customer' : 'From us', m.from, m.to, m.subject, m.body])) },
       { name: 'Documents', rows: [['Booking', 'Pet', 'Document', 'File', 'Uploaded', 'Status', 'Note']]
-        .concat(allDocs().map(({ d, b }) => [b.ref, petName(b, d.pet), typeLabel(d.type), d.file, d.uploaded, d.replacedBy ? 'Replaced' : DOC_LABEL[d.status] || d.status, d.note])) },
+        .concat(allDocs().map(({ d, b }) => [b.ref, whoFor(b, d), typeLabel(d.type), d.file, d.uploaded, d.replacedBy ? 'Replaced' : DOC_LABEL[d.status] || d.status, d.note])) },
       { name: 'Refunds', rows: [['Booking', 'Customer', 'Amount (EUR)', 'Reason', 'Status', 'Recorded', 'How paid']]
         .concat([].concat.apply([], bk.map((b) => (b.refunds || []).map((r) => [b.ref, b.name, eur(r.amount), r.reason, REFUND_LABEL[r.status], r.created, r.note])))) },
       { name: 'Departures', rows: [['Code', 'Date', 'From', 'To', 'Status', 'Seats sold', 'Pet bays sold']]

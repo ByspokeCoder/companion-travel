@@ -25,6 +25,7 @@ const DOC_TYPES = {
   declaration:        { label: 'Signed declaration: not for sale or transfer of ownership, healthy and fit to travel, born and bred in captivity' },
   vaccination_record: { label: 'Other vaccinations' },
   vet_letter:         { label: 'Vet letter (medical condition or medication)' },
+  passenger_id:       { label: 'Passport or ID card' },
   other:              { label: 'Other supporting document' },
 };
 
@@ -68,6 +69,13 @@ const REQUIREMENTS = [
     hint: 'Confirms your pet is not for sale or transfer of ownership, is healthy and fit to travel, and was born and bred in captivity. Your host will give you the form.' },
 ];
 
+// Each passenger whose journey checks ID uploads a photo of it too (Andrew, 21 Dec 2026: "Documents
+// uploaded should be for passenger and pet, as both need validating"). Which passengers is decided
+// by the booking module (passengersNeedingId option).
+const PASSENGER_REQUIREMENT = { key: 'passenger_id', label: 'Passport or ID card', accepts: ['passenger_id'],
+  proof: 'Upload a clear photo of the page with the photo and details.',
+  hint: 'The same document as the details you gave when booking.' };
+
 // species: 'dog', 'cat' or anything else; unknown is treated as a dog, the
 // stricter case (only dogs need tapeworm treatment to enter the UK).
 const requirementsFor = (direction, species) => {
@@ -96,4 +104,4 @@ const ALLOWED_TYPES = {
 };
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-module.exports = { DOC_TYPES, REQUIREMENTS, requirementsFor, SPECIES, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES };
+module.exports = { DOC_TYPES, REQUIREMENTS, PASSENGER_REQUIREMENT, requirementsFor, SPECIES, ENQUIRY_TOPICS, ALLOWED_TYPES, MAX_FILE_BYTES };

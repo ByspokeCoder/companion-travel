@@ -73,6 +73,8 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
         const to = booking.to_stop || pts[pts.length - 1]?.location;
         return { trip_code: t.code, travel_date: pts.find((p) => p.location === from)?.date || String(t.depart_at).slice(0, 10), from_stop: from, to_stop: to };
       },
+      // Passengers who upload a passport or ID photo: everyone whose journey checks ID (lib/requirements.js).
+      passengersNeedingId: (booking) => require('./lib/requirements').passengersNeedingId(db, booking),
       ...opts.enquiriesDocs,
     });
     app.use(enquiriesDocs);

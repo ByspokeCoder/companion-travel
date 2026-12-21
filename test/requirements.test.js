@@ -32,6 +32,13 @@ const approveDocs = (db, id) => {
     VALUES (?, ?, 'x.pdf', ?, 'application/pdf', 1, 'x', 'approved')`);
   for (const t of ['pet_passport', 'rabies_vaccination', 'microchip_record', 'health_certificate', 'declaration', 'tapeworm_treatment']) ins.run(id, t, `${id}-${t}`);
 };
+// Passport photos (Andrew, 21 Dec 2026): uploaded with the documents and approved in Admin > Documents.
+const approveIds = (db, id, status = 'approved') => {
+  for (const p of db.prepare('SELECT id FROM booking_passengers WHERE booking_id = ?').all(id)) {
+    db.prepare(`INSERT INTO pet_documents (booking_id, passenger_id, requirement_key, doc_type, original_name, stored_name, mime_type, size_bytes, sha256, status)
+      VALUES (?, ?, 'passenger_id', 'passenger_id', 'p.jpg', ?, 'image/jpeg', 1, 'x', ?)`).run(id, p.id, `${id}-pax-${p.id}-${Math.random()}`, status);
+  }
+};
 const fakeEmails = () => { const sent = []; return { sent, send: async (m) => { sent.push(m); return { id: sent.length }; } }; };
 
 test('checklist: 2 people and a pet over 20 kg on the full journey', () => {
@@ -65,10 +72,14 @@ test('boarding passes are issued automatically once everything is done, and with
   const opts = { getBooking: B.getBooking, emails, baseUrl: 'https://example.test', now: new Date('2027-05-20T10:00:00Z') };
   B.markPaid(db, id, 'test', new Date());
   approveDocs(db, id);
+  approveIds(db, id, 'pending');
+  let c = REQ.bookingChecklist(db, get());
+  assert.equal(c.items.filter(i => i.key.startsWith('id_check:') && i.who === 'staff' && i.status === 'pending').length, 2, 'uploaded passports wait for review');
+  db.prepare("UPDATE pet_documents SET status = 'approved' WHERE requirement_key = 'passenger_id'").run();
   assert.deepEqual(await REQ.issueReady(db, opts), []);
   assert.equal(get().passes_issued_at, null);
   const staff = REQ.bookingChecklist(db, get()).staffTodo;
-  assert.equal(staff.length, 4); // 2 passport checks + 2 hotel nights
+  assert.equal(staff.length, 2); // 2 hotel nights
   for (const i of staff) REQ.setCheck(db, get(), i.key, true, i.key.startsWith('hotel') ? 'CONF123' : '');
   assert.equal(REQ.bookingChecklist(db, get()).items.find(i => i.key.startsWith('hotel')).note, 'CONF123');
   const ref = get().reference;
@@ -126,13 +137,12 @@ test('admin: checklist on the booking page, ticks and the Outstanding list', asy
   res = await get(`/admin/bookings/${b.reference}`);
   let text = await res.text();
   assert.match(text, /Requirements checklist/);
-  assert.match(text, /Passport checked by us/);
-  assert.match(text, /Mark it in Passengers/);
+  assert.match(text, /Passport photo checked/);
   res = await get('/admin/outstanding');
   text = await res.text();
   assert.match(text, new RegExp(b.reference));
   assert.match(text, /Waiting on the customer/);
-  const key = REQ.bookingChecklist(db, B.getBooking(db, b.id)).staffTodo[0].key;
+  const key = REQ.bookingChecklist(db, B.getBooking(db, b.id)).staffTodo.find(i => i.key.startsWith('hotel:')).key;
   res = await post(`${base}/admin/bookings/${b.reference}/checks`, { key, done: '1', note: 'seen' }, cookie);
   assert.equal(res.status, 303);
   assert.ok(REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === key).done);
@@ -141,6 +151,28 @@ test('admin: checklist on the booking page, ticks and the Outstanding list', asy
   await post(`${base}/admin/bookings/${b.reference}/notes`, { key: 'payment', note: 'Paid by transfer, waiting to clear' }, cookie);
   assert.deepEqual(REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === 'payment').notes.map(n => n.note),
     ['Paying by bank transfer on Friday', 'Paid by transfer, waiting to clear'], 'notes are kept, newest added below');
+  // The customer uploads a passport photo for a passenger with the pet documents; staff approve it in Documents.
+  res = await post(`${base}/documents/lookup`, { reference: b.reference, email: 'sam@example.com' });
+  const cust = (res.headers.get('set-cookie') || '').split(';')[0];
+  res = await fetch(`${base}/documents/booking/${b.reference}`, { headers: { cookie: cust } });
+  text = await res.text();
+  assert.match(text, /Passports and ID/);
+  assert.match(text, /name="passenger_id" value="\d+"/);
+  const paxId = db.prepare('SELECT id FROM booking_passengers WHERE booking_id = ? ORDER BY id').get(b.id).id;
+  const f = new FormData(); f.append('requirement', 'passenger_id'); f.append('passenger_id', String(paxId));
+  f.append('file', new Blob([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0])]), 'passport.jpg');
+  res = await fetch(`${base}/documents/booking/${b.reference}/upload`, { method: 'POST', body: f, headers: { cookie: cust, origin: base }, redirect: 'manual' });
+  assert.equal(res.status, 303);
+  const idDoc = db.prepare("SELECT * FROM pet_documents WHERE passenger_id = ?").get(paxId);
+  assert.equal(idDoc.requirement_key, 'passenger_id');
+  assert.match(idDoc.stored_name, /passenger-\d+-sam-walker/);
+  let item = REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === `id_check:${paxId}`);
+  assert.equal(item.status, 'pending');
+  res = await get('/admin/documents');
+  assert.match(await res.text(), /Passport or ID card/);
+  await post(`${base}/admin/documents/${idDoc.id}/review`, { decision: 'approved' }, cookie);
+  item = REQ.bookingChecklist(db, B.getBooking(db, b.id)).items.find(i => i.key === `id_check:${paxId}`);
+  assert.equal(item.done, true);
   res = await post(`${base}/admin/bookings/${b.reference}/remind`, {}, cookie);
   assert.equal(res.status, 303);
   res = await get(`/admin/bookings/${b.reference}`);
@@ -148,10 +180,9 @@ test('admin: checklist on the booking page, ticks and the Outstanding list', asy
   assert.match(text, /Reminder not sent|Reminder emailed/);
   assert.match(text, /Activity log/);
   assert.match(text, /req-note-line"><span>[^<]+<\/span> Paying by bank transfer on Friday/);
-  assert.match(text, /Mark passport checked/);
   assert.match(text, /id="hotels"/);
   assert.doesNotMatch(text, /req-tick/);
   assert.match(text, /Note on Paid in full: Paying by bank transfer on Friday/);
   assert.match(text, /Booking received: 2 people, 1 pet/);
-  assert.match(text, /Ticked: Sam Walker: Passport checked by us \(seen\)/);
+  assert.match(text, /Ticked: Hotels: .* booked \(seen\)/);
 });

@@ -125,8 +125,8 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
       </div>
       <div class="card" id="passengers">
         <h2>Passengers</h2>
-        <table class="tbl"><thead><tr><th>Name</th><th>ID</th><th>ID check</th><th>Seat</th><th>Pets</th><th>Checked in</th></tr></thead><tbody>
-          ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${idText(p)}</td><td>${idCheckCell(b, p)}</td><td>${p.seat_label}${p.active ? '' : raw(' <small>(released)</small>')}</td>
+        <table class="tbl"><thead><tr><th>Name</th><th>ID</th><th>Seat</th><th>Pets</th><th>Checked in</th></tr></thead><tbody>
+          ${b.passengers.map(p => html`<tr><td>${p.name}</td><td>${idText(p)}</td><td>${p.seat_label}${p.active ? '' : raw(' <small>(released)</small>')}</td>
             <td>${p.dogs.length ? p.dogs.map(d => html`<div>${dogText(d)}${docSummary(d.id) ? html` <small>· ${docSummary(d.id)}</small>` : ''}</div>`) : '-'}</td>
             <td>${p.checked_in_at ? fmtDateTime(p.checked_in_at) : '-'}</td></tr>`)}
         </tbody></table>
@@ -166,13 +166,6 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
       <input type="hidden" name="done" value="${done ? '0' : '1'}"><input type="hidden" name="back" value="${back}">
       ${withRef && !done ? html`<input name="note" placeholder="Confirmation number" class="input-small"> ` : ''}<button class="btn ${done ? 'btn-light ' : ''}btn-small">${label}</button></form>`;
   }
-  function idCheckCell(b, p) {
-    if (!p.active) return '-';
-    const item = REQ.bookingChecklist(db, b).items.find(i => i.key === `id_check:${p.id}`);
-    if (!item) return html`<small>Not needed on this journey</small>`;
-    return item.done ? html`Checked <small>${fmtDateTime(item.doneAt)}</small> ${checkForm(b, item.key, true, 'Undo', 'passengers')}`
-      : checkForm(b, item.key, false, 'Mark passport checked', 'passengers');
-  }
   function hotelsCard(b) {
     if (!b.hotels || !b.hotels.length || b.status === 'cancelled') return '';
     const items = REQ.bookingChecklist(db, b).items.filter(i => i.key.startsWith('hotel:'));
@@ -200,12 +193,13 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
       <table class="tbl req-tbl"><colgroup><col class="c-mark"><col class="c-req"><col class="c-who"><col class="c-status"><col class="c-notes"></colgroup>
         <thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
         ${c.groups.map(g => html`<tr class="req-group"><th colspan="5">${g.title}</th></tr>${g.items.map(i => {
-          const extra = [i.status !== 'done' || !i.key.startsWith('doc:') ? i.detail : '', i.doneAt ? fmtDateTime(i.doneAt) : ''].filter(Boolean).join(' · ');
+          const isDoc = i.key.startsWith('doc:') || i.key.startsWith('id_check:');
+          const extra = [i.status !== 'done' || !isDoc ? i.detail : '', i.doneAt ? fmtDateTime(i.doneAt) : ''].filter(Boolean).join(' · ');
           return html`<tr>
           <td class="req-mark">${i.done ? '✓' : '✗'}</td>
           <td>${i.label}</td><td>${i.done ? '' : WHO[i.who]}</td>
-          <td>${STATE[i.status] || i.status}${extra ? html` <i class="req-detail">${i.key.startsWith('doc:') && !i.done ? html`<a href="/admin/documents?q=${b.reference}">${extra}</a>`
-            : i.key.startsWith('id_check:') && !i.done ? html`<a href="#passengers">${extra}</a>` : i.key.startsWith('hotel:') && !i.done ? html`<a href="#hotels">${extra}</a>` : extra}</i>` : ''}</td>
+          <td>${STATE[i.status] || i.status}${extra ? html` <i class="req-detail">${isDoc && !i.done ? html`<a href="/admin/documents?q=${b.reference}">${extra}</a>`
+            : i.key.startsWith('hotel:') && !i.done ? html`<a href="#hotels">${extra}</a>` : extra}</i>` : ''}</td>
           <td>${i.notes.map(n => html`<div class="req-note-line"><span>${fmtDateTime(n.at)}</span> ${n.note}</div>`)}
             <form method="post" action="${back}/notes" class="req-note"><input type="hidden" name="key" value="${i.key}">
             <input name="note" placeholder="Add a note" maxlength="1000" aria-label="New note: ${i.label}" required><button class="btn btn-light btn-small">Save</button></form></td></tr>`;
