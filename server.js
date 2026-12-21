@@ -64,7 +64,7 @@ function createApp({ db = openDb(), baseUrl = process.env.BASE_URL || process.en
 
   app.use(account.router);
   app.use(require('./routes/booking')({ db, baseUrl, account }));
-  app.use(require('./routes/adminConsole')({ db, requireAdmin }));
+  app.use(require('./routes/adminConsole')({ db, requireAdmin, ...(opts.enquiriesDocs && opts.enquiriesDocs.uploadDir ? { uploadDir: opts.enquiriesDocs.uploadDir } : {}), ...(opts.backupDir ? { backupDir: opts.backupDir } : {}) }));
   app.use(require('./routes/admin')({ db, requireAdmin, baseUrl }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));

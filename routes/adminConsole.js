@@ -7,10 +7,18 @@
 //   GET  /admin/refunds           refunds to pay and paid
 //   POST /admin/bookings/:ref/refunds   record a refund
 //   POST /admin/refunds/:id       mark refunded / withdrawn / back to "to pay"
+//   GET  /admin/data              export and backup page
+//   GET  /admin/export.xlsx       everything as one Excel workbook (lib/adminData.js)
+//   GET  /admin/backup            full backup file (database + uploaded documents)
+//   POST /admin/restore           put a backup back (saves the current data first)
 
 const express = require('express');
 const B = require('../lib/booking');
 const R = require('../lib/refunds');
+const path = require('node:path');
+const multer = require('multer');
+const AD = require('../lib/adminData');
+const XLSX = require('../public/js/xlsx-lite');
 const { html, raw, layout, fmtDate, fmtTime, fmtDateTime } = require('../lib/html');
 
 const money = B.formatMoney;
@@ -52,7 +60,9 @@ function refundActions(r, back) {
   </form>`;
 }
 
-function adminConsole({ db, requireAdmin }) {
+function adminConsole({ db, requireAdmin,
+  uploadDir = process.env.UPLOAD_DIR || path.join(process.cwd(), 'data', 'uploads'),
+  backupDir = process.env.BACKUP_DIR || path.join(process.cwd(), 'data', 'backups') }) {
   R.ensureTable(db);
   const r = express.Router();
   const form = express.urlencoded({ extended: false, limit: '20kb' });
@@ -76,45 +86,46 @@ function adminConsole({ db, requireAdmin }) {
         COALESCE(SUM(CASE WHEN paid_at IS NOT NULL THEN total_cents WHEN deposit_paid_at IS NOT NULL THEN deposit_cents END), 0) AS taken,
         COALESCE(SUM(CASE WHEN status = 'reserved' THEN total_cents WHEN status = 'deposit_paid' THEN total_cents - deposit_cents END), 0) AS owed
       FROM bookings`).get();
-    const trips = db.prepare(`SELECT * FROM trips WHERE depart_at >= ? AND status != 'cancelled' ORDER BY depart_at LIMIT 4`).all(now.slice(0, 10));
+    const trips = db.prepare(`SELECT * FROM trips WHERE depart_at >= ? AND status != 'cancelled' ORDER BY depart_at LIMIT 6`).all(now.slice(0, 10));
     const recent = db.prepare(`SELECT b.reference, b.customer_name, b.status, b.total_cents, b.created_at, t.origin, t.destination, t.depart_at
       FROM bookings b JOIN trips t ON t.id = b.trip_id ORDER BY b.created_at DESC, b.id DESC LIMIT 6`).all();
-    const enquiries = has('enquiries') ? db.prepare(`SELECT id, name, topic, created_at FROM enquiries WHERE status = 'new' ORDER BY created_at DESC LIMIT 4`).all() : [];
+    const enquiries = has('enquiries') ? db.prepare(`SELECT id, name, topic, created_at FROM enquiries WHERE status = 'new' ORDER BY created_at DESC LIMIT 6`).all() : [];
     const docs = has('pet_documents') ? db.prepare(`SELECT d.id, d.doc_type, d.uploaded_at, b.reference, g.name AS pet FROM pet_documents d
-      JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.status = 'pending' ORDER BY d.uploaded_at LIMIT 4`).all() : [];
-    const tile = (href, label, n, sub, attn) => html`<a class="adm-tile ${attn && n ? 'attn' : ''}" href="${href}"><span>${label}</span><strong>${n}</strong>${sub ? html`<small>${sub}</small>` : ''}</a>`;
+      JOIN bookings b ON b.id = d.booking_id LEFT JOIN booking_dogs g ON g.id = d.booking_dog_id WHERE d.status = 'pending' ORDER BY d.uploaded_at LIMIT 6`).all() : [];
+    const todo = (href, label, n, note) => html`<tr class="${n ? '' : 'zero'}"><td class="num">${n}</td><td><a href="${href}">${label}</a>${note ? html` <small>${note}</small>` : ''}</td></tr>`;
+    const list = (head, rows, empty) => rows.length
+      ? html`<div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr>${head.map(h => html`<th>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`
+      : html`<p class="hint">${empty}</p>`;
 
     res.send(page('Dashboard', html`
       <h1>Dashboard</h1>
-      <div class="adm-tiles">
-        ${tile('/admin/documents', 'Documents to review', docsPending, 'pet documents waiting', true)}
-        ${tile('/admin/enquiries', 'New enquiries', enqNew, 'not answered yet', true)}
-        ${tile('/admin/refunds?status=to_pay', 'Refunds to pay', rt.to_pay || 0, rt.to_pay ? money(rt.to_pay_cents) : 'none outstanding', true)}
-        ${tile('/admin/bookings?status=deposit_paid', 'Overdue balances', overdue.length, 'deposit paid, balance late', true)}
-        ${tile('/admin/bookings?status=reserved', 'Awaiting payment', unpaid, 'seats held 48 hours')}
-        ${tile('/admin/bookings', 'Payments taken', money(money_.taken - rt.refunded_cents), `${money(money_.owed)} still to come`)}
-      </div>
+      <table class="adm-todo"><tbody>
+        ${todo('/admin/documents', 'Pet documents to review', docsPending)}
+        ${todo('/admin/enquiries', 'New enquiries', enqNew)}
+        ${todo('/admin/refunds?status=to_pay', 'Refunds to pay', rt.to_pay || 0, rt.to_pay ? money(rt.to_pay_cents) : '')}
+        ${todo('/admin/bookings?status=overdue', 'Balances overdue', overdue.length)}
+        ${todo('/admin/bookings?status=reserved', 'Bookings awaiting payment', unpaid)}
+      </tbody></table>
+      <p>Payments taken ${money(money_.taken - rt.refunded_cents)}, still to come ${money(money_.owed)}.</p>
+      <form method="get" action="/admin/bookings" class="inline"><label>Find a booking <input name="q" placeholder="Reference, name, email or pet"></label><button class="btn" type="submit">Search</button></form>
       <div class="adm-grid">
         <section class="card"><h2>Next departures</h2>
-          ${trips.length ? html`<ul class="adm-list">${trips.map(t => { const m = B.seatMap(db, t); const sold = m.total - m.available; const bays = m.kennels.filter(k => !k.available).length; return html`<li><div>
-            <a href="/admin/trips/${t.code}/manifest"><strong>${fmtDate(t.depart_at)}</strong>, ${fmtTime(t.depart_at)}</a><br><small>${t.origin} → ${t.destination} · ${badge(t.status, t.status)}</small>
-            <div class="adm-bar" title="${sold} of ${m.total} seats sold"><i style="width:${Math.round(100 * sold / (m.total || 1))}%"></i></div></div>
-            <div style="text-align:right"><strong>${sold}/${m.total}</strong> seats<br><small>${bays}/${m.kennels.length} pet bays</small></div></li>`; })}</ul>`
-            : html`<p>No departures scheduled.</p>`}
-          <p><a href="/admin/schedule">Open the schedule →</a></p></section>
+          ${list(['Departs', 'Coach', 'Seats', 'Pet bays', 'Status'], trips.map(t => { const m = B.seatMap(db, t); const bays = m.kennels.filter(k => !k.available).length; return html`<tr>
+            <td><a href="/admin/trips/${t.code}/manifest">${fmtDate(t.depart_at)}, ${fmtTime(t.depart_at)}</a></td><td>${t.origin} → ${t.destination}</td>
+            <td class="num">${m.total - m.available}/${m.total}</td><td class="num">${bays}/${m.kennels.length}</td><td>${t.status}</td></tr>`; }), 'No departures scheduled.')}
+          <p><a href="/admin/schedule">Full schedule</a></p></section>
         <section class="card"><h2>Latest bookings</h2>
-          ${recent.length ? html`<ul class="adm-list">${recent.map(b => html`<li><div><a href="/admin/bookings/${b.reference}">${b.reference}</a> ${b.customer_name}<br><small>${fmtDate(b.depart_at)} · ${b.origin} → ${b.destination}</small></div>
-            <div style="text-align:right">${money(b.total_cents)}<br>${badge(b.status)}</div></li>`)}</ul>` : html`<p>No bookings yet.</p>`}
-          <form method="get" action="/admin/bookings" class="inline"><label style="flex:1">Find a booking<input name="q" placeholder="Reference, name, email or pet"></label><button class="btn" type="submit">Search</button></form></section>
+          ${list(['Ref', 'Lead booker', 'Departure', 'Total', 'Status'], recent.map(b => html`<tr><td><a href="/admin/bookings/${b.reference}">${b.reference}</a></td><td>${b.customer_name}</td>
+            <td>${fmtDate(b.depart_at)}<br><small>${b.origin} → ${b.destination}</small></td><td class="num">${money(b.total_cents)}</td><td>${badge(b.status)}</td></tr>`), 'No bookings yet.')}
+          <p><a href="/admin/bookings">All bookings</a></p></section>
         <section class="card"><h2>Documents waiting</h2>
-          ${docs.length ? html`<ul class="adm-list">${docs.map(d => html`<li><div><a href="/admin/documents/${d.id}">${d.doc_type.replace(/_/g, ' ')}</a><br><small>${d.reference} · ${d.pet || 'all pets'}</small></div><small>${fmtDate(d.uploaded_at)}</small></li>`)}</ul>`
-            : html`<p>Nothing waiting for review.</p>`}
-          <p><a href="/admin/documents">Review documents →</a></p></section>
+          ${list(['Document', 'Booking', 'Pet', 'Uploaded'], docs.map(d => html`<tr><td><a href="/admin/documents/${d.id}">${d.doc_type.replace(/_/g, ' ')}</a></td><td>${d.reference}</td><td>${d.pet || 'all pets'}</td><td>${fmtDate(d.uploaded_at)}</td></tr>`), 'Nothing waiting for review.')}
+          <p><a href="/admin/documents">All documents</a></p></section>
         <section class="card"><h2>New enquiries</h2>
-          ${enquiries.length ? html`<ul class="adm-list">${enquiries.map(e => html`<li><div>${e.name}<br><small>${String(e.topic || '').replace(/_/g, ' ')}</small></div><small>${fmtDate(e.created_at)}</small></li>`)}</ul>`
-            : html`<p>No new enquiries.</p>`}
-          <p><a href="/admin/enquiries">Handle enquiries →</a></p></section>
-        ${overdue.length ? html`<section class="card"><h2>Overdue balances</h2><ul class="adm-list">${overdue.map(b => html`<li><div><a href="/admin/bookings/${b.reference}">${b.reference}</a> ${b.customer_name}<br><small>due ${fmtDateTime(b.balance_due_at)}</small></div><strong>${money(b.total_cents - b.deposit_cents)}</strong></li>`)}</ul></section>` : ''}
+          ${list(['From', 'Topic', 'Received'], enquiries.map(e => html`<tr><td>${e.name}</td><td>${String(e.topic || '').replace(/_/g, ' ')}</td><td>${fmtDate(e.created_at)}</td></tr>`), 'No new enquiries.')}
+          <p><a href="/admin/enquiries">All enquiries</a></p></section>
+        ${overdue.length ? html`<section class="card"><h2>Overdue balances</h2>
+          ${list(['Ref', 'Lead booker', 'Due', 'Balance'], overdue.map(b => html`<tr><td><a href="/admin/bookings/${b.reference}">${b.reference}</a></td><td>${b.customer_name}</td><td>${fmtDateTime(b.balance_due_at)}</td><td class="num">${money(b.total_cents - b.deposit_cents)}</td></tr>`), '')}</section>` : ''}
       </div>`));
   });
 
@@ -197,10 +208,7 @@ function adminConsole({ db, requireAdmin }) {
     res.send(page('Refunds', html`
       <h1>Refunds</h1>
       <p class="adm-note">${NO_PROVIDER} To start a refund, open the booking and use "Record refund". The ${B.DEPOSIT_PERCENT}% deposit is refundable if the booking is cancelled ${B.DEPOSIT_REFUND_DAYS} or more days before the journey.</p>
-      <div class="adm-tiles" style="margin-top:16px">
-        <a class="adm-tile ${t.to_pay ? 'attn' : ''}" href="/admin/refunds?status=to_pay"><span>To pay</span><strong>${money(t.to_pay_cents)}</strong><small>${t.to_pay || 0} refund${t.to_pay === 1 ? '' : 's'}</small></a>
-        <a class="adm-tile" href="/admin/refunds?status=refunded"><span>Refunded so far</span><strong>${money(t.refunded_cents)}</strong></a>
-      </div>
+      <p>To pay: <strong>${money(t.to_pay_cents)}</strong> (${t.to_pay || 0} refund${t.to_pay === 1 ? '' : 's'}). Refunded so far: ${money(t.refunded_cents)}.</p>
       <form class="filters card" method="get" action="/admin/refunds"><label>Show<select name="status" onchange="this.form.submit()">
         ${tabs.map(([v, l]) => html`<option value="${v}" ${status === v ? raw('selected') : ''}>${l}</option>`)}</select></label>
         <noscript><button class="btn" type="submit">Show</button></noscript></form>
@@ -215,6 +223,55 @@ function adminConsole({ db, requireAdmin }) {
           <td>${refundActions(x, `/admin/refunds${status ? `?status=${status}` : ''}`)}</td></tr>`) : raw('<tr><td colspan="7">No refunds here.</td></tr>')}
       </tbody></table></div>`));
   });
+
+  // ---------- Export and backup ----------
+  const stamp = () => new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+  r.get('/admin/data', guard, (req, res) => {
+    const done = req.query.restored ? String(req.query.restored) : '';
+    const counts = AD.sheets(db).map(s => html`<tr><td>${s.name}</td><td class="num">${s.rows.length - 1}</td></tr>`);
+    res.send(page('Export and backup', html`
+      <h1>Export and backup</h1>
+      ${done ? html`<div class="alert alert-ok" role="status">${done}</div>` : ''}
+      <section class="card"><h2>Export to Excel</h2>
+        <p>One Excel file with a sheet for each list below. Account passwords are never included.</p>
+        <table class="adm-todo"><tbody>${counts}</tbody></table>
+        <p><a class="btn" href="/admin/export.xlsx">Download Excel file</a></p></section>
+      <section class="card"><h2>Back up</h2>
+        <p>Downloads everything (bookings, accounts, enquiries, documents and the uploaded files, refunds and the schedule) as one backup file. Keep it somewhere safe; it holds customers' personal details. Uploaded documents stay encrypted inside it, so restoring them needs the same document key the server uses now.</p>
+        <p><a class="btn" href="/admin/backup">Download backup</a></p></section>
+      <section class="card"><h2>Restore</h2>
+        <p>Replaces all current data with the data in a backup file. A backup of the current data is saved on the server first, so a restore can be undone.</p>
+        <form method="post" action="/admin/restore" enctype="multipart/form-data" class="inline" data-confirm="Replace all current data with this backup?">
+          <label>Backup file <input type="file" name="backup" accept=".json,application/json" required></label>
+          <label><input type="checkbox" name="confirm" value="yes" required> I understand this replaces the current data</label>
+          <button class="btn btn-danger" type="submit">Restore</button></form></section>`));
+  });
+
+  r.get('/admin/export.xlsx', guard, (req, res) => {
+    res.set({ 'Content-Type': XLSX.MIME, 'Content-Disposition': `attachment; filename="companion-travel-${stamp()}.xlsx"` });
+    res.send(Buffer.from(XLSX.build(AD.sheets(db))));
+  });
+
+  r.get('/admin/backup', guard, (req, res) => {
+    res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="companion-travel-backup-${stamp()}.json"` });
+    res.send(JSON.stringify(AD.backup(db, { uploadDir })));
+  });
+
+  const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024, files: 1, fields: 5 } }).single('backup');
+  r.post('/admin/restore', guard, (req, res, next) => restoreUpload(req, res, (err) => {
+    const fail = (msg) => res.status(400).send(page('Restore', html`<h1>Restore</h1><div class="alert">${msg}</div><p><a href="/admin/data">Back</a></p>`));
+    if (err) return fail(err.code === 'LIMIT_FILE_SIZE' ? 'That file is too big (500 MB at most).' : 'The file could not be read.');
+    if (!req.file) return fail('Please choose a backup file.');
+    if (req.body.confirm !== 'yes') return fail('Please tick the box to confirm.');
+    let data;
+    try { data = JSON.parse(req.file.buffer.toString('utf8')); AD.check(data); }
+    catch (e) { return fail(e instanceof SyntaxError ? 'This is not a Companion Travel backup file.' : e.message); }
+    try {
+      const saved = AD.saveBackup(db, { uploadDir, backupDir });
+      const s = AD.restore(db, data, { uploadDir });
+      res.redirect(303, `/admin/data?restored=${encodeURIComponent(`Restored the backup from ${s.created_at ? fmtDateTime(s.created_at) : 'the file'}: ${s.bookings} bookings, ${s.customers} accounts, ${s.enquiries} enquiries, ${s.documents} documents. The data from before the restore is saved on the server as ${path.basename(saved)}.`)}`);
+    } catch (e) { fail(e.message); }
+  }));
 
   return r;
 }

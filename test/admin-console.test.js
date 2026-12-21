@@ -114,3 +114,52 @@ test('console pages: dashboard, search, cancel frees seat and bay, refund', asyn
   assert.equal(res.headers.get('location'), '/admin/refunds');
   assert.equal(db.prepare('SELECT status FROM refunds').get().status, 'to_pay');
 });
+
+test('export to Excel, back up and restore', async (t) => {
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-up-'));
+  const backupDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-bk-'));
+  const db = openDb(':memory:');
+  const app = createApp({ db, adminPassword: 'pw', backupDir, enquiriesDocs: { uploadDir, secret: 's', adminPassword: 'pw' } });
+  const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let res = await fetch(`${base}/admin/backup`, { redirect: 'manual' });
+  assert.match(res.headers.get('location') || '', /^\/admin\/login/); // staff only
+  res = await fetch(`${base}/admin/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'password=pw&next=%2Fadmin' });
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+
+  const b = B.createBooking(db, TRIP, input('3A'));
+  fs.writeFileSync(path.join(uploadDir, 'doc-1.bin'), 'file body');
+  let p = await (await fetch(`${base}/admin/data`, { headers: { cookie } })).text();
+  assert.match(p, /Download Excel file/);
+
+  res = await fetch(`${base}/admin/export.xlsx`, { headers: { cookie } });
+  assert.match(res.headers.get('content-type'), /spreadsheetml/);
+  const xl = Buffer.from(await res.arrayBuffer());
+  assert.equal(xl.subarray(0, 2).toString(), 'PK');
+  assert.ok(xl.includes(b.reference) && xl.includes('Accounts') && xl.includes('Enquiries'));
+
+  const backup = await (await fetch(`${base}/admin/backup`, { headers: { cookie } })).text();
+  const data = JSON.parse(backup);
+  assert.equal(data.tables.bookings.length, 1);
+  assert.equal(data.files['doc-1.bin'], Buffer.from('file body').toString('base64'));
+
+  // Change things, then restore: back to one booking and the file returns.
+  B.createBooking(db, TRIP, input('4A'));
+  fs.unlinkSync(path.join(uploadDir, 'doc-1.bin'));
+  const restore = (file, confirm = 'yes') => {
+    const fd = new FormData();
+    fd.append('backup', new Blob([file]), 'backup.json');
+    if (confirm) fd.append('confirm', confirm);
+    return fetch(`${base}/admin/restore`, { method: 'POST', body: fd, headers: { cookie }, redirect: 'manual' });
+  };
+  assert.equal((await restore(backup, '')).status, 400);
+  assert.equal((await restore('{"not":"a backup"}')).status, 400);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings').get().n, 2);
+  res = await restore(backup);
+  assert.equal(res.status, 303);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings').get().n, 1);
+  assert.equal(db.prepare('SELECT reference FROM bookings').get().reference, b.reference);
+  assert.equal(fs.readFileSync(path.join(uploadDir, 'doc-1.bin'), 'utf8'), 'file body');
+  assert.equal(fs.readdirSync(backupDir).length, 1); // the data from before the restore was kept
+});
