@@ -36,19 +36,22 @@
   .pass { border: 1px solid #999; }
 }
 /* Demo admin console (admin.js): the console header inside the page. */
-.dadm-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #2C3A1C; color: #fff; border-radius: 14px 14px 0 0; padding: 12px 16px 4px; }
-.dadm-brand { color: #fff; font: 700 1.15rem var(--heading); text-decoration: none; }
-.dadm-brand span { font: 600 .7rem Inter, sans-serif; text-transform: uppercase; letter-spacing: .08em; background: #8FA35A; color: #2C3A1C; padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
-.dadm-exit { color: #fff; opacity: .85; font-size: .9rem; white-space: nowrap; }
-.dadm-nav { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; background: #2C3A1C; border-radius: 0 0 14px 14px; padding: 0 8px; margin-bottom: 12px; }
+/* Demo admin console: plain staff look (css/admin.css, body.adm-plain); the site's own header and footer are hidden. */
+.adm-plain .site-header, .adm-plain .demo-note, .adm-plain .site-footer { display: none; }
+.dadm-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #f2f2f2; border: 1px solid #d0d0d0; border-bottom: 0; padding: 8px 12px 0; }
+.dadm-brand { color: #1a1a1a !important; font-weight: 600; text-decoration: none; }
+.dadm-brand span { font-weight: 400; color: #5f6368; margin-left: 4px; }
+.dadm-exit { white-space: nowrap; }
+.dadm-nav { display: flex; overflow-x: auto; scrollbar-width: none; background: #f2f2f2; border: 1px solid #d0d0d0; border-top: 0; padding: 0 4px; margin-bottom: 8px; }
 .dadm-nav::-webkit-scrollbar { display: none; }
-.dadm-nav a { flex: none; color: #fff; opacity: .8; text-decoration: none; padding: 10px 12px 12px; border-bottom: 3px solid transparent; font-weight: 500; }
-.dadm-nav a[aria-current] { opacity: 1; border-bottom-color: #8FA35A; }
-.dadm-demo { font-size: .85rem; color: var(--bk-muted); margin: 0 0 8px; }
+.dadm-nav a { flex: none; color: #1a1a1a !important; text-decoration: none; padding: 8px 10px; border-bottom: 2px solid transparent; white-space: nowrap; }
+.dadm-nav a:hover { text-decoration: underline; }
+.dadm-nav a[aria-current] { font-weight: 600; border-bottom-color: #1a1a1a; }
+.dadm-demo { font-size: 13px; color: #5f6368; margin: 0 0 8px; }
 .dadm-link { background: none; border: 0; padding: 0; color: var(--bk-ink-2); text-decoration: underline; font: inherit; cursor: pointer; }
 .dadm-doc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
-.dadm-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
-.dadm-tabs a { padding: 6px 14px; border: 1px solid var(--bk-line); border-radius: 999px; background: #fff; text-decoration: none; color: var(--bk-ink); }
-.dadm-tabs a[aria-current] { background: var(--bk-ink); color: #fff; border-color: var(--bk-ink); }
+.dadm-tabs { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 10px; }
+.dadm-tabs a { padding: 2px 0; }
+.dadm-tabs a[aria-current] { font-weight: 600; color: #1a1a1a; text-decoration: none; }
 @media (max-width: 600px) { .adm-list li { flex-wrap: wrap; } .dadm-doc { justify-content: flex-start; } }
 .pass-head b { font-family: var(--logo, "Playfair Display", serif); }

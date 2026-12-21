@@ -1141,6 +1141,7 @@
     const q = Object.fromEntries(new URLSearchParams(qs || ''));
     const parts = path.split('/').filter(Boolean);
     document.getElementById('nav-toggle').checked = false;
+    document.body.classList.toggle('adm-plain', parts[0] === 'admin'); // plain staff look (css/admin.css)
     switch (parts[0]) {
       case 'trip': return viewTrip(parts[1], q);
       case 'pay': return viewPay(parts[1]);

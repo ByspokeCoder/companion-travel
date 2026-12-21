@@ -1,47 +1,93 @@
-/* Admin console: shared header and navigation on every staff page, plus the
-   dashboard tiles. Used by lib/html.js (bookings, schedule, refunds) and
-   enquiries-docs/views.js (documents, enquiries). Builds on site.css tokens. */
-.adm-header { background: var(--ink, #2C3A1C); color: #fff; position: sticky; top: 0; z-index: 20; }
-.adm-header-inner { max-width: 1120px; margin: 0 auto; padding: 12px 16px 6px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-.adm-brand { color: #fff; font: 700 1.2rem var(--heading); text-decoration: none; }
-.adm-brand span { font: 600 .72rem "Inter", sans-serif; text-transform: uppercase; letter-spacing: .08em; background: var(--accent, #8FA35A); color: var(--ink, #2C3A1C); padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
-.adm-tools { display: flex; gap: 14px; align-items: center; font-size: .9rem; white-space: nowrap; }
-.adm-tools a, .adm-link { color: #fff; opacity: .85; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
-.adm-link { font-weight: 400 !important; color: #fff !important; }
-.adm-tools a:hover, .adm-link:hover { opacity: 1; text-decoration: underline; }
-.adm-tools form { margin: 0; }
-/* Section tabs: one line that scrolls sideways on a phone. */
-.adm-nav { max-width: 1120px; margin: 0 auto; padding: 0 8px; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-.adm-nav::-webkit-scrollbar { display: none; }
-.adm-nav a { flex: none; color: #fff; opacity: .8; text-decoration: none; padding: 10px 12px 12px; border-bottom: 3px solid transparent; font-weight: 500; white-space: nowrap; }
-.adm-nav a:hover { opacity: 1; }
-.adm-nav a[aria-current="page"] { opacity: 1; border-bottom-color: var(--accent, #8FA35A); }
+/* Admin console: a plain, text-first look for staff (Andrew 2026-12-21: "not
+   supposed to be eye catching"). Every staff page has body.adm-plain: the real
+   console (lib/html.js, enquiries-docs/views.js) and the demo (public/demo/admin.js).
+   It overrides the marketing look from site.css and booking.css: system font,
+   no rounded cards, colours or pills, dense bordered tables, plain buttons. */
+.adm-plain {
+  --adm-text: #1a1a1a; --adm-muted: #5f6368; --adm-line: #d0d0d0; --adm-head: #f2f2f2; --adm-link: #1a4f8b;
+  background: #fff; color: var(--adm-text);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.adm-plain * { font-family: inherit !important; }
+.adm-plain .bk-main, .adm-plain .bk-main :is(p, li, td, label, input, select, button, a), .adm-plain .ed-main :is(p, li, td, label, input, select, button, a) { font-size: 14px; }
+.adm-plain .dadm-link { color: var(--adm-link); }
+.adm-plain .bk-main, .adm-plain .ed-main { max-width: 1200px; margin: 0 auto; padding: 12px 16px 40px; }
+.adm-plain h1, .adm-plain h2, .adm-plain h3 { font-family: inherit; color: var(--adm-text); letter-spacing: 0; font-weight: 600; }
+.adm-plain h1 { font-size: 20px; margin: 8px 0 12px; }
+.adm-plain h2 { font-size: 16px; margin: 0 0 8px; }
+.adm-plain h3 { font-size: 14px; }
+.adm-plain a, .adm-plain .bk-main a:not(.btn), .adm-plain .ed-main a:not(.btn) { color: var(--adm-link); }
+.adm-plain a strong, .adm-plain a b { color: inherit; }
+.adm-plain small, .adm-plain .hint { color: var(--adm-muted); font-size: 13px; }
+.adm-plain .bk-main .hint, .adm-plain .bk-main small { font-size: 13px; }
 
-/* Dashboard */
-.adm-tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 20px; }
-.adm-tile { display: block; background: var(--card, #fff); border: 1px solid var(--line, #E5E7DF); border-radius: 14px; padding: 14px 16px; color: inherit; text-decoration: none; }
-a.adm-tile:hover { border-color: var(--ink-2, #4A5E2A); }
-.adm-tile span { display: block; color: var(--muted, #666B61); font-size: .85rem; }
-.adm-tile strong { display: block; font: 700 1.7rem var(--heading); color: var(--ink, #2C3A1C); margin-top: 2px; }
-.adm-tile small { color: var(--muted, #666B61); }
-.adm-tile.attn { border-left: 5px solid var(--accent, #8FA35A); }
-.adm-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+/* Header: one grey bar with plain text tabs. */
+.adm-header { background: var(--adm-head, #f2f2f2); color: #1a1a1a; border-bottom: 1px solid #d0d0d0; position: sticky; top: 0; z-index: 20; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+.adm-header-inner { max-width: 1200px; margin: 0 auto; padding: 8px 16px 0; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.adm-brand { color: #1a1a1a; font-weight: 600; text-decoration: none; }
+.adm-brand span { font-weight: 400; color: #5f6368; margin-left: 4px; }
+.adm-tools { display: flex; gap: 14px; align-items: center; white-space: nowrap; }
+.adm-tools a, .adm-link { color: #1a4f8b; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.adm-tools form { margin: 0; }
+.adm-nav { max-width: 1200px; margin: 0 auto; padding: 0 8px; display: flex; overflow-x: auto; scrollbar-width: none; }
+.adm-nav::-webkit-scrollbar { display: none; }
+.adm-nav a { flex: none; color: #1a1a1a; text-decoration: none; padding: 8px 10px; border-bottom: 2px solid transparent; white-space: nowrap; }
+.adm-nav a:hover { text-decoration: underline; }
+.adm-nav a[aria-current="page"] { font-weight: 600; border-bottom-color: #1a1a1a; }
+
+/* Sections instead of cards. */
+.adm-plain .card { background: none; border: 0; border-top: 1px solid var(--adm-line); border-radius: 0; box-shadow: none; padding: 12px 0; margin: 0 0 8px; }
+.adm-plain .grid2 { gap: 0 32px; }
+.adm-plain .total { font-size: 14px; font-weight: 600; }
+
+/* Tables: dense, bordered, grey heading row. */
+.adm-plain .tbl-wrap { margin-bottom: 12px; }
+.adm-plain .tbl { background: #fff; border: 1px solid var(--adm-line); font-size: 13px; }
+.adm-plain .tbl-wrap .tbl { min-width: 600px; }
+.adm-plain .tbl th, .adm-plain .tbl td { padding: 5px 8px; border: 1px solid var(--adm-line); }
+.adm-plain .tbl th, .adm-plain .bk-main .tbl th { background: var(--adm-head); color: var(--adm-text); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.adm-plain .tbl tbody tr:hover { background: #fafafa; }
+.adm-plain td.num, .adm-plain th.num { text-align: right; white-space: nowrap; }
+
+/* Statuses as plain text; only "needs action" ones stand out a little. */
+.adm-plain .badge, .adm-plain .bk-main .badge { background: none; color: inherit; padding: 0; border-radius: 0; font: inherit; font-size: inherit; font-weight: 400; }
+.adm-plain .badge-reserved, .adm-plain .badge-pending, .adm-plain .badge-to_pay, .adm-plain .badge-new, .adm-plain .badge.pending, .adm-plain .badge.new { font-weight: 600; }
+.adm-plain .badge-cancelled, .adm-plain .badge-rejected, .adm-plain .badge.rejected { color: #a32020; }
+
+/* Buttons and fields: plain grey system-like controls. */
+.adm-plain .btn, .adm-plain button:not(.adm-link):not(.dadm-link) { background: #f5f5f5; color: #1a1a1a; border: 1px solid #b0b0b0; border-radius: 3px; padding: 4px 12px; font: inherit; font-weight: 400; box-shadow: none; cursor: pointer; }
+.adm-plain .btn:hover, .adm-plain button:not(.adm-link):not(.dadm-link):hover { background: #e8e8e8; }
+.adm-plain .btn.btn-danger, .adm-plain button.btn-danger { color: #a32020; border-color: #c98a8a; }
+.adm-plain input:not([type=checkbox]):not([type=radio]), .adm-plain select, .adm-plain textarea { font: inherit; padding: 4px 6px; border: 1px solid #b0b0b0; border-radius: 2px; background: #fff; min-height: 0; height: auto; box-shadow: none; }
+.adm-plain label { font-size: 13px; font-weight: 400; }
+.adm-plain form.inline label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 6px; }
+.adm-plain .filters { background: none; border: 0; padding: 0 0 8px; gap: 8px; }
+.adm-plain form.inline { gap: 8px; }
+
+/* Messages. */
+.adm-plain .alert, .adm-plain .adm-note { background: none; border: 1px solid var(--adm-line); border-left: 3px solid #888; border-radius: 0; padding: 6px 10px; color: var(--adm-text); font-size: 13px; }
+.adm-plain .alert-ok { border-left-color: #2e7d32; }
+
+/* Dashboard: a short to-do table plus plain lists. */
+.adm-todo { border-collapse: collapse; margin: 0 0 16px; font-size: 14px; width: auto; }
+.adm-grid .tbl-wrap .tbl { min-width: 0; }
+.adm-todo td { padding: 4px 16px 4px 0; border-bottom: 1px solid #e5e5e5; }
+.adm-todo td.num { font-weight: 600; text-align: right; padding-right: 16px; min-width: 2em; }
+.adm-todo tr.zero { color: #5f6368; }
+.adm-todo tr.zero td.num { font-weight: 400; }
+.adm-grid { display: grid; gap: 0 32px; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
 .adm-grid > .card { margin: 0; }
 .adm-list { list-style: none; margin: 0; padding: 0; }
-.adm-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line, #E5E7DF); }
+.adm-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #e5e5e5; }
 .adm-list li:first-child { border-top: 0; }
-.adm-list small { color: var(--muted, #666B61); }
-.adm-bar { height: 6px; background: var(--line, #E5E7DF); border-radius: 3px; overflow: hidden; margin-top: 6px; }
-.adm-bar i { display: block; height: 100%; background: var(--ink-2, #4A5E2A); }
-.adm-note { background: #FFF8E6; border: 1px solid #F2DCA6; border-radius: 10px; padding: 10px 14px; font-size: .92rem; }
-.badge-to_pay, .badge-deposit_paid, .badge-new { background: #FFF1D6; color: #7A4B00; }
-.badge-refunded { background: #DDF1E6; color: #155E3A; }
-.badge-withdrawn { background: #EEE; color: #444; }
+
 @media (max-width: 600px) {
-  .adm-header-inner { padding-top: 10px; }
-  .adm-brand { font-size: 1.05rem; }
-  .adm-tiles { grid-template-columns: 1fr 1fr; }
-  .adm-tile strong { font-size: 1.4rem; }
   .adm-grid { grid-template-columns: 1fr; }
+  .adm-plain .tbl-cards tr { border: 0; border-bottom: 1px solid var(--adm-line); border-radius: 0; background: none; padding: 6px 0; margin: 0; }
+  .adm-plain .tbl-wrap .tbl.tbl-cards { border: 0; }
+  .adm-plain .tbl-cards td { border: 0; padding: 2px 0 2px 112px; }
+  .adm-plain .tbl-cards td[data-label=""] { padding-left: 0; }
+  .adm-plain .tbl-cards td::before { top: 3px; }
+  .adm-plain .tbl-cards td::before { text-transform: none; letter-spacing: 0; font-size: 12px; color: #5f6368; }
 }
 @media print { .adm-header { display: none !important; } }

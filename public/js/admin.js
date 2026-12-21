@@ -4,7 +4,7 @@
   var p = location.pathname.replace(/\/+$/, '') || '/admin';
   var section = p === '/admin' ? 'dashboard'
     : /^\/admin\/(trips|schedule|checkin)/.test(p) ? 'schedule'
-    : (p.match(/^\/admin\/(bookings|documents|enquiries|refunds)/) || [])[1] || '';
+    : (p.match(/^\/admin\/(bookings|documents|enquiries|refunds|data)/) || [])[1] || '';
   var link = document.querySelector('.adm-nav a[data-section="' + section + '"]');
   if (link) {
     link.setAttribute('aria-current', 'page');
