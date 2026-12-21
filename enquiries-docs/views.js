@@ -68,7 +68,7 @@ function page(title, body, { admin = false } = {}) {
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,500;0,600;0,700;1,600;1,700&family=Inter:wght@400;500;600&family=Playfair+Display:wght@600;700&display=swap">
 <link rel="stylesheet" href="/css/site.css?v=20261218b">
 <link rel="stylesheet" href="/enquiries-docs/static/style.css">
-${admin ? '<link rel="stylesheet" href="/css/admin.css?v=20261221e">\n<meta name="robots" content="noindex">' : ''}
+${admin ? '<link rel="stylesheet" href="/css/admin.css?v=20261221r">\n<meta name="robots" content="noindex">' : ''}
 </head><body class="ed ${admin ? 'ed-admin adm-plain' : 'ed-public'}">
 ${admin ? ADMIN_HEADER : SITE_HEADER}
 <main class="ed-main">${body}</main>

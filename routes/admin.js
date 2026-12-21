@@ -167,19 +167,19 @@ module.exports = function adminRoutes({ db, requireAdmin, baseUrl, emailsPanel =
     const back = `/admin/bookings/${b.reference}`;
     return html`<div class="card" id="checklist"><h2>Requirements checklist</h2>
       <p>${c.issuedAt ? html`Boarding passes issued ${fmtDateTime(c.issuedAt)}.` : c.ready ? 'Complete. Boarding passes are being issued.'
-        : html`${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done.`}
+        : html`${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done. Rows update themselves; tick the boxes for passport checks and hotels.`}
         Travels ${fmtDate(c.travelDate + 'T12:00:00Z')}.</p>
-      <p class="hint">Rows update themselves as payments, uploads and document decisions come in. Only "checked by us" and "hotel booked" rows need a tick. Use the Notes column for anything else.</p>
-      <table class="tbl"><thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
-        ${c.groups.map(g => html`<tr><th colspan="5">${g.title}</th></tr>${g.items.map(i => html`<tr>
-          <td>${i.done ? '✓' : '✗'}</td><td>${i.label}</td><td>${i.done ? '-' : WHO[i.who]}</td>
-          <td>${STATE[i.status] || i.status}${i.doneAt ? html` <small>${fmtDateTime(i.doneAt)}</small>` : ''}
-            ${i.detail && i.status !== 'done' || (i.done && !i.manual && !i.key.startsWith('doc:') && i.detail) ? html`<br><small>${i.key.startsWith('doc:') ? html`<a href="/admin/documents?q=${b.reference}">${i.detail}</a>` : i.detail}</small>` : ''}
-            ${i.manual ? html`<form method="post" action="${back}/checks" class="inline"><input type="hidden" name="key" value="${i.key}">
-              ${i.done ? html`<button class="btn btn-light btn-small" name="done" value="0">Untick</button>` : html`<button class="btn btn-small" name="done" value="1">Tick as done</button>`}</form>` : ''}</td>
-          <td><form method="post" action="${back}/notes" class="inline"><input type="hidden" name="key" value="${i.key}">
-            <input name="note" value="${i.staffNote}" placeholder="${i.key.startsWith('hotel') ? 'e.g. confirmation number' : 'Add a note'}" maxlength="500">
-            <button class="btn btn-light btn-small">Save</button>${i.staffNoteAt ? html` <small>${fmtDateTime(i.staffNoteAt)}</small>` : ''}</form></td></tr>`)}`)}
+      <table class="tbl req-tbl"><thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+        ${c.groups.map(g => html`<tr class="req-group"><th colspan="5">${g.title}</th></tr>${g.items.map(i => {
+          const extra = [i.status !== 'done' || (!i.key.startsWith('doc:') && !i.manual) ? i.detail : '', i.doneAt ? fmtDateTime(i.doneAt) : ''].filter(Boolean).join(' · ');
+          return html`<tr>
+          <td class="req-mark">${i.manual ? html`<form method="post" action="${back}/checks"><input type="hidden" name="key" value="${i.key}"><input type="hidden" name="done" value="${i.done ? '0' : '1'}">
+            <input type="checkbox" class="req-tick" title="${i.done ? 'Untick' : 'Tick as done'}" aria-label="${i.label}"${i.done ? raw(' checked') : ''}><noscript><button>Save</button></noscript></form>` : i.done ? '✓' : '✗'}</td>
+          <td>${i.label}</td><td>${i.done ? '' : WHO[i.who]}</td>
+          <td>${STATE[i.status] || i.status}${extra ? html` <i class="req-detail">${i.key.startsWith('doc:') && !i.done ? html`<a href="/admin/documents?q=${b.reference}">${extra}</a>` : extra}</i>` : ''}</td>
+          <td><form method="post" action="${back}/notes" class="req-note"><input type="hidden" name="key" value="${i.key}">
+            <input name="note" value="${i.staffNote}" placeholder="Add a note" maxlength="500" aria-label="Note: ${i.label}"${i.staffNoteAt ? raw(` title="Saved ${fmtDateTime(i.staffNoteAt)}"`) : ''}></form></td></tr>`;
+        })}`)}
       </tbody></table>
       ${c.customerTodo.length ? html`<form method="post" action="${back}/remind" class="inline">
         <p>${b.last_reminder_at ? `Last reminder emailed ${fmtDateTime(b.last_reminder_at)}. ` : 'No reminder sent yet. '}Automatic reminders go from ${REQ.REMINDER_FROM_DAYS} days before travel, weekly, then every ${REQ.REMINDER_LAST_WEEK_EVERY_DAYS} days in the last week.

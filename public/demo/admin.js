@@ -299,26 +299,25 @@
     if (b.status === 'cancelled') return '';
     const esc = D().esc, c = D().issuePasses(b);
     return `<div class="card" id="checklist"><h2>Requirements checklist</h2>
-      <p>${c.issuedAt ? `Boarding passes issued ${fmtWhen(c.issuedAt)} and emailed to the customer.` : `${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done.`}
+      <p>${c.issuedAt ? `Boarding passes issued ${fmtWhen(c.issuedAt)} and emailed to the customer.` : `${c.outstanding.length} outstanding (${c.customerTodo.length} with the customer, ${c.staffTodo.length} with us). Boarding passes are issued automatically and emailed once everything is done. Rows update themselves; tick the boxes for passport checks and hotels.`}
         Travels ${D().fmtDate(c.travelDate)}.</p>
-      <p class="hint">Rows update themselves as payments, uploads and document decisions come in. Only "checked by us" and "hotel booked" rows need a tick. Use the Notes column for anything else.</p>
-      <div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
-        ${c.groups.map((g) => `<tr><th colspan="5">${esc(g.title)}</th></tr>${g.items.map((i) => `<tr>
-          <td data-label="">${i.done ? '✓' : '✗'}</td><td data-label="Requirement">${esc(i.label)}</td><td data-label="Waiting on">${i.done ? '-' : WHO[i.who]}</td>
-          <td data-label="Status">${STATE[i.status] || i.status}${i.doneAt ? ` <small>${fmtWhen(i.doneAt)}</small>` : ''}
-            ${(i.detail && i.status !== 'done') || (i.done && !i.manual && i.key.indexOf('doc:') !== 0 && i.detail) ? `<br><small>${i.key.indexOf('doc:') === 0 ? `<a href="#/admin/documents?q=${b.ref}">${esc(i.detail)}</a>` : esc(i.detail)}</small>` : ''}
-            ${i.manual ? `<form class="inline check-form" data-key="${esc(i.key)}">${i.done ? '<button class="btn btn-light btn-small" name="done" value="0">Untick</button>' : '<button class="btn btn-small" name="done" value="1">Tick as done</button>'}</form>` : ''}</td>
-          <td data-label="Notes"><form class="inline note-form" data-key="${esc(i.key)}"><input name="note" value="${esc(i.staffNote || '')}" placeholder="${i.key.indexOf('hotel') === 0 ? 'e.g. confirmation number' : 'Add a note'}" maxlength="500">
-            <button class="btn btn-light btn-small">Save</button>${i.staffNoteAt ? ` <small>${fmtWhen(i.staffNoteAt)}</small>` : ''}</form></td></tr>`).join('')}`).join('')}
+      <div class="tbl-wrap"><table class="tbl req-tbl"><thead><tr><th></th><th>Requirement</th><th>Waiting on</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+        ${c.groups.map((g) => `<tr class="req-group"><th colspan="5">${esc(g.title)}</th></tr>${g.items.map((i) => {
+          const extra = [i.status !== 'done' || (i.key.indexOf('doc:') !== 0 && !i.manual) ? i.detail : '', i.doneAt ? fmtWhen(i.doneAt) : ''].filter(Boolean).join(' · ');
+          return `<tr>
+          <td class="req-mark">${i.manual ? `<form class="check-form" data-key="${esc(i.key)}" data-done="${i.done ? '0' : '1'}"><input type="checkbox" class="req-tick" title="${i.done ? 'Untick' : 'Tick as done'}" aria-label="${esc(i.label)}"${i.done ? ' checked' : ''}></form>` : i.done ? '✓' : '✗'}</td>
+          <td>${esc(i.label)}</td><td>${i.done ? '' : WHO[i.who]}</td>
+          <td>${STATE[i.status] || i.status}${extra ? ` <i class="req-detail">${i.key.indexOf('doc:') === 0 && !i.done ? `<a href="#/admin/documents?q=${b.ref}">${esc(extra)}</a>` : esc(extra)}</i>` : ''}</td>
+          <td><form class="req-note note-form" data-key="${esc(i.key)}"><input name="note" value="${esc(i.staffNote || '')}" placeholder="Add a note" maxlength="500" aria-label="Note: ${esc(i.label)}"${i.staffNoteAt ? ` title="Saved ${fmtWhen(i.staffNoteAt)}"` : ''}></form></td></tr>`;
+        }).join('')}`).join('')}
       </tbody></table></div>
       ${c.customerTodo.length ? `<p>${b.lastReminderAt ? `Last reminder emailed ${fmtWhen(b.lastReminderAt)}. ` : 'No reminder sent yet. '}Automatic reminders go from ${D().REMINDER_FROM_DAYS} days before travel, weekly, then every ${D().REMINDER_LAST_WEEK_EVERY_DAYS} days in the last week.
         <button class="btn btn-light btn-small" id="remind">Email a reminder now</button></p>` : ''}
     </div>`;
   }
   function wireChecklist(b, after) {
-    document.querySelectorAll('.check-form').forEach((f) => f.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const done = (e.submitter && e.submitter.value) === '1';
+    document.querySelectorAll('.check-form .req-tick').forEach((box) => box.addEventListener('change', () => {
+      const f = box.form, done = f.dataset.done === '1';
       b.checks = b.checks || {};
       const item = D().checklist(b).items.find((i) => i.key === f.dataset.key) || { label: f.dataset.key };
       const note = '';
@@ -329,8 +328,7 @@
       const issued = !b.passesIssuedAt && D().issuePasses(b).issuedAt;
       after(issued ? 'Ticked. Everything is done, so the boarding passes were issued and emailed to the customer (demo: see Emails below).' : done ? 'Ticked as done.' : 'Unticked.');
     }));
-    document.querySelectorAll('.note-form').forEach((f) => f.addEventListener('submit', (e) => {
-      e.preventDefault();
+    const saveNote = (f) => {
       const item = D().checklist(b).items.find((i) => i.key === f.dataset.key) || { label: f.dataset.key };
       const note = String(new FormData(f).get('note') || '').trim().slice(0, 500);
       if (note === (item.staffNote || '')) return;
@@ -338,7 +336,11 @@
       if (note) b.notes[f.dataset.key] = { note, at: new Date().toISOString() }; else delete b.notes[f.dataset.key];
       D().logEvent(b, `Note on ${item.group && item.group !== 'Payment' ? item.group + ': ' : ''}${item.label}: ${note || '(removed)'}`, 'Staff');
       D().save(); after('Note saved.');
-    }));
+    };
+    document.querySelectorAll('.note-form').forEach((f) => {
+      f.addEventListener('submit', (e) => { e.preventDefault(); saveNote(f); });
+      f.querySelector('input').addEventListener('change', () => saveNote(f));
+    });
     const r = document.getElementById('remind');
     if (r) r.addEventListener('click', () => { D().sendReminder(b, true); after('Reminder emailed (demo: not really sent, see Emails below).'); });
   }
